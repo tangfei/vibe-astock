@@ -47,6 +47,8 @@ export function Layout() {
   const { pathname } = useLocation();
   const navigation = useNavigation();
   const aiRuntime = useAiRuntime();
+  /** 接入状态点:runtime 说 ok 且有配置才算接入(和 aiConnectionLabel 同一判定) */
+  const aiConnected = aiRuntime.status === "ok" && aiRuntime.config !== null;
   const { theme, dark, toggle } = useTheme();
   const privacy = usePrivacyMode();
   const navRef = useRef<HTMLElement | null>(null);
@@ -272,11 +274,8 @@ export function Layout() {
               </Link>
               {mobile && <button aria-label="关闭导航" className="p-1" onClick={closeMobileNav}><X className="h-4 w-4" /></button>}
             </div>
-            {!compact && <div data-ai-identity className="mt-1.5 space-y-0.5">
-              {brandTagline && <p className="text-[10px] leading-4 text-muted-foreground">{brandTagline}</p>}
-              <Link to="/settings" data-testid="ai-runtime-badge" title="查看或更改已保存的 AI 接入" className="flex min-w-0 items-start gap-1 text-[10px] leading-5 text-muted-foreground hover:text-primary">
-                <span className="mt-2 h-1 w-1 shrink-0 rounded-full bg-primary" /><span>{aiConnectionLabel(aiRuntime)}</span>
-              </Link>
+            {!compact && brandTagline && <div className="mt-1.5">
+              <p className="text-[10px] leading-4 text-muted-foreground">{brandTagline}</p>
             </div>}
           </div>
           <nav ref={navRef} aria-label="原产品板块导航" className={cn("min-h-0 flex-1 space-y-0.5 overflow-auto py-2", compact ? "px-1.5" : "px-2")}>
@@ -295,13 +294,19 @@ export function Layout() {
               {pageLinks(flyoutSection, true)}
             </div>
           )}
+          {/* 左下角:AI 接入状态(点进系统配置)+ 折叠按钮;收起时状态只留一个点 */}
           <div className={cn("border-t border-border", compact ? "p-1.5" : "px-3 py-2")}>
-            <div className={cn("flex items-center text-muted-foreground", compact ? "flex-col gap-3" : "justify-between gap-2")}>
-              <div className={cn("flex gap-2", compact && "flex-col")}>
-                {!mobile && <button onClick={() => setCollapsed(!collapsed)} aria-label={compact ? "展开侧栏" : "收起侧栏"} title={compact ? "展开侧栏" : "收起侧栏"}>
-                  {compact ? <ChevronsRight className="h-3.5 w-3.5" /> : <ChevronsLeft className="h-3.5 w-3.5" />}
-                </button>}
-              </div>
+            <div className={cn("flex items-center text-muted-foreground", compact ? "flex-col gap-2" : "justify-between gap-2")}>
+              <Link to="/settings" data-testid="ai-runtime-badge" data-ai-identity
+                title={`${aiConnectionLabel(aiRuntime)} · 查看或更改已保存的 AI 接入`} aria-label={aiConnectionLabel(aiRuntime)}
+                className={cn("flex min-w-0 items-center gap-1.5 text-[10px] leading-5 text-muted-foreground hover:text-primary",
+                  compact && "justify-center rounded p-1.5 hover:bg-muted/50")}>
+                <span aria-hidden="true" className={cn("h-1.5 w-1.5 shrink-0 rounded-full", aiConnected ? "bg-primary" : "bg-muted-foreground/40")} />
+                {!compact && <span className="truncate">{aiConnectionLabel(aiRuntime)}</span>}
+              </Link>
+              {!mobile && <button onClick={() => setCollapsed(!collapsed)} aria-label={compact ? "展开侧栏" : "收起侧栏"} title={compact ? "展开侧栏" : "收起侧栏"} className="shrink-0">
+                {compact ? <ChevronsRight className="h-3.5 w-3.5" /> : <ChevronsLeft className="h-3.5 w-3.5" />}
+              </button>}
             </div>
           </div>
         </aside>
