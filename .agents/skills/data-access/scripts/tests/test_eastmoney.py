@@ -145,3 +145,73 @@ def test_board_fund_flow_stops_on_empty_page(monkeypatch):
     monkeypatch.setattr(eastmoney, "_push2_json", fake)
     r = eastmoney.board_fund_flow("industry", "today", 500)
     assert len(r["rows"]) == 100
+
+
+def test_ipv4_first_resolution_reorders_only_eastmoney_hosts():
+    """🔴 实测(spark,2026-12-10):IPv6 出口到东财 push2/push2delay 边缘是「空回复」
+    (TCP/TLS 握手成功、服务端一个字节不回),同机 IPv4 直连完全正常。
+    重试窗口内东财域名解析要 IPv4 优先;别的域名(腾讯行情等)顺序原样,窗口结束恢复。"""
+    import socket
+
+    import common
+
+    real = socket.getaddrinfo
+
+    def fake(host, port, family=0, type=0, proto=0, flags=0):
+        if family in (0, socket.AF_UNSPEC):
+            return [
+                (socket.AF_INET6, 1, 2, "", ("2408:820c::1", 0, 0, 0)),
+                (socket.AF_INET, 1, 2, "", ("61.129.129.196", 0)),
+            ]
+        return real(host, port, family, type, proto, flags)
+
+    socket.getaddrinfo = fake
+    try:
+        with common._ipv4_first_resolution():
+            em_res = socket.getaddrinfo("push2.eastmoney.com", 443)
+            assert em_res[0][0] == socket.AF_INET, "东财域名在窗口内应 IPv4 优先"
+            assert len(em_res) == 2, "IPv6 结果保留作后备,不是删掉"
+            other = socket.getaddrinfo("qt.gtimg.cn", 443)
+            assert other[0][0] == socket.AF_INET6, "非东财域名的解析顺序不受影响"
+        assert socket.getaddrinfo is fake, "窗口结束要恢复原函数"
+    finally:
+        socket.getaddrinfo = real
+
+
+def test_em_get_retries_with_ipv4_first_after_connection_errors(monkeypatch, tmp_path):
+    """三段重试:系统代理 → 直连 → IPv4 优先解析直连。
+
+    前两段都空回复(ConnectionError: Connection broken)时第三段必须成功;
+    每段都走串行队列;只有第三段在 IPv4 优先窗口里。"""
+    import socket
+
+    import requests
+
+    import common
+
+    monkeypatch.setattr(common, "EM_MIN_INTERVAL", 0)
+    monkeypatch.setattr(common, "EM_LOCK_PATH", str(tmp_path / "em.lock"))
+
+    real_gai = socket.getaddrinfo
+    attempts = []
+
+    class Resp:
+        status_code = 200
+        content = b"{}"
+
+    class FakeSession:
+        def __init__(self, trust_env):
+            self.trust_env = trust_env
+
+        def get(self, url, **kw):
+            attempts.append((self.trust_env, socket.getaddrinfo is not real_gai))
+            if len(attempts) < 3:
+                raise requests.exceptions.ConnectionError(
+                    "Connection broken: RemoteDisconnected('Remote end closed connection without response')")
+            return Resp()
+
+    monkeypatch.setattr(common, "_em_session", FakeSession)
+    r = common.em_get("https://push2.eastmoney.com/api/qt/clist/get", params={"pn": 1})
+    assert r.status_code == 200
+    assert [a[0] for a in attempts] == [True, False, False], "系统代理 → 直连 → 直连(IPv4 优先)"
+    assert [a[1] for a in attempts] == [False, False, True], "只有第三段在 IPv4 优先解析窗口内"

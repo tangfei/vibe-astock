@@ -11,12 +11,14 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import errno
 import hashlib
 import json
 import os
 import random
 import re
+import socket
 import sys
 import tempfile
 import time
@@ -184,15 +186,51 @@ def _em_serial(fn):
             _unlock_em_file(lf)
 
 
+@contextlib.contextmanager
+def _ipv4_first_resolution():
+    """窗口内东财域名的 DNS 解析把 IPv4 结果排在前面(IPv6 保留作后备,别的域名原样通过)。
+
+    🔴 实测(2026-12-10,spark):部分云主机网络的 IPv6 出口到东财 push2/push2delay 边缘是
+    「空回复」——TCP/TLS 握手都成功、服务端一个字节不回,requests 抛 ConnectionError
+    (Connection broken / RemoteDisconnected);同一台机器 IPv4 直连完全正常。
+    urllib3 不做 Happy Eyeballs:getaddrinfo 先回 IPv6,连上了就一路用下去,空回复后
+    **不会**再试下一个地址,于是两个东财主机全灭。这里在连接类错误的重试窗口里
+    临时把东财域名的解析顺序改成 IPv4 优先,窗口结束恢复原函数。
+    补丁按域名后缀匹配(.eastmoney.com),其他域名(腾讯行情等)不受影响;
+    只在重试窗口内生效,正常路径的解析顺序不变。"""
+    orig = socket.getaddrinfo
+
+    def patched(host, port, family=0, type=0, proto=0, flags=0):
+        res = orig(host, port, family, type, proto, flags)
+        if family in (0, socket.AF_UNSPEC) and isinstance(host, str) and host.lower().endswith("eastmoney.com"):
+            v4 = [r for r in res if r[0] == socket.AF_INET]
+            if v4 and len(v4) < len(res):
+                res = v4 + [r for r in res if r[0] != socket.AF_INET]
+        return res
+
+    setattr(socket, "getaddrinfo", patched)
+    try:
+        yield
+    finally:
+        setattr(socket, "getaddrinfo", orig)
+
+
 def em_get(url: str, params: Optional[dict] = None, headers: Optional[dict] = None, timeout: int = 15):
     """东财统一入口:跨进程串行(锁覆盖整个请求)+ 会话复用 + UA/Referer;403 不重试。
-    先按系统代理设置请求,遇连接类错误再直连重试一次(东财单域经代理常断连);每次重试同样排队。"""
+    先按系统代理设置请求,遇连接类错误再直连重试一次(东财单域经代理常断连);
+    直连仍是连接类错误,再按 IPv4 优先解析重试一次(部分网络 IPv6 出口到东财边缘空回复,
+    见 _ipv4_first_resolution);每次重试同样排队。"""
     import requests
 
+    conn_errors = (requests.exceptions.ProxyError, requests.exceptions.ConnectionError)
     try:
         return _em_serial(lambda: _em_session(True).get(url, params=params, headers=headers, timeout=timeout))
-    except (requests.exceptions.ProxyError, requests.exceptions.ConnectionError):
-        return _em_serial(lambda: _em_session(False).get(url, params=params, headers=headers, timeout=timeout))
+    except conn_errors:
+        try:
+            return _em_serial(lambda: _em_session(False).get(url, params=params, headers=headers, timeout=timeout))
+        except conn_errors:
+            with _ipv4_first_resolution():
+                return _em_serial(lambda: _em_session(False).get(url, params=params, headers=headers, timeout=timeout))
 
 
 def em_multi_host(hosts: tuple, path: str, params: Optional[dict] = None, timeout: int = 15):
