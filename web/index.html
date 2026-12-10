@@ -6,14 +6,17 @@
     <!-- 占位:真正的标题由组装根按注册进来的垂类品牌名写入(见 main.tsx)。
          🔴 别在这里写死栏目名 —— 这是 Core 的壳,换个行业不该改它。 -->
     <title>Vibe AStock</title>
-    <!-- 首帧就按上次选择上色,避免深色用户先闪一下白屏(令牌默认是浅色) -->
+    <!-- 首帧就按上次记住的主题上色,避免换主题后刷新闪一下默认色 -->
     <script>
+      // vr-theme 存主题 id(登记表见 verticals/finance/lib/themes.ts);旧值 dark / light 与
+      // 认不出的值分别回落墨夜 / 宣纸。类名必须和 useTheme.applyThemeClasses 挂的一致。
       try {
-        var t = localStorage.getItem("vra-theme");
-        document.documentElement.dataset.theme = t === "light" ? "light" : "dark";
-      } catch (e) {
-        document.documentElement.dataset.theme = "dark";
-      }
+        var kinds = { moye: "dark", dailan: "dark", xuanzhi: "light", qingci: "light" };
+        var id = localStorage.getItem("vr-theme");
+        if (!kinds[id]) id = id === "light" ? "xuanzhi" : "moye";
+        document.documentElement.classList.add("theme-" + id, kinds[id]);
+        document.documentElement.dataset.theme = kinds[id];
+      } catch (e) { /* 读不到存储(隐私模式等):按默认墨夜走 */ }
     </script>
   </head>
   <body>
