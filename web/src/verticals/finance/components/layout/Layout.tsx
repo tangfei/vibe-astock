@@ -179,7 +179,8 @@ export function Layout() {
     </span>
   );
   const unreadDot = unread > 0 && compact && <span aria-hidden="true" className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-primary" />;
-  const linkBase = "workspace-nav-link flex min-w-0 items-center text-[13px] transition-colors";
+  // 一级栏目 14px、二级页面 13px(text-xs 的 12px 在小屏密度下偏小);层级差保持一档
+  const linkBase = "workspace-nav-link flex min-w-0 items-center text-sm transition-colors";
   const idle = "text-muted-foreground hover:bg-muted/50 hover:text-foreground";
 
   const pageLinks = (s: NavSection, inFlyout: boolean) => s.pages.map(({ to, icon, label }) => {
@@ -188,7 +189,7 @@ export function Layout() {
     return <Link key={to} to={to} aria-label={label} aria-current={here?.page.to === to ? "page" : undefined}
       aria-describedby={inbox && unread > 0 ? (inFlyout ? "nav-inbox-unread-flyout" : "nav-inbox-unread") : undefined}
       onClick={picked}
-      className={cn("workspace-nav-link flex min-h-7 items-center gap-2 px-2 py-1 text-xs", here?.page.to === to ? "font-medium" : "text-muted-foreground hover:bg-muted/50 hover:text-foreground")}>
+      className={cn("workspace-nav-link flex min-h-7 items-center gap-2 px-2 py-1 text-[13px]", here?.page.to === to ? "font-medium" : "text-muted-foreground hover:bg-muted/50 hover:text-foreground")}>
       <PIcon className="h-3.5 w-3.5 shrink-0" /><span>{label}</span>
       {inbox && unread > 0 && <span id={inFlyout ? "nav-inbox-unread-flyout" : "nav-inbox-unread"}
         className="ml-auto rounded-full bg-primary/15 px-1.5 text-[10px] font-medium leading-4 text-primary tabular-nums">
