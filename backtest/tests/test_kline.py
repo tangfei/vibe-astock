@@ -36,16 +36,16 @@ def _fake_fetch(calls, *, rows=None, unit="手", factors=None, factor_status="ok
         raw = Path(out_dir) / "raw"
         raw.mkdir(parents=True, exist_ok=True)
         if endpoint == "tx_kline":
-            (raw / "extracted_tx.json").write_text(json.dumps({"rows": rows if rows is not None else _tx_rows()}))
+            (raw / "extracted_tx.json").write_text(json.dumps({"rows": rows if rows is not None else _tx_rows()}), encoding="utf-8")
             return {"status": "ok", "fetched_at": "2026-10-08T15:31:00+08:00",
                     "evidence": [{"field": "kline_volume", "unit": unit}],
                     "extra": {"raw_files": ["raw/tencent_page.html", "raw/extracted_tx.json"]}}
         if endpoint == "sina_adjust_factor":
             data = factors if factors is not None else [{"d": "2026-01-05", "f": "1.0"}, {"d": "1900-01-01", "f": "2.0"}]
-            (raw / "f.js").write_text("var qfq=" + json.dumps({"total": len(data), "data": data}))
+            (raw / "f.js").write_text("var qfq=" + json.dumps({"total": len(data), "data": data}), encoding="utf-8")
             return {"status": factor_status, "extra": {"raw_files": ["raw/f.js"]}}
         if endpoint == "yahoo_kline":
-            (raw / "y.json").write_text(json.dumps(yahoo))
+            (raw / "y.json").write_text(json.dumps(yahoo), encoding="utf-8")
             return {"status": "ok", "fetched_at": "2026-10-08T10:00:00+08:00", "extra": {"raw_files": ["raw/y.json"]}}
         raise AssertionError(f"没想到会调 {endpoint}")
     return fake

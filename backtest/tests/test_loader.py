@@ -277,7 +277,7 @@ def test_yahoo_parser_requires_all_four_prices():
 def test_ns_guard_survives_python_dash_O():
     """分辨率守卫不能用 assert —— `python -O` 会把 assert 整条删掉，
     而这正是最不能被关掉的一道（它防的是那个不抛异常的静默错）。"""
-    src = (pathlib.Path(__file__).resolve().parents[1] / "loader.py").read_text()
+    src = (pathlib.Path(__file__).resolve().parents[1] / "loader.py").read_text(encoding="utf-8")
     body = src[src.index("def _fetch_one"):]
     assert "assert df.index.dtype" not in body, "关键守卫不能写成 assert"
     assert "datetime64[ns]" in body and "raise LoaderError" in body
@@ -513,5 +513,5 @@ def test_close_only_callers_skip_the_unadjusted_fetch(tmp_path, monkeypatch):
     seen = _serve_a(monkeypatch, tmp_path, AssertionError("不该取"))
     df = VibeLoader(out_dir=tmp_path, limit_prices=False).fetch(["600519.SH"], "2024-01-01", "2024-01-31")["600519.SH"]
     assert len(seen) == 1 and "raw_open" not in df.columns
-    src = (pathlib.Path(__file__).resolve().parents[1] / "scenario_replay.py").read_text()
+    src = (pathlib.Path(__file__).resolve().parents[1] / "scenario_replay.py").read_text(encoding="utf-8")
     assert "limit_prices=False" in src, "持仓回放只要收盘价"

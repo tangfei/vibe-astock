@@ -180,7 +180,7 @@ def test_surprise_errors(kw, frag):
 
 
 def _cli(*args):
-    p = subprocess.run([sys.executable, CLI, *args], capture_output=True, text=True)
+    p = subprocess.run([sys.executable, CLI, *args], capture_output=True, text=True, encoding="utf-8")
     return p.returncode, json.loads(p.stdout)
 
 
@@ -194,6 +194,6 @@ def test_cli_and_tool_registration():
     assert rc == 0 and out["output"]["display"] == "1.00%"
     p = subprocess.run([sys.executable, "-m", "calc.tool"], cwd=ROOT, capture_output=True, timeout=10,
                        input=json.dumps({"fn": "earnings_surprise", "args": {"actual": 110, "low": 90, "high": 100}}).encode())
-    payload = json.loads(p.stdout.decode())
+    payload = json.loads(p.stdout.decode("utf-8"))
     assert payload["ok"] is True and payload["result"]["display"] == "15.79%"
     assert payload["result"]["details"]["position"] == "above"

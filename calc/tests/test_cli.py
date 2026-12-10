@@ -15,7 +15,7 @@ from calc import cli  # noqa: E402
 
 
 def run(*args):
-    p = subprocess.run([sys.executable, CLI, *args], capture_output=True, text=True)
+    p = subprocess.run([sys.executable, CLI, *args], capture_output=True, text=True, encoding="utf-8")
     return p.returncode, (json.loads(p.stdout) if p.stdout.strip() else None)
 
 
@@ -56,7 +56,7 @@ def test_series_paths_reject_ambiguous_spelling_before_creating_an_identity(tmp_
     raw = tmp_path / "raw"
     raw.mkdir()
     (raw / "sub").mkdir()
-    (raw / "x").write_text("v\n10\n20\n" if kind == "history_csv" else '{"rows":[{"close":10},{"close":20}]}')
+    (raw / "x").write_text("v\n10\n20\n" if kind == "history_csv" else '{"rows":[{"close":10},{"close":20}]}', encoding="utf-8")
     spec = {"raw_ref": alias, **({"column": "v"} if kind == "history_csv" else {"rows_path": "rows", "columns": {"date": "date", "close": "close"}})}
     with pytest.raises(ValueError, match="规范相对路径"):
         cli.resolve_inputs({"history": {kind: spec}}, str(tmp_path))
@@ -123,7 +123,7 @@ def test_history_csv_loading_and_identity(tmp_path):
     assert rec["rows_total"] == 26 and rec["rows_used"] == 25 and len(rec["sha256"]) == 64
     id1 = out["calculation_id"]
     # 同路径不同内容 → 不同 id;不同 where → 不同 id
-    (run_dir / "raw" / "pe.csv").write_text("date,peTTM,tradestatus\n" + "\n".join(f"2025-01-{i:02d},{i},1" for i in range(1, 26)) + "\n")
+    (run_dir / "raw" / "pe.csv").write_text("date,peTTM,tradestatus\n" + "\n".join(f"2025-01-{i:02d},{i},1" for i in range(1, 26)) + "\n", encoding="utf-8")
     rc, out2 = run("percentile_rank", "--args", json.dumps(spec), "--run-dir", str(run_dir), "--evidence", "ev-aaaaaa")
     assert out2["calculation_id"] != id1 and out2["inputs_resolved"]["history"]["sha256"] != rec["sha256"]
     spec2 = json.loads(json.dumps(spec))
@@ -145,9 +145,9 @@ def test_history_csv_period_tracks_filtered_dates(tmp_path):
 def test_history_csv_path_safety(tmp_path):
     run_dir = _make_run_dir(tmp_path)
     outside = tmp_path.parent / f"{tmp_path.name}-outside.csv"
-    outside.write_text("date,peTTM,tradestatus\n2025-01-01,1,1\n")
+    outside.write_text("date,peTTM,tradestatus\n2025-01-01,1,1\n", encoding="utf-8")
     (run_dir / "fetch").mkdir()
-    (run_dir / "fetch" / "x.csv").write_text("date,peTTM,tradestatus\n2025-01-01,1,1\n")
+    (run_dir / "fetch" / "x.csv").write_text("date,peTTM,tradestatus\n2025-01-01,1,1\n", encoding="utf-8")
     os.symlink(outside, run_dir / "raw" / "link.csv")
     cases = [
         {"raw_ref": "../outside.csv", "column": "peTTM"},                 # 相对越界
@@ -197,7 +197,7 @@ def test_dump_rejects_nan(monkeypatch):
 def test_nan_literal_in_args_is_structured_error():
     """输入 JSON 含 NaN/Infinity 字面量:必须退出码 3、stdout 为严格 JSON、无 traceback。"""
     for bad in ('{"pe": NaN, "cagr": 0.3}', '{"pe": Infinity, "cagr": 0.3}', '{"pe": -Infinity, "cagr": 0.3}'):
-        p = subprocess.run([sys.executable, CLI, "peg", "--args", bad], capture_output=True, text=True)
+        p = subprocess.run([sys.executable, CLI, "peg", "--args", bad], capture_output=True, text=True, encoding="utf-8")
         assert p.returncode == 3 and "Traceback" not in p.stderr
         out = json.loads(p.stdout)  # 严格 JSON
         assert out["output"]["status"] == "error" and out["output"]["details"]["kind"] == "bad_args"

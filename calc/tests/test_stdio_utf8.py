@@ -111,7 +111,7 @@ def test_两种跑法都要能起来_相对import会只坏一半(argv: list[str]
        两条路都得真跑一遍，不能只验顺手的那条。
     """
     r = subprocess.run(
-        [sys.executable, *argv], cwd=REPO, input=stdin, capture_output=True, text=True, check=False,
+        [sys.executable, *argv], cwd=REPO, input=stdin, capture_output=True, text=True, encoding="utf-8", check=False,
     )
     assert "ImportError" not in r.stderr and "ModuleNotFoundError" not in r.stderr, r.stderr[-300:]
     assert r.returncode == 0, f"退出码 {r.returncode}\n{r.stderr[-300:]}"

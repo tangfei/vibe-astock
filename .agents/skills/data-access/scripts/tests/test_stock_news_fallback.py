@@ -113,10 +113,10 @@ def test_real_fetch_entry_status_and_persisted_evidence(monkeypatch, tmp_path, c
     with pytest.raises(SystemExit) as exc:
         fetch_endpoint.main()
     assert exc.value.code == expected_exit
-    envelope = json.loads((tmp_path / "fetch" / "em_stock_news.json").read_text())
+    envelope = json.loads((tmp_path / "fetch" / "em_stock_news.json").read_text(encoding="utf-8"))
     assert envelope["status"] == expected_status
     assert "private-detail" not in json.dumps(envelope)
     for evidence in envelope["evidence"]:
         raw = tmp_path / evidence["raw_ref"]
         assert raw.is_file()
-        assert ARTICLE["code"] in raw.read_text()
+        assert ARTICLE["code"] in raw.read_text(encoding="utf-8")

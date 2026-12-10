@@ -155,7 +155,7 @@ def _cli(*args, run_dir=None):
     cmd = [sys.executable, CLI, *args]
     if run_dir:
         cmd += ["--run-dir", str(run_dir)]
-    p = subprocess.run(cmd, capture_output=True, text=True)
+    p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
     return p.returncode, json.loads(p.stdout)
 
 
@@ -167,7 +167,7 @@ def test_cli_history_json_array_rows_and_object_rows(tmp_path):
     run_dir = tmp_path / "run"
     (run_dir / "raw").mkdir(parents=True)
     rows = _tx_rows(60)
-    (run_dir / "raw" / "tx.js").write_text("cb(" + json.dumps({"code": 0, "data": {"sz300308": {"qfqday": rows}}}) + ");")
+    (run_dir / "raw" / "tx.js").write_text("cb(" + json.dumps({"code": 0, "data": {"sz300308": {"qfqday": rows}}}) + ");", encoding="utf-8")
     spec = {"klines": {"history_json": {"raw_ref": "raw/tx.js", "rows_path": "data.sz300308.qfqday", "columns": {"date": 0, "open": 1, "close": 2, "high": 3, "low": 4}}}}
     rc, out = _cli("technical_indicators", "--args", json.dumps(spec), "--evidence", "ev-aaaaaa", run_dir=run_dir)
     assert rc == 0, out
@@ -176,12 +176,12 @@ def test_cli_history_json_array_rows_and_object_rows(tmp_path):
     assert out["calculation_id"].startswith("calc-") and out["inputs_refs"] == [{"ref_type": "evidence", "ref_id": "ev-aaaaaa"}]
     rc2, out2 = _cli("technical_indicators", "--args", json.dumps(spec), "--evidence", "ev-aaaaaa", run_dir=run_dir)
     assert out2["calculation_id"] == out["calculation_id"]
-    (run_dir / "raw" / "tx.js").write_text("cb(" + json.dumps({"code": 0, "data": {"sz300308": {"qfqday": rows[:-1]}}}) + ")")
+    (run_dir / "raw" / "tx.js").write_text("cb(" + json.dumps({"code": 0, "data": {"sz300308": {"qfqday": rows[:-1]}}}) + ")", encoding="utf-8")
     _, out3 = _cli("technical_indicators", "--args", json.dumps(spec), "--evidence", "ev-aaaaaa", run_dir=run_dir)
     assert out3["calculation_id"] != out["calculation_id"]
     # 纯 JSON 也可;对象行 + where 过滤停牌
     bs = {"query": {}, "rows": [{"date": day(i), "high": 10 + i * 0.1, "low": 9 + i * 0.1, "close": 9.5 + i * 0.1, "turn": 1.0, "tradestatus": "1" if i != 3 else "0"} for i in range(25)]}
-    (run_dir / "raw" / "bs.json").write_text(json.dumps(bs))
+    (run_dir / "raw" / "bs.json").write_text(json.dumps(bs), encoding="utf-8")
     spec2 = {"klines": {"history_json": {"raw_ref": "raw/bs.json", "rows_path": "rows", "columns": {"date": "date", "high": "high", "low": "low", "close": "close", "turn": "turn"}, "where": {"tradestatus": "1"}}}}
     rc, out = _cli("chip_distribution", "--args", json.dumps(spec2), "--evidence", "ev-bbbbbb", run_dir=run_dir)
     assert rc == 0, out
@@ -193,19 +193,19 @@ def test_cli_history_json_parse_errors_and_path_safety(tmp_path):
     run_dir = tmp_path / "run"
     (run_dir / "raw" / "sub").mkdir(parents=True)
     good = {"rows": [{"date": day(i), "open": 1, "high": 1, "low": 1, "close": 1} for i in range(30)]}
-    (run_dir / "raw" / "a.json").write_text(json.dumps(good))
-    (run_dir / "raw" / "sub" / "b.json").write_text(json.dumps(good))
+    (run_dir / "raw" / "a.json").write_text(json.dumps(good), encoding="utf-8")
+    (run_dir / "raw" / "sub" / "b.json").write_text(json.dumps(good), encoding="utf-8")
     outside = tmp_path / "outside.json"
-    outside.write_text(json.dumps(good))
+    outside.write_text(json.dumps(good), encoding="utf-8")
     os.symlink(outside, run_dir / "raw" / "link_out.json")
     os.symlink(run_dir / "raw" / "a.json", run_dir / "raw" / "link_in.json")
     os.symlink(run_dir / "raw" / "link_out.json", run_dir / "raw" / "link_nested.json")
     (run_dir / "raw" / "dir.json").mkdir()
-    (run_dir / "raw" / "jsonp_bad.js").write_text("cb({\"rows\": []}) trailing garbage")
-    (run_dir / "raw" / "jsonp_ok.js").write_text("/**/jQuery123_cb(" + json.dumps(good) + ");")
+    (run_dir / "raw" / "jsonp_bad.js").write_text("cb({\"rows\": []}) trailing garbage", encoding="utf-8")
+    (run_dir / "raw" / "jsonp_ok.js").write_text("/**/jQuery123_cb(" + json.dumps(good) + ");", encoding="utf-8")
     (run_dir / "raw" / "bad_utf8.json").write_bytes(b'{"rows": [\xff]}')
-    (run_dir / "raw" / "mixed.json").write_text(json.dumps({"rows": [[day(0), 1, 1, 1, 1], {"date": day(1), "open": 1, "high": 1, "low": 1, "close": 1}]}))
-    (run_dir / "raw" / "arr.json").write_text(json.dumps({"rows": [[day(i), 1, 1, 1, 1] for i in range(30)]}))
+    (run_dir / "raw" / "mixed.json").write_text(json.dumps({"rows": [[day(0), 1, 1, 1, 1], {"date": day(1), "open": 1, "high": 1, "low": 1, "close": 1}]}), encoding="utf-8")
+    (run_dir / "raw" / "arr.json").write_text(json.dumps({"rows": [[day(i), 1, 1, 1, 1] for i in range(30)]}), encoding="utf-8")
     cols_obj = {"date": "date", "open": "open", "high": "high", "low": "low", "close": "close"}
     cols_arr = {"date": 0, "open": 1, "close": 2, "high": 3, "low": 4}
     cases = [

@@ -120,7 +120,7 @@ def test_gate_words_and_trad_chars_match_orchestrator():
     got = subprocess.run(
         ["node", "--experimental-strip-types", "-e",
          f"import({json.dumps(ts.as_uri())}).then(m => console.log({json.dumps(mark)} + JSON.stringify(m.FINANCE_GATE.patterns)))"],
-        capture_output=True, text=True, timeout=60, cwd=REPO,
+        capture_output=True, text=True, encoding="utf-8", timeout=60, cwd=REPO,
     )
     assert got.returncode == 0, f"求值 gate_rules.ts 失败:{got.stderr[-400:]}"
     marked = [ln[len(mark):] for ln in got.stdout.splitlines() if ln.startswith(mark)]

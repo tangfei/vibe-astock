@@ -263,20 +263,20 @@ def test_fetch_endpoint_generic_chain_with_fake_module(tmp_path):
     """假源包(临时目录 + PYTHONPATH,注册表 module 用带点绝对名)→ fetch_endpoint 产出契约信封(evidence / raw_files / 退出码);ep.args 默认参数合并、None 占位丢弃、--args 覆盖。不触碰真实 sources 包。"""
     pkg = tmp_path / "vra_fake_pkg"
     pkg.mkdir()
-    (pkg / "__init__.py").write_text("")
+    (pkg / "__init__.py").write_text("", encoding="utf-8")
     (pkg / "src.py").write_text("from sources._http import record_raw\n"
-                                "def fetch(code, n=1, tag=None):\n    record_raw(b'{\"x\":1}', 'json', 'fake://x')\n    return {'code': code, 'n': n, 'tag': tag}\n")
+                                "def fetch(code, n=1, tag=None):\n    record_raw(b'{\"x\":1}', 'json', 'fake://x')\n    return {'code': code, 'n': n, 'tag': tag}\n", encoding="utf-8")
     (pkg / "map.py").write_text("from sources.mappers import ev, out\n"
-                                "def m(result, ctx):\n    return out([ev(ctx, 'fake_n', result['n'], '个', '2026-01-01', currency='n/a', note=str(result['tag']))])\n")
+                                "def m(result, ctx):\n    return out([ev(ctx, 'fake_n', result['n'], '个', '2026-01-01', currency='n/a', note=str(result['tag']))])\n", encoding="utf-8")
     reg = {"version": "t", "endpoints": [{"id": "fake_ep", "title": "t", "layer": "t", "market": ["CN"], "source": "fake", "compliance": "t", "module": "vra_fake_pkg.src", "function": "fetch", "symbol_kind": "cn6", "stages": {},
                                            "enabled": True, "mapper": "m", "mapper_module": "vra_fake_pkg.map", "args": {"n": 7, "tag": None}}]}
     rp = tmp_path / "registry.json"
-    rp.write_text(json.dumps(reg))
+    rp.write_text(json.dumps(reg), encoding="utf-8")
     out_dir = tmp_path / "run"
     (out_dir / "fetch").mkdir(parents=True)
     (out_dir / "raw").mkdir()
     env = dict(os.environ, PYTHONPATH=str(tmp_path) + os.pathsep + SCRIPTS)
-    p = subprocess.run([sys.executable, os.path.join(SCRIPTS, "fetch_endpoint.py"), "--endpoint", "fake_ep", "--symbol", "sz300308", "--registry", str(rp), "--out-dir", str(out_dir)], capture_output=True, text=True, env=env)
+    p = subprocess.run([sys.executable, os.path.join(SCRIPTS, "fetch_endpoint.py"), "--endpoint", "fake_ep", "--symbol", "sz300308", "--registry", str(rp), "--out-dir", str(out_dir)], capture_output=True, text=True, encoding="utf-8", env=env)
     d = json.loads(p.stdout)
     assert p.returncode == 0 and d["status"] == "ok", (p.returncode, d.get("errors"), p.stderr[-400:])
     assert d["symbol"] == "300308" and d["market"] == "SZ"
@@ -285,7 +285,7 @@ def test_fetch_endpoint_generic_chain_with_fake_module(tmp_path):
     assert os.path.exists(os.path.join(out_dir, d["extra"]["raw_files"][0]))
     assert d["extra"]["raw_binding"] == "single"
     assert os.path.exists(out_dir / "fetch" / "fake_ep.json")
-    p2 = subprocess.run([sys.executable, os.path.join(SCRIPTS, "fetch_endpoint.py"), "--endpoint", "fake_ep", "--symbol", "300308", "--registry", str(rp), "--out-dir", str(out_dir), "--args", '{"n": 3, "tag": "t"}'], capture_output=True, text=True, env=env)
+    p2 = subprocess.run([sys.executable, os.path.join(SCRIPTS, "fetch_endpoint.py"), "--endpoint", "fake_ep", "--symbol", "300308", "--registry", str(rp), "--out-dir", str(out_dir), "--args", '{"n": 3, "tag": "t"}'], capture_output=True, text=True, encoding="utf-8", env=env)
     d2 = json.loads(p2.stdout)
     assert d2["evidence"][0]["value"] == 3 and d2["evidence"][0]["note"] == "t"
 
@@ -293,11 +293,11 @@ def test_fetch_endpoint_generic_chain_with_fake_module(tmp_path):
 def test_fetch_endpoint_guards(tmp_path):
     out_dir = tmp_path / "run"
     (out_dir / "fetch").mkdir(parents=True)
-    p = subprocess.run([sys.executable, os.path.join(SCRIPTS, "fetch_endpoint.py"), "--endpoint", "no_such_ep", "--out-dir", str(out_dir)], capture_output=True, text=True)
+    p = subprocess.run([sys.executable, os.path.join(SCRIPTS, "fetch_endpoint.py"), "--endpoint", "no_such_ep", "--out-dir", str(out_dir)], capture_output=True, text=True, encoding="utf-8")
     d = json.loads(p.stdout)
     assert p.returncode == 3 and d["status"] == "failed" and "注册表无端点" in d["errors"][0]["error"]
     env = {k: v for k, v in os.environ.items() if k != "VRA_SEC_CONTACT"}
-    p = subprocess.run([sys.executable, os.path.join(SCRIPTS, "fetch_endpoint.py"), "--endpoint", "sec_filings", "--symbol", "AAPL", "--out-dir", str(out_dir)], capture_output=True, text=True, env=env)
+    p = subprocess.run([sys.executable, os.path.join(SCRIPTS, "fetch_endpoint.py"), "--endpoint", "sec_filings", "--symbol", "AAPL", "--out-dir", str(out_dir)], capture_output=True, text=True, encoding="utf-8", env=env)
     d = json.loads(p.stdout)
     assert p.returncode == 3 and "VRA_SEC_CONTACT" in d["errors"][0]["error"]
 

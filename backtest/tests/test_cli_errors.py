@@ -12,7 +12,7 @@ REPO = Path(__file__).resolve().parents[2]
 @pytest.mark.parametrize("payload", [[], None, 1, "text"])
 def test_cli_non_object_is_json_error(payload):
     result = subprocess.run([sys.executable, "-m", "backtest.cli"], cwd=REPO,
-                            input=json.dumps(payload), capture_output=True, text=True, timeout=10)
+                            input=json.dumps(payload), capture_output=True, text=True, encoding="utf-8", timeout=10)
     assert result.returncode == 0
     assert json.loads(result.stdout)["ok"] is False
 

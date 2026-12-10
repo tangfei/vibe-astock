@@ -67,7 +67,7 @@ Path(result_file).write_text(json.dumps(common._em_serial(critical)), encoding="
     procs = [
         subprocess.Popen(
             [sys.executable, "-c", script, str(lock_file), str(ready[i]), str(go_file), str(results[i])],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", env=env,
         )
         for i in range(2)
     ]

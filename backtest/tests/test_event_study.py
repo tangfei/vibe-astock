@@ -189,7 +189,7 @@ def test_code_validation(raw, msg):
 def test_event_rows_reads_extracted_file_and_reports_failures(monkeypatch, tmp_path):
     raw = tmp_path / "raw"
     raw.mkdir()
-    (raw / "extracted_x.json").write_text(json.dumps({"rows": [{"a": 1}, "bad", {"b": 2}]}))
+    (raw / "extracted_x.json").write_text(json.dumps({"rows": [{"a": 1}, "bad", {"b": 2}]}), encoding="utf-8")
     env = {"status": "ok", "primary_source": "eastmoney", "extra": {"raw_files": ["raw/first.json", "raw/extracted_x.json"]}}
     calls = []
     monkeypatch.setattr(E, "_run_fetch", lambda ep, sym, args, out, py, t, **kw: (calls.append((ep, sym, args, kw)), env)[1])
@@ -226,7 +226,7 @@ def fake(**kw):
 A.{endpoint} = fake
 sys.argv[0] = {str(REAL_FETCH)!r}
 runpy.run_path({str(REAL_FETCH)!r}, run_name="__main__")
-""")
+""", encoding="utf-8")
     return wrapper
 
 
