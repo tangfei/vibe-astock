@@ -20,6 +20,8 @@ import { noteOf } from "./history.ts";
 export type TreemapMetric = "total_mv" | "amount";
 /** 视图级缓存上限:60 秒,挡多 tab / 15 秒轮询穿透到 60 页重取;端点自身缓存 30 分钟兜底 */
 const TREEMAP_MAX_AGE_MS = 60_000;
+/** 取数进程超时:全市场一趟约 60 页,还要排在东财跨进程串行锁里其他取数后面;fetchEndpoint 默认 180 秒偏紧,提到 5 分钟(其上限 600 秒) */
+const TREEMAP_FETCH_TIMEOUT_MS = 300_000;
 
 export const MARKET_TREEMAP_SOURCE = "东财全市场行业云图(em_stock_industry_map:沪深京 A 股 · 东财 f100 行业分组 · 板块代码对名)";
 export const MARKET_TREEMAP_NOTE =
@@ -170,7 +172,7 @@ export async function marketTreemap(ctx: ServiceContext, query: Record<string, s
   let fetchedAt: string | null = null;
   let cached = false;
   try {
-    const r = await fetchEndpoint(ctx, { endpoint: "em_stock_industry_map", consistency, signal });
+    const r = await fetchEndpoint(ctx, { endpoint: "em_stock_industry_map", consistency, signal, timeout_ms: TREEMAP_FETCH_TIMEOUT_MS });
     env = r.envelope as Envelope;
     fetchedAt = typeof r.fetched_at === "string" && r.fetched_at ? r.fetched_at : null;
     cached = r.cached;
