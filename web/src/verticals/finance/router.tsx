@@ -33,6 +33,7 @@ export const router = createBrowserRouter([
       { path: "/sectors", lazy: async () => ({ Component: (await import("@/pages/Sectors")).Sectors }) },
       { path: "/sectors/:key", lazy: async () => ({ Component: (await import("@/pages/SectorDetail")).SectorDetail }) },
       { path: "/candidates", lazy: async () => ({ Component: (await import("@/pages/Candidates")).Candidates }) },
+      { path: "/strategy-screen", lazy: async () => ({ Component: (await import("@/pages/StrategyScreen")).StrategyScreen }) },
       { path: "/my-stocks", lazy: async () => ({ Component: (await import("@/pages/MyStocks")).MyStocks }) },
       { path: "/calendar", lazy: async () => ({ Component: (await import("@/pages/Calendar")).Calendar }) },
       { path: "/backtest", lazy: async () => ({ Component: (await import("@/pages/Backtest")).Backtest }) },

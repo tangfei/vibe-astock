@@ -121,6 +121,7 @@ export const STATE_META: Record<CheckState, { label: string; tone: string }> = {
   missing: { label: "缺数据", tone: "border-warning/50 text-warning" },
 };
 
-export const rowsOfTab = (rows: CandidateRow[], tab: CheckState) => rows.filter((r) => r.verdict === tab);
+/** 按判定分组取行;候选池与策略筛选共用(两者都有 verdict) */
+export const rowsOfTab = <T extends { verdict: CheckState }>(rows: T[], tab: CheckState): T[] => rows.filter((r) => r.verdict === tab);
 
 export const PAGE_SIZE = 200;

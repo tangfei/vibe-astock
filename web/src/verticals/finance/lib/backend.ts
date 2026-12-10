@@ -17,6 +17,7 @@ import type { ImportResult } from "./importPositions.ts";
 import type { NotifyOverview } from "./notify.ts";
 import type { CalendarResult } from "./calendar.ts";
 import type { CandidateResult } from "./candidates.ts";
+import type { StrategyScreenResult } from "./strategy.ts";
 import type { AbnormalResult } from "./abnormal.ts";
 import type { ReviewTiersResult } from "./reviewTiers.ts";
 import type { EarningsBriefResult } from "./earningsBrief.ts";
@@ -403,6 +404,8 @@ export const backend = {
   },
   /** 候选池:查询串由 candidateQuery 拼好(范围、各指标区间、排除项、是否重新取) */
   candidates: (query: string) => call<CandidateResult>(`/view/candidates?${query}`),
+  /** 策略筛选:查询串由 strategyQuery 拼好(范围 + 规则 JSON + 是否重新取) */
+  strategyScreen: (query: string) => call<StrategyScreenResult>(`/view/strategy_screen?${query}`),
   /** 判据回看:到期没判的(带写下以来的公告)、校准表、最近判过的 */
   verdicts: (opts: { refresh?: boolean } = {}) => call<VerdictResult>(`/view/verdicts${opts.refresh ? "?refresh=1" : ""}`),
   /** 异动接近度:后端读台账里的自选,按交易所规则推算;refresh=true 不用缓存 */

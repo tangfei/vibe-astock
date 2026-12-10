@@ -452,6 +452,9 @@
       "layer": "4 资金筹码",
       "function": "dividend_history",
       "mapper": "em_dividend",
+      "args": {
+        "page_size": 20
+      },
       "endpoint_label": "datacenter/RPT_SHAREBONUS_DET"
     },
     {

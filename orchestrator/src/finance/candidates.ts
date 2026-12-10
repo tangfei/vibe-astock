@@ -72,7 +72,7 @@ const evsOf = (env: unknown): Ev[] => (env && typeof env === "object" && Array.i
 const numOf = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 /** 成分文件里的简称有全角空格补齐(「南  玻A」) */
-const tidyName = (s: string) => s.replace(/[\s　]+/g, "");
+export const tidyName = (s: string) => s.replace(/[\s　]+/g, "");
 
 /** 交易所的 ST 标记写在简称里:ST、*ST(早年还有 SST、S*ST);退市整理期简称以「退」结尾(2020 年以前是「退市」开头) */
 export const isStName = (name: string): boolean => /^(?:S\*?|\*)?ST|^退市|退$/.test(tidyName(name));
@@ -206,19 +206,15 @@ const uniqSorted = (list: { symbol: string; name: string }[]) => {
   return [...by.values()].sort((a, b) => a.symbol.localeCompare(b.symbol));
 };
 
-export async function candidatePool(ctx: ServiceContext, query: Record<string, string>, signal: AbortSignal, now = new Date()): Promise<CandidateResult> {
-  const uid = query.universe ?? "watch";
+export interface UniverseInfo { id: string; label: string; size: number; as_of: string | null; source: string }
+
+/**
+ * 范围解析(候选池与策略筛选共用):指数成分文件,或台账里的自选 / 持仓重放。
+ * 基金 / 债券、港股 / 美股、成分读不全等原因写进调用方给的 gaps;成员按代码排好序、去重。
+ */
+export async function resolveUniverse(ctx: ServiceContext, uid: string, signal: AbortSignal, consistency: { mode: "fresh" } | undefined, gaps: string[]): Promise<{ info: UniverseInfo; members: { symbol: string; name: string }[] }> {
   const uni = UNIVERSES.find((u) => u.id === uid);
   if (!uni) throw new ServiceError("bad_query", `没有这个范围:${uid.slice(0, 20)}`);
-  const ranges = parseRanges(query);
-  const excludeSt = query.exclude_st === "1";
-  const excludeHalted = query.exclude_halted === "1";
-  // 一个条件都没设时人人「全部满足」,这张表没有意义
-  if (!Object.keys(ranges).length && !excludeSt && !excludeHalted) throw new ServiceError("bad_query", "至少设一个条件");
-  const consistency = query.refresh === "1" ? { mode: "fresh" as const } : undefined;
-  const gaps: string[] = [];
-
-  // ── 范围 ──
   let members: { symbol: string; name: string }[] = [];
   let asOf: string | null = null;
   let uniSource = "我的台账";
@@ -256,8 +252,13 @@ export async function candidatePool(ctx: ServiceContext, query: Record<string, s
     if (other.length) gaps.push(`港股 / 美股 ${other.map(label).join("、")}:候选池暂只支持 A 股,没核对`);
   }
   members = uniqSorted(members);
+  return { info: { id: uni.id, label: uni.label, size: members.length, as_of: asOf, source: uniSource }, members };
+}
 
-  // ── 指标 ──
+export interface QuoteFetch { rows: Map<string, QuoteRow>; fetched_at: string[]; cached: boolean; failed: string[] }
+
+/** 批量行情(每 QUOTE_CHUNK 只一批):没取到的只数与没返回的只数写进 gaps */
+export async function fetchQuoteRows(ctx: ServiceContext, members: { symbol: string; name: string }[], consistency: { mode: "fresh" } | undefined, signal: AbortSignal, gaps: string[]): Promise<QuoteFetch> {
   const quotes = new Map<string, QuoteRow>();
   const failed: string[] = [];
   const fetchedAt: string[] = [];
@@ -287,6 +288,25 @@ export async function candidatePool(ctx: ServiceContext, query: Record<string, s
   const failedSet = new Set(failed);
   const noRow = members.filter((m) => !quotes.has(m.symbol) && !failedSet.has(m.symbol));
   if (noRow.length) gaps.push(`腾讯行情没有返回 ${noRow.length} 只:${noRow.slice(0, 8).map((m) => m.symbol).join("、")}${noRow.length > 8 ? " 等" : ""}(代码可能已变更)`);
+  return { rows: quotes, fetched_at: fetchedAt, cached, failed };
+}
+
+export async function candidatePool(ctx: ServiceContext, query: Record<string, string>, signal: AbortSignal, now = new Date()): Promise<CandidateResult> {
+  const uid = query.universe ?? "watch";
+  if (!UNIVERSES.some((u) => u.id === uid)) throw new ServiceError("bad_query", `没有这个范围:${uid.slice(0, 20)}`);
+  const ranges = parseRanges(query);
+  const excludeSt = query.exclude_st === "1";
+  const excludeHalted = query.exclude_halted === "1";
+  // 一个条件都没设时人人「全部满足」,这张表没有意义
+  if (!Object.keys(ranges).length && !excludeSt && !excludeHalted) throw new ServiceError("bad_query", "至少设一个条件");
+  const consistency = query.refresh === "1" ? { mode: "fresh" as const } : undefined;
+  const gaps: string[] = [];
+
+  // ── 范围 ──
+  const { info, members } = await resolveUniverse(ctx, uid, signal, consistency, gaps);
+
+  // ── 指标 ──
+  const { rows: quotes, fetched_at: fetchedAt, cached } = await fetchQuoteRows(ctx, members, consistency, signal, gaps);
 
   // 开盘前 / 非交易时段:几乎所有票都没有成交,这时「没有成交」说明不了停牌。
   // 只数少(自选只有几只)时看不出「几乎所有」,但全都没有成交同样说明不了
@@ -313,7 +333,7 @@ export async function candidatePool(ctx: ServiceContext, query: Record<string, s
   for (const r of rows) counts[r.verdict] += 1;
   fetchedAt.sort();
   return {
-    universe: { id: uni.id, label: uni.label, size: members.length, as_of: asOf, source: uniSource },
+    universe: info,
     quotes: { source: quoteSource, fetched_at: fetchedAt[0] ?? null, cached },
     conditions, rows, counts, generated_at: now.toISOString(), gaps,
   };
