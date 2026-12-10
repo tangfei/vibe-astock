@@ -209,3 +209,30 @@ export interface WeeklyReviewResult {
   weeks: { week_start: string; count: number }[];
   runs: ReviewRun[];
 }
+
+// ---------------------------------------------------------------- 板块热度(orchestrator/src/finance/shortline/sector_heat.ts)
+export interface SectorHeatRow {
+  sector: string;
+  limit_up: number | null; highest: number | null; broken: number | null; broken_rate: number | null; first_seal: string | null;
+  board_code: string | null; change_pct: number | null; up_count: number | null; down_count: number | null;
+  main_net: number | null; main_pct: number | null;
+  /** 组合热度(0~100);一个维度都没有时是 null */
+  heat: number | null; used: string[]; missing: string[]; row_note: string;
+}
+export interface RotationTopic { tag: string; status: string; active_days: number | null; top3_days: number | null; latest: number | null }
+export interface SectorHeatResult {
+  date: string;
+  available: boolean;
+  reason: string | null;
+  theme_count: number | null;
+  concentration: number | null;
+  rows: SectorHeatRow[];
+  rotation: { available: boolean; reason: string | null; dates: string[]; latest_date: string | null; topics: RotationTopic[] };
+  weights: Record<string, number>;
+  summary: string;
+  note: string;
+  timeliness: string;
+  generated_at: string;
+  gaps: string[];
+  source: string;
+}

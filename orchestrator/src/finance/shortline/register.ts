@@ -7,6 +7,7 @@ import { shortlineHistory } from "./history.ts";
 import { shortlineIntraday, shortlineIntradayAct } from "./intraday.ts";
 import { shortlineReview, shortlineReviewAct } from "./review.ts";
 import { shortlineSamples } from "./samples.ts";
+import { sectorHeat } from "./sector_heat.ts";
 import { shortlineStructure } from "./structure.ts";
 import { shortlineVerify, shortlineVerifyAct } from "./verification.ts";
 import { shortlineWatchAct, shortlineWatchAlerts } from "./watch.ts";
@@ -17,6 +18,7 @@ registerView({ id: "shortline_history", label: "情绪历史", run: shortlineHis
 registerView({ id: "shortline_verify", label: "明日验证", run: shortlineVerify, act: shortlineVerifyAct });
 registerView({ id: "shortline_samples", label: "涨停样本统计", run: shortlineSamples });
 registerView({ id: "shortline_structure", label: "结构变化", run: shortlineStructure });
+registerView({ id: "shortline_sector_heat", label: "板块热度", run: sectorHeat });
 registerView({ id: "shortline_review", label: "AI 复盘", run: shortlineReview, act: shortlineReviewAct });
 registerView({ id: "shortline_weekly", label: "近 5 天热度与龙头谱系", run: shortlineWeekly });
 registerView({ id: "shortline_weekly_review", label: "AI 周报", run: shortlineWeeklyReview, act: shortlineWeeklyReviewAct });

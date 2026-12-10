@@ -56,6 +56,7 @@
 | 选股（条件筛选） | `orchestrator/src/finance/candidates.ts`：范围表 `UNIVERSES`（自选 / 持仓 / 指数成分）、指标表 `METRICS`；**纪律是只排除、不排名、不打分** | `pages/Candidates.tsx` + `lib/candidates.ts` | 新指标进 `calc/` 纯函数（契约见 `calc/SPEC.md`）或取数层计算型端点 |
 | 预警雷达 | `orchestrator/src/finance/schedule.ts` 加 `ScheduleDef`（北京时间、交易日门判定）；盘中异动 `shortline/watch.ts`；两次运行证据差分 `alerts.ts`；推送走 Core `notify.ts` | `pages/Inbox.tsx`、`pages/Watch.tsx`、`shortline/LiveTab.tsx` | 新触发源 = 新 `ScheduleDef` + 端点；只报事实，不写「建议关注」 |
 | 风格检测 | 新 SOP skill：`.agents/skills/<name>/SKILL.md`（脚本写法照 `data-access/`） | `web/src/verticals/finance/` 加页面 + 视图登记 | 确定性指标进 `calc/` 或计算型端点（信封模式照 `cn_shortline_*`：`extra.result` / `text` / `computation`） |
+| 板块热度（情绪复盘分页，2026-12-10 已落位） | `orchestrator/src/finance/shortline/sector_heat.ts` → 登记视图 `shortline_sector_heat`；热度 = 涨停只数 / 行业涨跌 / 主力净流入 / 封板质量（1 − 炸板率）四维名次加权分 ×100，并列同名次，缺的维度按其余权重归一并逐行标注、不填 0 | `shortline/SectorHeatTab.tsx` + `pages/Shortline.tsx` 分页「板块热度」 | 已有端点组合：`cn_shortline_facts` + `cn_shortline_theme_rotation`（题材单列，标签口径不并进行业表）+ `em_industry_comparison` + `em_board_fund_flow`（后两个是实时榜，只有当天取；历史日期按涨停结构算并写缺口） |
 | MCP / 受控工具 | `orchestrator/src/mcp.ts`、`assistant_tools_mcp.ts`、`finance/run_tools_mcp.ts`、`ingest_tools_mcp.ts` | — | 纪律：研究线程只有 5 个受控工具，无 Shell / 网络；`hiddenFromAssistant: true` 的台账种类（成交、持仓、成本、盈亏等）不给模型 |
 | 数据端点 | — | — | `datasources/registry.json` 注册 → `gen_catalog.py` 生成 `CATALOG.md`（**不手改**） |
 

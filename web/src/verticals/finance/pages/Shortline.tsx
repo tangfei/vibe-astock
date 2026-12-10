@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { CalendarDays, CalendarRange, ClipboardCheck, Flame, History, NotebookPen, RefreshCw, RotateCcw, Shuffle, Sigma, Sparkles } from "lucide-react";
+import { CalendarDays, CalendarRange, ClipboardCheck, Flame, History, NotebookPen, RefreshCw, RotateCcw, Shuffle, Sigma, Sparkles, Thermometer } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PageTabs, type PageTab } from "@/components/ui/PageTabs";
 import { cn } from "@/lib/utils";
@@ -13,14 +13,16 @@ import { WeeklyReviewTab } from "@/shortline/WeeklyReviewTab";
 import { VerifyTab } from "@/shortline/VerifyTab";
 import { SamplesTab } from "@/shortline/SamplesTab";
 import { StructureTab } from "@/shortline/StructureTab";
+import { SectorHeatTab } from "@/shortline/SectorHeatTab";
 import type { EmotionResult } from "@/shortline/types";
 
-type Tab = "today" | "review" | "weekreview" | "weekly" | "history" | "verify" | "samples" | "structure";
+type Tab = "today" | "review" | "weekreview" | "weekly" | "sectorheat" | "history" | "verify" | "samples" | "structure";
 const TABS: PageTab<Tab>[] = [
   { key: "today", label: "今日情绪", icon: Flame },
   { key: "review", label: "AI 复盘", icon: Sparkles },
   { key: "weekreview", label: "AI 周报", icon: NotebookPen },
   { key: "weekly", label: "近 5 天", icon: CalendarRange },
+  { key: "sectorheat", label: "板块热度", icon: Thermometer },
   { key: "history", label: "情绪历史", icon: History },
   { key: "verify", label: "明日验证", icon: ClipboardCheck },
   { key: "samples", label: "涨停样本", icon: Sigma },
@@ -179,6 +181,7 @@ export function Shortline() {
         : tab === "review" ? <ReviewTab key={day} {...viewProps} />
         : tab === "weekreview" ? <WeeklyReviewTab key={day} {...viewProps} />
         : tab === "weekly" ? <WeeklyTab key={day} {...viewProps} />
+        : tab === "sectorheat" ? <SectorHeatTab key={day} {...viewProps} />
         : tab === "history" ? <HistoryTab key={day} {...viewProps} />
         : tab === "verify" ? <VerifyTab key={day} {...viewProps} />
         : tab === "samples" ? <SamplesTab key={day} {...viewProps} />
