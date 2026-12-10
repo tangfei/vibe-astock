@@ -189,7 +189,7 @@ export function TradeCsvImport({ method, hide, onDone }: { method: CostMethod; h
           </div>
           <textarea aria-label="表格内容" value={text} onChange={(e) => { setText(e.target.value); if (parsed) reset(); }} rows={6} spellCheck={false} style={secret}
             placeholder={"日期,类型,代码,名称,数量,价格,费用\n2025-01-02,买入,600519,贵州茅台,100,1500,5"}
-            className="w-full rounded-lg border border-border bg-black/20 px-3 py-2 font-mono text-xs outline-none focus:border-primary/50" />
+            className="w-full rounded-lg border border-border bg-background/60 px-3 py-2 font-mono text-xs outline-none focus:border-primary/50" />
           <div className="flex flex-wrap items-center gap-2">
             <button onClick={() => void check()} disabled={busy || !text.trim()}
               className="inline-flex items-center gap-1.5 rounded-lg bg-primary/15 px-4 py-1.5 text-sm font-medium text-primary hover:bg-primary/25 disabled:opacity-50">

@@ -1,22 +1,28 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN" data-theme="moye" data-scheme="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <!-- 占位:真正的标题由组装根按注册进来的垂类品牌名写入(见 main.tsx)。
          🔴 别在这里写死栏目名 —— 这是 Core 的壳,换个行业不该改它。 -->
     <title>Vibe AStock</title>
-    <!-- 首帧就按上次记住的主题上色,避免换主题后刷新闪一下默认色 -->
+    <!-- 首帧就按上次记住的「族 + 模式」上色,避免刷新闪一下默认色 -->
     <script>
-      // vr-theme 存主题 id(登记表见 verticals/finance/lib/themes.ts);旧值 dark / light 与
-      // 认不出的值分别回落墨夜 / 宣纸。类名必须和 useTheme.applyThemeClasses 挂的一致。
+      // 两个键各管一件事:vr-theme 存族 id、vr-scheme 存模式(登记表见 verticals/finance/lib/themes.ts)。
+      // 旧值 dark / light 与认不出的族分别回落墨夜 / 宣纸(和 useTheme 的迁移同一套规则);
+      // 模式认 dark / light,没存过或坏值取族的默认模式。类名必须和 useTheme.applyThemeClasses 挂的一致。
       try {
-        var kinds = { moye: "dark", dailan: "dark", xuanzhi: "light", qingci: "light" };
+        var defaults = { moye: "dark", dailan: "dark", xuanzhi: "light", qingci: "light", yuebai: "light", xiangye: "light" };
         var id = localStorage.getItem("vr-theme");
-        if (!kinds[id]) id = id === "light" ? "xuanzhi" : "moye";
-        document.documentElement.classList.add("theme-" + id, kinds[id]);
-        document.documentElement.dataset.theme = kinds[id];
-      } catch (e) { /* 读不到存储(隐私模式等):按默认墨夜走 */ }
+        if (!defaults[id]) id = id === "light" ? "xuanzhi" : "moye";
+        var scheme = localStorage.getItem("vr-scheme");
+        if (scheme !== "dark" && scheme !== "light") scheme = defaults[id];
+        document.documentElement.classList.add("theme-" + id, scheme);
+        document.documentElement.dataset.theme = id;
+        document.documentElement.dataset.scheme = scheme;
+      } catch (e) { /* 读不到存储(隐私模式等):按默认族墨夜的黑暗模式走 */
+        document.documentElement.classList.add("theme-moye", "dark");
+      }
     </script>
   </head>
   <body>

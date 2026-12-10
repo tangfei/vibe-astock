@@ -83,7 +83,7 @@ function StockTable<R extends WatchRow>({ rows, cols, empty, label }: { rows: R[
         </thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={r.code} className="border-t border-border/40">
+            <tr key={r.code} className="border-t border-border/40 hover:bg-muted/45">
               {cols.map((c) => <td key={c.key} className={cn("whitespace-nowrap px-2 py-1", c.className)}>{(c.cell as (x: R) => ReactNode)(r)}</td>)}
             </tr>
           ))}
@@ -96,7 +96,7 @@ function StockTable<R extends WatchRow>({ rows, cols, empty, label }: { rows: R[
 const NAME: Col = { key: "name", head: "名称", cell: (r: WatchRow) => <Name r={r} /> };
 const PRICE: Col = { key: "price", head: "现价", cell: (r: WatchRow) => <Price r={r} />, className: "text-right" };
 const PCT: Col = { key: "pct", head: "今日", cell: (r: WatchRow) => <span className={cn("font-mono font-semibold tabular-nums", pctColor(r.pct))}>{signed(r.pct)}</span>, className: "text-right" };
-const AMOUNT: Col = { key: "amount", head: "成交额", cell: (r: WatchRow) => <span className="font-mono text-muted-foreground">{yi(r.amount_yuan)}</span>, className: "text-right" };
+const AMOUNT: Col = { key: "amount", head: "成交额", cell: (r: WatchRow) => <span className="font-mono text-muted-foreground tabular-nums">{yi(r.amount_yuan)}</span>, className: "text-right" };
 const PNL: Col = { key: "pnl", head: "浮动盈亏", cell: (r: WatchRow & { pnl_pct: number | null }) => <span className={cn("font-mono tabular-nums", pctColor(r.pnl_pct))}>{signed(r.pnl_pct)}</span>, className: "text-right" };
 const BOARDS: Col = { key: "boards", head: "昨日", cell: (r: LadderWatchRow) => <span className="font-mono font-bold text-primary">{r.label}</span> };
 const SECTOR: Col = { key: "sector", head: "行业", cell: (r: LadderWatchRow) => <span className="text-muted-foreground">{r.sector || "—"}</span> };

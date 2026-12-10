@@ -1,27 +1,37 @@
-/* finesse · register=product · shell=sidebar+topbar+panel-grid · themes=moye|dailan|xuanzhi|qingci · SOUL=5 SPECTACLE=2 DENSITY=8 */
+/* finesse · register=product · shell=sidebar+topbar+panel-grid · themes=moye|dailan|xuanzhi|qingci|yuebai|xiangye · design-language=apple · apple-mode=app · SOUL=5 SPECTACLE=2 DENSITY=8 */
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
   /* ============================================================
-     Vibe-Research · 静默数据台（2026-10 改版方向 B）
+     Vibe-Research · 静默数据台（2026-10 方向 B · 2026-12 苹果风打磨）
      默认 = 暗色：中性石墨底（不带蓝），橙色只做主色和当前项；
      每块数据一个方框面板（底色 + 1px 线框 + 8px 圆角），不用玻璃、光晕、模糊。
-     主题 = 四套完整 token（lib/themes.ts 登记）：.theme-moye（= :root 默认）与
-     .theme-dailan 是深色，.theme-xuanzhi（= 原 .light 值）与 .theme-qingci 是浅色。
-     <html> 同时挂「深浅类（dark / light）+ 主题类（theme-<id>）」：前者管
-     color-scheme 和 AI 面板的取色范围，后者管整套配色；图表调色板靠类名变化重算。
+     风格族 = 六套 token（lib/themes.ts 登记），每族两面：.theme-<id> 是明亮侧，
+     .theme-<id>.dark 叠在明亮侧之上管黑暗。两个键各管一件事：vr-theme 记族
+     （theme-<id> 类）、vr-scheme 记模式（dark / light 类）；<html> 同时挂两类——
+     模式类管 color-scheme 和 AI 面板的取色范围，族类管整套配色；
+     图表调色板（usePalette）靠类名变化重算。
+     :root = 默认族（墨夜）× 默认模式（黑暗），兼作无 JS / SSR 的回落；
+     :root 与 .theme-moye.dark 逐字同值、手工同步，注释互指。
      HSL 变量：background 页面底 / card 面板 / muted 面板内第二层 / border 线。
-     每套主题必须给全下面所有变量——换主题时组件代码一行不改。
-     🔴 四套 token 放在无层区(不在 @layer base 里):实测 tailwind 3.4 的构建会把
+     每族两面必须给全下面所有变量——换族、换模式时组件代码一行不改。
+     语义色全族一致（红涨绿跌）：暗侧 success 151 71% 42% / danger 359 87% 62% /
+     warning 42 93% 46%；亮侧 success 155 90% 24% / danger 4 74% / warning 34 100%；
+     info = 族的 primary；destructive = danger 值。缃叶例外：警示给金让位走焦橙。
+     🔴 各族 token 块全放在无层区(不在 @layer base 里):实测 tailwind 3.4 的构建会把
      @layer base 里纯类选择器的 token 块整块吞掉(注释留着、规则没了),主题切换于是
      无声失效;无层区原样输出,且同特异性下压过 @layer 里的默认值。
+     顺序 :root → 各族[明亮块, 黑暗叠加]:.theme-moye 明亮块必须在 :root 之后
+     (同特异性靠源序);.theme-<id>.dark(0,2,0)恒压 .theme-<id>(0,1,0)。
      ============================================================ */
 }
 
   :root {
-    /* ---- 深色 · 墨夜（默认） ---- */
+    /* ---- 墨夜 · 黑暗(默认族 × 默认模式;也是无 JS / SSR 的回落) ----
+       🔴 与下面 .theme-moye.dark 块逐字同值,手工同步——改一边必须改另一边;
+       workspace_visual 的 :root 锚点钉在这七值上。 */
     --background: 220 10% 6%;          /* #0E0F11 页面底 */
     --foreground: 220 12% 91%;         /* #E4E6EA */
     --card: 228 11% 9%;                /* #15161A 面板 */
@@ -51,8 +61,92 @@
     --chart-axis: 220 10% 24%;
   }
 
-  /* 深色 · 靛蓝夜：中性底偏蓝、主色走青；语义色保持红涨绿跌的同一档位 */
+  /* ---- 墨夜 · 明亮：石墨夜底转冷灰纸底，品牌橙压深保对比（--radius 继承 :root） ---- */
+  .theme-moye {
+    --background: 220 14% 96%;
+    --foreground: 220 14% 12%;
+    --card: 0 0% 100%;
+    --card-foreground: 220 14% 12%;
+
+    --primary: 16 92% 41%;             /* 品牌橙压深：白字压橙 5.1:1、橙压纸底 4.6:1（取色器复核过） */
+    --primary-foreground: 0 0% 100%;
+    --accent: 25 92% 45%;
+    --accent-foreground: 0 0% 100%;
+
+    --muted: 220 12% 92%;
+    --muted-foreground: 220 9% 38%;
+    --destructive: 4 74% 47%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 220 10% 86%;
+
+    --success: 155 90% 24%;            /* 跌 */
+    --danger: 4 74% 47%;               /* 涨 */
+    --warning: 34 100% 32%;
+    --info: 16 92% 41%;
+
+    --chart-grid: 220 10% 90%;
+    --chart-text: 220 8% 40%;
+    --chart-axis: 220 10% 78%;
+  }
+
+  /* ---- 墨夜 · 黑暗：🔴 与 :root 兜底块逐字同值，手工同步（见 :root 注释） ---- */
+  .theme-moye.dark {
+    --background: 220 10% 6%;
+    --foreground: 220 12% 91%;
+    --card: 228 11% 9%;
+    --card-foreground: 220 12% 91%;
+
+    --primary: 16 100% 56%;
+    --primary-foreground: 220 10% 6%;
+    --accent: 25 95% 58%;
+    --accent-foreground: 220 10% 6%;
+
+    --muted: 220 10% 12%;
+    --muted-foreground: 220 9% 68%;    /* 面板上对比 7.9:1 */
+    --destructive: 359 87% 62%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 220 10% 18%;
+
+    --success: 151 71% 42%;            /* 跌 */
+    --danger: 359 87% 62%;             /* 涨 */
+    --warning: 42 93% 46%;
+    --info: 16 100% 56%;
+
+    --chart-grid: 220 10% 14%;
+    --chart-text: 220 8% 60%;
+    --chart-axis: 220 10% 24%;
+  }
+
+  /* ---- 靛蓝 · 明亮：靛调纸底 + 深蔚蓝；青身份两模式一致 ---- */
   .theme-dailan {
+    --background: 221 20% 96%;
+    --foreground: 222 20% 12%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 20% 12%;
+
+    --primary: 201 84% 32%;            /* 深蔚蓝：主按钮、当前项、链接；白字压底 6.3:1 */
+    --primary-foreground: 0 0% 100%;
+    --accent: 192 78% 30%;
+    --accent-foreground: 0 0% 100%;
+
+    --muted: 220 16% 92%;
+    --muted-foreground: 220 10% 38%;
+    --destructive: 4 74% 47%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 220 14% 85%;
+
+    --success: 155 90% 24%;            /* 跌 */
+    --danger: 4 74% 47%;               /* 涨 */
+    --warning: 34 100% 32%;
+    --info: 201 84% 32%;
+
+    --chart-grid: 220 14% 90%;
+    --chart-text: 220 10% 40%;
+    --chart-axis: 220 14% 78%;
+  }
+
+  /* ---- 靛蓝 · 黑暗：中性底偏蓝、主色走青；语义色保持红涨绿跌的同一档位 ---- */
+  .theme-dailan.dark {
     --background: 224 16% 8%;          /* #111318 页面底 */
     --foreground: 220 14% 91%;
     --card: 224 14% 11%;               /* #181A20 面板 */
@@ -79,7 +173,7 @@
     --chart-axis: 224 10% 24%;
   }
 
-  /* 浅色 · 宣纸（= 原 .light 的整套值，只是改了名）：暖白底 + 深橙 */
+  /* ---- 宣纸 · 明亮（= 原 .light 的整套值，只是改了名）：暖白底 + 深朱橙 ---- */
   .theme-xuanzhi {
     --background: 240 6% 97%;          /* #F7F7F8 */
     --foreground: 225 8% 9%;           /* #16171A */
@@ -107,7 +201,35 @@
     --chart-axis: 228 9% 80%;
   }
 
-  /* 浅色 · 青瓷：青调白底 + 青瓷主色；红涨绿跌与其余主题同档 */
+  /* ---- 宣纸 · 黑暗：暖炭墨底（非纯黑），朱橙提亮 ---- */
+  .theme-xuanzhi.dark {
+    --background: 25 8% 8%;
+    --foreground: 30 10% 90%;
+    --card: 25 8% 11%;
+    --card-foreground: 30 10% 90%;
+
+    --primary: 17 90% 58%;             /* 朱橙提亮：深字压亮橙 6.1:1 */
+    --primary-foreground: 25 12% 8%;
+    --accent: 25 92% 58%;
+    --accent-foreground: 25 12% 8%;
+
+    --muted: 25 7% 14%;
+    --muted-foreground: 25 8% 66%;
+    --destructive: 359 87% 62%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 25 8% 20%;
+
+    --success: 151 71% 42%;            /* 跌 */
+    --danger: 359 87% 62%;             /* 涨 */
+    --warning: 42 93% 46%;
+    --info: 17 90% 58%;
+
+    --chart-grid: 25 7% 15%;
+    --chart-text: 25 6% 60%;
+    --chart-axis: 25 8% 26%;
+  }
+
+  /* ---- 青瓷 · 明亮：青调白底 + 青瓷主色；红涨绿跌与其余族同档 ---- */
   .theme-qingci {
     --background: 180 12% 96%;          /* #F4F6F6 页面底 */
     --foreground: 195 18% 14%;
@@ -133,6 +255,146 @@
     --chart-grid: 180 8% 90%;
     --chart-text: 195 7% 40%;
     --chart-axis: 180 8% 78%;
+  }
+
+  /* ---- 青瓷 · 黑暗：深青炭底，青瓷釉色提亮 ---- */
+  .theme-qingci.dark {
+    --background: 190 14% 8%;
+    --foreground: 185 12% 90%;
+    --card: 190 12% 11%;
+    --card-foreground: 185 12% 90%;
+
+    --primary: 181 52% 52%;             /* 青瓷提亮：深字压亮青 8.3:1 */
+    --primary-foreground: 190 16% 9%;
+    --accent: 174 52% 47%;
+    --accent-foreground: 190 16% 9%;
+
+    --muted: 190 10% 15%;
+    --muted-foreground: 188 8% 66%;
+    --destructive: 359 87% 62%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 190 10% 20%;
+
+    --success: 151 71% 42%;             /* 跌 */
+    --danger: 359 87% 62%;              /* 涨 */
+    --warning: 42 93% 46%;
+    --info: 181 52% 52%;
+
+    --chart-grid: 190 9% 15%;
+    --chart-text: 188 7% 60%;
+    --chart-axis: 190 10% 26%;
+  }
+
+  /* ---- 月白 · 明亮：月白素纸底 + 墨蓝，安静的阅读面 ---- */
+  .theme-yuebai {
+    --background: 213 16% 96%;
+    --foreground: 215 20% 13%;
+    --card: 0 0% 100%;
+    --card-foreground: 215 20% 13%;
+
+    --primary: 215 55% 37%;             /* 墨蓝：白字压底 7.4:1；与靛蓝的电光青拉开——更蓝更哑 */
+    --primary-foreground: 0 0% 100%;
+    --accent: 207 50% 34%;
+    --accent-foreground: 0 0% 100%;
+
+    --muted: 213 14% 92%;
+    --muted-foreground: 215 10% 38%;
+    --destructive: 4 74% 47%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 213 12% 85%;
+
+    --success: 155 90% 24%;             /* 跌 */
+    --danger: 4 74% 47%;                /* 涨 */
+    --warning: 34 100% 32%;
+    --info: 215 55% 37%;
+
+    --chart-grid: 213 12% 90%;
+    --chart-text: 215 8% 40%;
+    --chart-axis: 213 12% 78%;
+  }
+
+  /* ---- 月白 · 黑暗：午夜蓝底，月光钢蓝提亮 ---- */
+  .theme-yuebai.dark {
+    --background: 217 20% 9%;
+    --foreground: 213 15% 90%;
+    --card: 217 18% 12%;
+    --card-foreground: 213 15% 90%;
+
+    --primary: 210 70% 62%;             /* 月光钢蓝：深字压亮蓝 6.3:1；饱和度比靛蓝暗侧低一档 */
+    --primary-foreground: 217 25% 10%;
+    --accent: 204 60% 56%;
+    --accent-foreground: 217 25% 10%;
+
+    --muted: 217 15% 16%;
+    --muted-foreground: 214 10% 66%;
+    --destructive: 359 87% 62%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 217 14% 21%;
+
+    --success: 151 71% 42%;             /* 跌 */
+    --danger: 359 87% 62%;              /* 涨 */
+    --warning: 42 93% 46%;
+    --info: 210 70% 62%;
+
+    --chart-grid: 217 14% 15%;
+    --chart-text: 214 8% 60%;
+    --chart-axis: 217 14% 26%;
+  }
+
+  /* ---- 缃叶 · 明亮：丝绢象牙底 + 深金，旧书的暖光；警示给金让位走焦橙 ---- */
+  .theme-xiangye {
+    --background: 46 24% 95%;
+    --foreground: 40 15% 13%;
+    --card: 48 40% 99%;
+    --card-foreground: 40 15% 13%;
+
+    --primary: 43 88% 30%;              /* 深金：白字压底 4.9:1、金压绢底 4.5:1；与朱橙(17)拉开约 26° */
+    --primary-foreground: 0 0% 100%;
+    --accent: 36 72% 30%;
+    --accent-foreground: 0 0% 100%;
+
+    --muted: 45 18% 91%;
+    --muted-foreground: 40 10% 38%;
+    --destructive: 4 74% 47%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 43 16% 84%;
+
+    --success: 155 90% 24%;             /* 跌 */
+    --danger: 4 74% 47%;                /* 涨 */
+    --warning: 26 90% 34%;              /* 焦橙警示，给金让位（同宣纸 primary17 / warning34 间距先例） */
+    --info: 43 88% 30%;
+
+    --chart-grid: 43 14% 89%;
+    --chart-text: 40 9% 40%;
+    --chart-axis: 43 14% 77%;
+  }
+
+  /* ---- 缃叶 · 黑暗：暖土炭底（比宣纸暗侧更偏黄橄榄），鎏金提亮 ---- */
+  .theme-xiangye.dark {
+    --background: 42 11% 8%;
+    --foreground: 40 12% 90%;
+    --card: 42 10% 11%;
+    --card-foreground: 40 12% 90%;
+
+    --primary: 43 85% 56%;              /* 鎏金：深字压亮金 9.7:1 */
+    --primary-foreground: 42 15% 9%;
+    --accent: 37 78% 50%;
+    --accent-foreground: 42 15% 9%;
+
+    --muted: 42 9% 15%;
+    --muted-foreground: 40 8% 66%;
+    --destructive: 359 87% 62%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 42 9% 20%;
+
+    --success: 151 71% 42%;             /* 跌 */
+    --danger: 359 87% 62%;              /* 涨 */
+    --warning: 27 86% 54%;              /* 焦橙，与金拉开 */
+    --info: 43 85% 56%;
+
+    --chart-grid: 42 9% 15%;
+    --chart-text: 40 7% 60%;
+    --chart-axis: 42 9% 26%;
   }
 
 @layer base {
@@ -168,19 +430,17 @@
 
 /* Keep post-release layout, reading and keyboard support; visual baseline is v1.0.4. */
 @layer base {
-  /* 深浅类（<html> 上的 dark / light）只管 color-scheme 与 .ai-surface 的取色范围；
-     整套配色由主题类（theme-<id>）决定，两套类同时挂、互不替代。 */
+  /* 模式类（<html> 上的 dark / light）只管 color-scheme 与 .ai-surface 的取色范围；
+     整套配色由族类（theme-<id>）决定，两套类同时挂、互不替代。 */
   :root {
     color-scheme: dark;
+    /* 字栈唯一真源：tailwind.config.ts 的 font-sans / font-mono 引用这两个 var，改字栈只改这里 */
     --workspace-display-font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
     --workspace-mono-font: "SFMono-Regular", "JetBrains Mono", "Consolas", "Liberation Mono", monospace;
   }
   .light { color-scheme: light; }
   body { @apply font-sans; margin: 0; }
   button, a, input, textarea, select { -webkit-tap-highlight-color: transparent; }
-  :where(button, a, input, textarea, select):focus-visible {
-    outline: 2px solid hsl(var(--primary)); outline-offset: 2px;
-  }
   ::selection { background: hsl(var(--primary) / .22); }
   .prose { overflow-wrap: anywhere; }
   .prose th, .prose td { padding: .7em .9em; }
@@ -193,41 +453,41 @@
     background: hsl(var(--card));
     color: hsl(var(--foreground)); border-right: 1px solid hsl(var(--border));
   }
+  /* 图标线宽统一一档：侧栏图标像一套画的（Caret 与凤凰 logo 是 fill 类，stroke-width 空转） */
+  .workspace-sidebar svg { stroke-width: 1.75; }
   .workspace-brand { font-family: var(--workspace-display-font); }
-  /* 栏目行：紧凑、当前项 = 第二层底色 + 左侧一道橙线 */
+  /* 栏目行：紧凑、当前项 = 第二层底色 + 左侧一道浮动短条（选中指示是标记，不是切割） */
   .workspace-nav-link { position: relative; border-radius: 6px; min-height: 32px; }
-  .workspace-nav-link[aria-current="page"] {
+  .workspace-nav-link[aria-current="page"],
+  .workspace-nav-link[data-section-active="closed"] {
     background: hsl(var(--muted)); color: hsl(var(--foreground));
-    box-shadow: inset 2px 0 0 hsl(var(--primary));
+  }
+  .workspace-nav-link[aria-current="page"]::before,
+  .workspace-nav-link[data-section-active="closed"]::before {
+    content: ""; position: absolute; left: 2px; top: 8px; bottom: 8px; width: 2px; border-radius: 1px; background: hsl(var(--primary));
   }
   .workspace-nav-link[aria-current="page"] svg { color: hsl(var(--primary)); }
   /* 当前页所在的一级栏目：组展开时子项已经高亮，一级只把图标点亮；组收起（或侧栏收成图标）时看不到子项，一级本身要像当前页一样亮 */
   .workspace-nav-link[data-section-active] { color: hsl(var(--foreground)); }
   .workspace-nav-link[data-section-active] svg { color: hsl(var(--primary)); }
-  .workspace-nav-link[data-section-active="closed"] {
-    background: hsl(var(--muted)); box-shadow: inset 2px 0 0 hsl(var(--primary));
-  }
+  /* chrome 统一表面：侧栏与顶栏同卡底，画布留页面底，分界靠边线 */
   .workspace-topbar {
-    background: hsl(var(--background));
+    background: hsl(var(--card));
     border-bottom: 1px solid hsl(var(--border));
   }
-  .workspace-content { max-width: 1680px; margin: 0 auto; padding: 14px 18px 24px; }
-  .workspace-content > div > .glass { margin-bottom: 10px; }
+  .workspace-content { max-width: 1680px; margin: 0 auto; padding: 16px 20px 32px; }
+  .workspace-content > div > .glass { margin-bottom: 12px; }
   .workspace-kicker { font-family: var(--workspace-mono-font); font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: hsl(var(--primary)); }
-  .workspace-title { font-family: var(--workspace-display-font); font-size: 18px; font-weight: 600; letter-spacing: -.01em; line-height: 1.35; }
-  /* 面板标题条：34px 高、底边一条线，右侧放页签或操作 */
-  .workspace-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 34px; padding: 6px 12px; border-bottom: 1px solid hsl(var(--border)); }
-  .workspace-panel-head h2 { font-family: var(--workspace-display-font); font-size: 12.5px; font-weight: 600; }
+  .workspace-title { font-family: var(--workspace-display-font); font-size: 18px; font-weight: 600; letter-spacing: -.01em; line-height: 1.35; text-wrap: balance; }
+  /* 面板标题条：34px 高、muted 带底加一条边线（条带不是浮字），右侧放页签或操作 */
+  .workspace-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: hsl(var(--muted) / .4); padding: 8px 12px; min-height: 34px; border-bottom: 1px solid hsl(var(--border)); }
+  .workspace-panel-head h2 { font-family: var(--workspace-display-font); font-size: 12.5px; font-weight: 600; text-wrap: balance; }
+  /* 数据表：8px 行节奏（与面板头同格），行线发丝化压噪声 */
   .data-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-  .data-table :where(th) { padding: 6px 12px; font-size: 11px; font-weight: 500; color: hsl(var(--muted-foreground)); text-align: left; white-space: nowrap; border-bottom: 1px solid hsl(var(--border)); }
-  .data-table :where(td) { padding: 6px 12px; border-bottom: 1px solid hsl(var(--border)); vertical-align: middle; }
+  .data-table :where(th) { padding: 8px 12px; font-size: 11px; font-weight: 500; color: hsl(var(--muted-foreground)); text-align: left; white-space: nowrap; border-bottom: 1px solid hsl(var(--border)); }
+  .data-table :where(td) { padding: 8px 12px; border-bottom: 1px solid hsl(var(--border) / .55); vertical-align: middle; }
   .data-table :where(tbody tr:last-child td) { border-bottom: 0; }
   .data-table :where(tbody tr:hover td) { background: hsl(var(--muted) / .45); }
-  .workspace-home-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr); gap: 10px; }
-  .workspace-index { padding: 10px 12px; border-right: 1px solid hsl(var(--border)); min-width: 0; }
-  .workspace-index:last-child { border-right: 0; }
-  .workspace-index-value { font-size: clamp(16px, 1.4vw, 20px); letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
-  .workspace-editorial { font-family: var(--workspace-display-font); letter-spacing: -.02em; }
   .research-stages { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: 6px; }
   .research-stage { border-top: 2px solid hsl(var(--border)); border-radius: 0 0 6px 6px; padding: 10px 8px; background: hsl(var(--muted) / .5); }
   .research-stage[data-status="complete"], .research-stage[data-status="running"] { border-top-color: hsl(var(--primary)); }
@@ -248,14 +508,16 @@
   @media (forced-colors: active) {
     .workspace-nav-link[aria-current="page"] { outline: 1px solid Highlight; outline-offset: -1px; }
   }
-  @media (max-width: 1100px) { .workspace-home-grid { grid-template-columns: 1fr; } }
   @media (max-width: 767px) {
-    .workspace-content { padding: 12px 16px 20px; }
-    .workspace-index { padding: 10px; }
-    .workspace-index-value { font-size: 17px; }
-    .workspace-panel-head { padding: 6px 12px; }
+    .workspace-content { padding: 12px 16px 24px; }
+    .workspace-panel-head { padding: 8px 12px; }
     .research-stages { grid-template-columns: repeat(3,minmax(0,1fr)); }
   }
+}
+/* 键盘焦点可见是 AA 底线：放无层区，一条规则压过所有清 outline 的工具类
+   （@layer base 里会输给 @layer utilities 的 .outline-none / focus:outline-none）。 */
+:where(button, a, input, textarea, select):focus-visible {
+  outline: 2px solid hsl(var(--primary)); outline-offset: 2px;
 }
 /* Citation focus marks the exact row, including keyboard-driven navigation. */
 .research-evidence tr:focus { outline: 2px solid hsl(var(--primary)); outline-offset: -2px; background: hsl(var(--muted)); }

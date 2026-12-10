@@ -49,7 +49,7 @@ export function Watch() {
               <CalendarDays className="h-3.5 w-3.5" />
               <span className="sr-only">看哪一天</span>
               <input type="date" aria-label="看哪一天" value={date ?? ""} onChange={(ev) => setDate(ev.target.value || null)}
-                className="bg-transparent text-foreground outline-none [color-scheme:dark]" />
+                className="bg-transparent text-foreground outline-none" />
             </label>
             {date && (
               <button type="button" onClick={() => setDate(null)}

@@ -19,11 +19,14 @@ export default {
         warning: "hsl(var(--warning))",
         info: "hsl(var(--info))",
       },
+      // 字栈单源:真值在 index.css 的 --workspace-display-font / --workspace-mono-font
+      // （@layer base :root），两边交叉注释；改字栈只改 CSS 那一份。
       fontFamily: {
-        sans: ["-apple-system", "BlinkMacSystemFont", "PingFang SC", "Microsoft YaHei", "sans-serif"],
-        mono: ["SFMono-Regular", "JetBrains Mono", "Consolas", "ui-monospace", "monospace"],
+        sans: ["var(--workspace-display-font)"],
+        mono: ["var(--workspace-mono-font)"],
       },
-      borderRadius: { "3xl": "14px", "2xl": "10px", xl: "8px", lg: "var(--radius)", md: "6px", sm: "4px" },
+      // 圆角单源:xl / lg 都吃 :root 的 --radius（改一处全生效）
+      borderRadius: { "3xl": "14px", "2xl": "10px", xl: "var(--radius)", lg: "var(--radius)", md: "6px", sm: "4px" },
       boxShadow: {
         glass: "none",
         glow: "0 0 0 1px hsl(var(--primary) / .3)",

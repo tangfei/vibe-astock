@@ -188,7 +188,7 @@ export function Layout() {
     return <Link key={to} to={to} aria-label={label} aria-current={here?.page.to === to ? "page" : undefined}
       aria-describedby={inbox && unread > 0 ? (inFlyout ? "nav-inbox-unread-flyout" : "nav-inbox-unread") : undefined}
       onClick={picked}
-      className={cn("workspace-nav-link flex items-center gap-2 px-2 py-1 text-xs", here?.page.to === to ? "font-medium" : "text-muted-foreground hover:bg-muted/40 hover:text-foreground")}>
+      className={cn("workspace-nav-link flex min-h-7 items-center gap-2 px-2 py-1 text-xs", here?.page.to === to ? "font-medium" : "text-muted-foreground hover:bg-muted/50 hover:text-foreground")}>
       <PIcon className="h-3.5 w-3.5 shrink-0" /><span>{label}</span>
       {inbox && unread > 0 && <span id={inFlyout ? "nav-inbox-unread-flyout" : "nav-inbox-unread"}
         className="ml-auto rounded-full bg-primary/15 px-1.5 text-[10px] font-medium leading-4 text-primary tabular-nums">
@@ -225,22 +225,24 @@ export function Layout() {
       </button>;
     }
     const open = isOpen(s);
+    // 一行一个 hover 单元：整行（文字 + 三角）同一档 hover 底色，不闪半行；选中时选中底优先，不再加
+    const rowHover = inSection ? "" : "group-hover:bg-muted/50 group-hover:text-foreground";
     return <div key={s.label}>
-      <div className="flex items-center">
+      <div className="group flex items-center">
         {/* 一级文字进这组的总览页或第一个页面；旁边的三角只展开 / 收起，不跳页 */}
         <Link to={sectionHome(s)} aria-label={s.label} aria-describedby={describedBy} onClick={picked}
           aria-current={s.overview && here?.page.to === s.overview.to ? "page" : undefined}
           data-section-active={inSection ? (open ? "open" : "closed") : undefined}
-          className={cn(linkBase, "flex-1 gap-2.5 px-2.5 py-1.5", inSection ? "font-medium" : idle)}>
+          className={cn(linkBase, "flex-1 gap-2.5 px-2.5 py-1.5", inSection ? "font-medium" : cn(idle, rowHover))}>
           <span className="relative shrink-0"><Icon className="h-4 w-4" /></span><span>{s.label}</span>
           {inbox && unreadPill("nav-section-unread")}
         </Link>
         <button type="button" aria-label={`${open ? "收起" : "展开"}${s.label}的二级栏目`} aria-expanded={open} onClick={() => toggleGroup(s)}
-          className="rounded p-1.5 text-muted-foreground hover:bg-muted/60 hover:text-foreground">
+          className={cn("rounded p-1.5 text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground", rowHover)}>
           <Caret open={open} />
         </button>
       </div>
-      {open && <div className="mb-1 mt-0.5 space-y-0.5 ml-[18px] border-l border-border pl-2">{pageLinks(s, false)}</div>}
+      {open && <div className="mb-2 mt-1 space-y-0.5 ml-[18px] border-l border-border/70 pl-2">{pageLinks(s, false)}</div>}
     </div>;
   };
   const flyoutSection = flyout ? SECTIONS.find((s) => s.label === flyout.label) ?? null : null;
@@ -274,11 +276,11 @@ export function Layout() {
               </Link>
               {mobile && <button aria-label="关闭导航" className="p-1" onClick={closeMobileNav}><X className="h-4 w-4" /></button>}
             </div>
-            {!compact && brandTagline && <div className="mt-1.5">
-              <p className="text-[10px] leading-4 text-muted-foreground">{brandTagline}</p>
+            {!compact && brandTagline && <div className="mt-1">
+              <p className="text-[11px] leading-4 text-muted-foreground">{brandTagline}</p>
             </div>}
           </div>
-          <nav ref={navRef} aria-label="原产品板块导航" className={cn("min-h-0 flex-1 space-y-0.5 overflow-auto py-2", compact ? "px-1.5" : "px-2")}>
+          <nav ref={navRef} aria-label="原产品板块导航" className={cn("min-h-0 flex-1 space-y-1 overflow-auto py-2", compact ? "px-1.5" : "px-2")}>
             {MAIN_SECTIONS.map(renderSection)}
           </nav>
           {/* 系统配置固定在导航下面，不随导航滚动 */}
@@ -286,7 +288,7 @@ export function Layout() {
           {flyoutSection && compact && (
             <div ref={flyoutRef} role="group" aria-label={`${flyoutSection.label}的二级栏目`}
               style={{ top: Math.max(8, Math.min(flyout!.top, window.innerHeight - 48 * flyoutSection.pages.length - 56)) }}
-              className="glass fixed left-[60px] z-50 max-h-[calc(100dvh-16px)] w-44 space-y-0.5 overflow-y-auto border border-border bg-card p-1.5 shadow-lg">
+              className="glass fixed left-[60px] z-50 max-h-[calc(100dvh-16px)] w-44 space-y-1 overflow-y-auto p-2 shadow-lg">
               {flyoutSection.overview
                 ? <Link to={flyoutSection.overview.to} onClick={picked} aria-current={here?.page.to === flyoutSection.overview.to ? "page" : undefined}
                     className="block rounded px-2 pb-1 text-[11px] font-medium text-muted-foreground hover:text-foreground">{flyoutSection.label}</Link>
@@ -299,12 +301,13 @@ export function Layout() {
             <div className={cn("flex items-center text-muted-foreground", compact ? "flex-col gap-2" : "justify-between gap-2")}>
               <Link to="/settings" data-testid="ai-runtime-badge" data-ai-identity
                 title={`${aiConnectionLabel(aiRuntime)} · 查看或更改已保存的 AI 接入`} aria-label={aiConnectionLabel(aiRuntime)}
-                className={cn("flex min-w-0 items-center gap-1.5 text-[10px] leading-5 text-muted-foreground hover:text-primary",
+                className={cn("flex min-w-0 items-center gap-1.5 text-[11px] leading-5 text-muted-foreground hover:text-primary",
                   compact && "justify-center rounded p-1.5 hover:bg-muted/50")}>
                 <span aria-hidden="true" className={cn("h-1.5 w-1.5 shrink-0 rounded-full", aiConnected ? "bg-primary" : "bg-muted-foreground/40")} />
                 {!compact && <span className="truncate">{aiConnectionLabel(aiRuntime)}</span>}
               </Link>
-              {!mobile && <button onClick={() => setCollapsed(!collapsed)} aria-label={compact ? "展开侧栏" : "收起侧栏"} title={compact ? "展开侧栏" : "收起侧栏"} className="shrink-0">
+              {!mobile && <button onClick={() => setCollapsed(!collapsed)} aria-label={compact ? "展开侧栏" : "收起侧栏"} title={compact ? "展开侧栏" : "收起侧栏"}
+                className="shrink-0 rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground">
                 {compact ? <ChevronsRight className="h-3.5 w-3.5" /> : <ChevronsLeft className="h-3.5 w-3.5" />}
               </button>}
             </div>
@@ -326,7 +329,8 @@ export function Layout() {
                 {privacy.on ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
               <button onClick={toggle} className="rounded p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                aria-label={dark ? "切换为浅色主题" : "切换为深色主题"} title={`主题：${theme.label} · 点一下切换深浅（整套主题在系统配置里选）`}>
+                aria-label={dark ? "切换为明亮模式" : "切换为黑暗模式"} aria-pressed={dark}
+                title={`风格：${theme.label} · 点一下在族内切换明亮 / 黑暗（风格族在系统配置里选）`}>
                 {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
               </button>
             </div>

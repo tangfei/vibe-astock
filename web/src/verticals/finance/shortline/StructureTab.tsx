@@ -152,7 +152,7 @@ function RegimeView({ r, onChanged }: { r: StructureResult; onChanged: () => voi
       )}
       <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-dashed border-border pt-3">
         <input type="date" aria-label="制度事件的日期" value={date} onChange={(e) => setDate(e.target.value)}
-          className="rounded border border-border bg-card px-2 py-1 text-[12px] [color-scheme:dark]" />
+          className="rounded border border-border bg-card px-2 py-1 text-[12px]" />
         <input aria-label="制度事件的标题" value={title} maxLength={120} placeholder="改了什么(如:创业板涨跌幅改为 20%)" onChange={(e) => setTitle(e.target.value)}
           className="min-w-[14rem] flex-1 rounded border border-border bg-card px-2 py-1 text-[12px]" />
         <input aria-label="制度事件的备注" value={note} maxLength={500} placeholder="备注(可选)" onChange={(e) => setNote(e.target.value)}

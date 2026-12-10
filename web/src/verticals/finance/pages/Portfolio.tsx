@@ -245,7 +245,7 @@ export function Portfolio({ tabs }: { tabs?: ReactNode } = {}) {
   });
 
   const fields = FIELDS_OF[form.type];
-  const input = "rounded-lg border border-border bg-black/20 px-3 py-2 text-sm outline-none focus:border-primary/50";
+  const input = "rounded-lg border border-border bg-background/60 px-3 py-2 text-sm outline-none focus:border-primary/50";
 
   return (
     <div>
@@ -442,7 +442,7 @@ export function Portfolio({ tabs }: { tabs?: ReactNode } = {}) {
               <input aria-label="流水日期" value={form.date} onChange={e => set({ date: e.target.value })} placeholder="YYYY-MM-DD" maxLength={10} className={cn(input, "w-36")} />
               <input type="date" aria-label="用日历选择日期" title="用日历选择日期"
                 value={/^\d{4}-\d{2}-\d{2}$/.test(form.date) ? form.date : ""} onChange={e => set({ date: e.target.value })}
-                className="w-10 rounded-lg border border-border bg-black/20 p-2 text-transparent outline-none focus:border-primary/50" />
+                className="w-10 rounded-lg border border-border bg-background/60 p-2 text-transparent outline-none focus:border-primary/50" />
             </div>
           </div>
           {fields.map((k) => {

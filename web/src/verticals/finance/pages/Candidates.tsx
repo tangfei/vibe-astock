@@ -171,7 +171,7 @@ export function Candidates() {
                 </tr>
               </thead>
               <tbody>
-                {shown.map((r) => <tr key={r.symbol} className="border-b border-border/30 last:border-0">
+                {shown.map((r) => <tr key={r.symbol} className="border-b border-border/30 last:border-0 hover:bg-muted/45">
                   <td className="px-3 py-2 align-top font-mono text-xs">{r.symbol}</td>
                   <td className="whitespace-nowrap px-3 py-2 align-top">{r.name || "—"}</td>
                   {data.conditions.map((c) => <CheckCell key={c.id} c={r.checks.find((x) => x.id === c.id)} />)}

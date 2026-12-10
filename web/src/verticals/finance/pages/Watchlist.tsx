@@ -250,7 +250,7 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
             }}
             rows={2}
             placeholder={"如：600519 茅台 AAPL 腾讯\n000858, gzmt, 09988.HK"}
-            className="flex-1 resize-y rounded-lg border border-border bg-black/20 px-3 py-2 text-sm outline-none focus:border-primary/50"
+            className="flex-1 resize-y rounded-lg border border-border bg-background/60 px-3 py-2 text-sm outline-none focus:border-primary/50"
           />
           <button
             onClick={() => void add()}
