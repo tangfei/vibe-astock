@@ -44,6 +44,15 @@ if [ "$OLD" != "$NEW" ] || [ "$FORCE" -eq 1 ]; then
     git stash push -m "deploy $(date +%Y%m%d-%H%M%S)" >/dev/null
     STASHED=1
   fi
+  # bash 按 inode 握着正在跑的脚本:合并把文件换掉之后,在跑的这一份仍是旧版 ——
+  # 健康探针就是不带令牌的旧版,会把活着的 API 报成死(2026-12-10 踩过一次)。
+  # 合并前先比 origin 里的版本:脚本自己也变了就拷出去重执行一次,别让旧字节跑完后半程。
+  if [ "${DEPLOY_REEXEC:-0}" != 1 ] && ! git show "origin/$REF:scripts/deploy.sh" 2>/dev/null | cmp -s - "$0"; then
+    NEXT_SELF="$(mktemp)"
+    git show "origin/$REF:scripts/deploy.sh" > "$NEXT_SELF"
+    log "deploy.sh 自己也被这次合并更新:用新版本重执行"
+    exec env DEPLOY_REEXEC=1 bash "$NEXT_SELF" "$@"
+  fi
   git merge --ff-only "origin/$REF" || die "快进到 origin/$REF 失败(本地分叉了,手动处理)"
   PULLED=1
   log "更新:$OLD -> $(git rev-parse --short HEAD)"
