@@ -86,7 +86,7 @@ export function BrandingCard() {
       </div>
       <div className="mt-4">
         <p className="mb-0.5 text-xs font-medium">主题外观</p>
-        <p className="mb-2 text-[11px] text-muted-foreground">整套配色，点一下立即生效；记在这台浏览器里，不用保存。图表和图表里的字也跟着换。</p>
+        <p className="mb-2 text-[11px] text-muted-foreground">整套配色，点一下立即生效；记在这台浏览器里，也写进后端的安装级默认（换浏览器打开会跟上）。图表和图表里的字也跟着换。</p>
         <div role="radiogroup" aria-label="主题外观" className="grid gap-2 sm:grid-cols-2">
           {THEMES.map((t) => {
             const active = theme.id === t.id;

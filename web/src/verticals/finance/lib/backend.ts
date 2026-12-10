@@ -296,6 +296,10 @@ export const backend = {
   branding: (signal?: AbortSignal) => call<BrandingConfig>("/view/branding", { signal }),
   /** 存品牌配置(patch 语义:只改给到的字段);{ reset: true } 恢复默认 */
   brandingSave: (patch: BrandingPatch) => call<BrandingConfig>("/view/branding", { method: "POST", body: JSON.stringify(patch) }),
+  /** 安装级设置(后端数据目录 state.db,SQLite + 迁移):theme.id 等;没设过的键不出现 */
+  settings: (signal?: AbortSignal) => call<Record<string, string>>("/settings", { signal }),
+  /** 写一条安装级设置;失败由调用方自己吞(浏览器里的本地选择不受影响) */
+  settingPut: (key: string, value: string) => call<{ ok: boolean }>(`/settings/${encodeURIComponent(key)}`, { method: "PUT", body: JSON.stringify({ value }) }),
   localAgents: () => call<LocalAgentStatus[]>("/local-agents"),
   /** WorkBuddy 装在自动检测找不到的位置时手动指定(#50);null = 恢复自动检测。返回重新检测后的状态 */
   setCodeBuddyPath: (path: string | null) => call<LocalAgentStatus>("/local-agents/codebuddy/path", {

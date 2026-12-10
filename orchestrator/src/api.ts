@@ -22,6 +22,7 @@ import { savedCredential } from "./saved_credentials.ts";
 import { NOFOLLOW_FLAG, restrictPrivateFile } from "./fsutil.ts";
 import { resumeUnifiedTask, runUnifiedTask } from "./task_service.ts";
 import { deepTargetResolverFor } from "./deep_target_registry.ts";
+import { allSettings, setSetting } from "./persist/db.ts";
 import { notifyAction, notifyOverview, startScheduler } from "./notify.ts";
 import { runView, runViewAction } from "./views.ts";
 
@@ -203,6 +204,15 @@ export function createApiServer(ctx: ServiceContext, opts: { token: string; cook
       const parts = url.pathname.split("/").filter(Boolean);
       const q = Object.fromEntries(url.searchParams.entries());
       if (req.method === "GET" && url.pathname === "/health") return send(res, 200, { ok: true, version: productVersion() });
+      // 安装级设置(SQLite state.db + schema_migrations,见 persist/db.ts):GET 读全量、PUT 写单键;鉴权同其余路由
+      if (req.method === "GET" && url.pathname === "/settings") return send(res, 200, allSettings(ctx));
+      const settingKey = /^\/settings\/([a-z][a-z0-9_.-]{0,63})$/.exec(url.pathname);
+      if (settingKey && req.method === "PUT") {
+        const b = (await readBody(req)) as { value?: unknown };
+        if (typeof b.value !== "string" || b.value.length > 4096) return send(res, 400, { error: "value 要是不超过 4096 字的字符串" });
+        setSetting(ctx, settingKey[1]!, b.value);
+        return send(res, 200, { ok: true });
+      }
       // 设置页要看的有效配置。**只读** —— 不提供任何写入密钥的入口(见 service.productInfo)
       if (req.method === "GET" && url.pathname === "/product") return send(res, 200, productInfo(ctx));
       // 新版提示:GET 到点了才去 GitHub 查(每天一次,没查成隔一小时再试,5 秒超时);POST {action: disable|enable|skip|check, version?}

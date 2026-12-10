@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 
+import { backend } from "@/lib/backend";
 import { storageGet, storageSet } from "@/lib/storage";
 import {
   DARK_DEFAULT_ID, LIGHT_DEFAULT_ID, THEME_STORAGE_KEY, THEMES,
@@ -35,6 +36,25 @@ function applyThemeClasses(id: string): void {
   for (const t of THEMES) el.classList.toggle(`theme-${t.id}`, t.id === id);
 }
 
+/** 安装级默认主题:拉后端设置(state.db),这台浏览器没有本地选择时才跟安装级的走;
+    改主题时两边都写(本地 localStorage + 安装级),见 setThemeId。 */
+let serverAdopted = false;
+function adoptServerTheme(): void {
+  if (serverAdopted || typeof window === "undefined") return;
+  serverAdopted = true;
+  backend
+    .settings()
+    .then((s) => {
+      const v = s?.[THEME_STORAGE_KEY];
+      if (typeof v === "string" && storageGet(THEME_STORAGE_KEY) === null) {
+        currentId = themeById(v).id;
+        applyThemeClasses(currentId);
+        for (const fn of listeners) fn();
+      }
+    })
+    .catch(() => { /* 后端没起:用这台浏览器的本地选择 */ });
+}
+
 /** 唯一改主题的入口：认不出的值回默认；写本机存储、挂类名、通知订阅者 */
 export function setThemeId(id: string): void {
   const next = themeById(id).id;
@@ -42,6 +62,7 @@ export function setThemeId(id: string): void {
   currentId = next;
   storageSet(THEME_STORAGE_KEY, next);
   applyThemeClasses(next);
+  void backend.settingPut(THEME_STORAGE_KEY, next).catch(() => { /* 安装级写失败不影响本浏览器生效 */ });
   for (const fn of listeners) fn();
 }
 
@@ -54,7 +75,7 @@ export function useTheme(): { theme: ThemeDef; dark: boolean; setTheme: (id: str
   // 服务端快照与客户端快照同一个函数：Node 里渲染（界面测试）拿不到 window，自然回默认主题
   const id = useSyncExternalStore(subscribeTheme, getThemeId, getThemeId);
   // 首屏 / 刷新后：把记住的主题挂到 <html>（SSR 不跑 effect，也不挡渲染）
-  useEffect(() => { applyThemeClasses(getThemeId()); }, [id]);
+  useEffect(() => { applyThemeClasses(getThemeId()); adoptServerTheme(); }, [id]);
   const theme = themeById(id);
   return {
     theme,
