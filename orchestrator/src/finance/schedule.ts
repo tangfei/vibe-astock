@@ -301,9 +301,15 @@ export const FINANCE_SCHEDULE: ScheduleDef = {
   timeZone: SCHEDULE_TZ,
   gateNote: "按北京时间,只在 A 股交易日运行(周末、节假日不跑);交易日历取不到时当天不运行,并在收件箱说明。",
   gate: financeGate,
-  // 短线的盘中快照:每一拍看一次是否到了快照时点(09:25 / 09:35 / 10:00 / 11:30 / 14:00 / 15:00)。
-  // 动态导入:intraday.ts 反过来要用本文件的 pool / rowsOf,静态互相导入容易在加载顺序上出事
-  beat: async (b) => (await import("./shortline/intraday.ts")).intradayBeat(b),
+  // 短线的盘中快照:每一拍看一次是否到了快照时点(09:25 / 09:35 / 10:00 / 11:30 / 14:00 / 15:00);
+  // 同一拍再跑一次 7x24 快讯轮询(窗口 09:15–15:05,节流 10 分钟,新增才进收件箱)。
+  // 动态导入:intraday.ts / news_watch.ts 反过来要用本文件的 pool / failedNote / rowsOf,静态互相导入容易在加载顺序上出事
+  beat: async (b) => {
+    const { intradayBeat } = await import("./shortline/intraday.ts");
+    const { newsBeat } = await import("./shortline/news_watch.ts");
+    const notes = [await intradayBeat(b), await newsBeat(b)].filter(Boolean);
+    return notes.length ? notes.join(";") : undefined;
+  },
   jobs: [
     {
       id: "shortline_premarket", label: "盘前提醒", at: "09:05", defaultEnabled: true,

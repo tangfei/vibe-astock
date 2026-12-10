@@ -536,7 +536,7 @@ const jobAt = (s: Settings, j: ScheduledJobDef) => s.jobs[j.id]?.at ?? j.at;
 const jobEnabled = (s: Settings, j: ScheduledJobDef) => s.jobs[j.id]?.enabled ?? j.defaultEnabled;
 
 /** 投递:收件箱必写;推送按静默 / 去重 / 冷却过滤(手动运行和测试不过滤,也不记推送时间 —— 否则当天定时那次会被去重 / 冷却吞掉) */
-async function deliver(ctx: ServiceContext, job: ScheduledJobDef, messages: NotifyMessage[], now: Date, hm: string, manual: boolean, deps: Deps): Promise<string> {
+async function deliver(ctx: ServiceContext, job: Pick<ScheduledJobDef, "id" | "label">, messages: NotifyMessage[], now: Date, hm: string, manual: boolean, deps: Deps): Promise<string> {
   if (!messages.length) return "";
   await addInbox(ctx.dataRoot, messages.map((m) => ({
     id: newId(), at: now.toISOString(), job: job.id, job_label: job.label, title: m.title, lines: m.lines, ...(m.link ? { link: m.link } : {}), read: false, kind: "message" as const,
@@ -572,6 +572,14 @@ async function deliver(ctx: ServiceContext, job: ScheduledJobDef, messages: Noti
     });
   }
   return [...new Set(notes.filter(Boolean))].join(";");
+}
+
+/**
+ * 节拍钩子驱动的消息投递(垂类自己决定发什么、多久发一次):和定时任务同一条收件箱 / 推送管道 ——
+ * 收件箱必写,推送按静默时段 / 24 小时去重(dedupeKey)/ 推送冷却(按 job.id)过滤。
+ */
+export async function deliverFromBeat(ctx: ServiceContext, job: { id: string; label: string }, messages: NotifyMessage[], now: Date, hm: string, deps: Deps = {}): Promise<string> {
+  return deliver(ctx, job, messages, now, hm, false, deps);
 }
 
 async function runJob(ctx: ServiceContext, def: ScheduleDef, job: ScheduledJobDef, now: Date, manual: boolean, deps: Deps): Promise<JobState> {
