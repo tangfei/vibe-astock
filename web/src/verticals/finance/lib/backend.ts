@@ -271,7 +271,7 @@ async function ensureSelectedLocalAgentReady(llm: unknown, signal?: AbortSignal)
   throw new ApiError(message, 409, code);
 }
 
-export type ShortlineViewId = "shortline_history" | "shortline_verify" | "shortline_samples" | "shortline_structure" | "shortline_sector_heat" | "index_contrib" | "shortline_weekly" | "shortline_review" | "shortline_weekly_review";
+export type ShortlineViewId = "shortline_history" | "shortline_verify" | "shortline_samples" | "shortline_structure" | "shortline_sector_heat" | "shortline_board_flow" | "index_contrib" | "shortline_weekly" | "shortline_review" | "shortline_weekly_review";
 
 /** AI 复盘 / AI 周报开工:先确认选中的本地订阅能用,再带上 AI 配置发给后端 */
 async function startShortlineAi<T>(view: "shortline_review" | "shortline_weekly_review", date: string, signal?: AbortSignal): Promise<T> {

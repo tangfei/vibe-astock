@@ -1,17 +1,21 @@
 /**
- * 盯盘 · 实时动态:持仓与自选、昨日梯队、大票、昨日成交额前十的当下读数,和盘中异动流。
+ * 盯盘 · 实时动态:持仓与自选、昨日梯队、大票、昨日成交额前十、行业资金流的当下读数,和盘中异动流。
  * 移植自 Vibe AStock v2.0.0 的「实时动态」「昨日梯队」两页(合成一页);异动规则同 VA:
  * 3 分钟内涨跌 ≥ 1.5% 记急拉 / 急跌,碰到 / 离开涨停价记封板 / 开板,同一只同一类 5 分钟不重复。
+ * 行业资金流一段单独取数(BoardFlowSection):快照时刻、已过的分钟数、复用还是现取都写在段头 —— 时效接线。
  * 只列客观读数,不排序打分、不给买卖倾向。
  */
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BarChart3, Building2, Layers, Radio, Wallet, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAiPage } from "../../../core/ai/pageContext";
+import { BoardFlowSection, FLOW_RELOAD_MS, boardFlowLine } from "./BoardFlowSection";
 import { Section } from "./FactsPanels";
 import { finite, pctColor, signed, yi } from "./format";
+import { useShortlineView, type ViewState } from "./useView";
 import { GapsAndSource } from "./ViewBits";
 import { useWatchPoll } from "./useWatchPoll";
+import type { BoardFlowResult } from "./viewTypes";
 import type { AlertKind, LadderWatchRow, WatchAlert, WatchRow, WatchView } from "./watchTypes";
 
 export const THRESHOLDS = [1.5, 3, 5];
@@ -147,12 +151,14 @@ function AlertFeed({ v, threshold, scope, onThreshold, onScope }: { v: WatchView
   );
 }
 
-export function LiveView({ v, threshold, scope, ladderMin, onThreshold, onScope, onLadderMin, error, paused = false }: {
+export function LiveView({ v, threshold, scope, ladderMin, onThreshold, onScope, onLadderMin, error, paused = false, flow }: {
   v: WatchView; threshold: number; scope: Scope; ladderMin: LadderFilter;
   onThreshold: (n: number) => void; onScope: (s: Scope) => void; onLadderMin: (n: LadderFilter) => void;
   error: string | null;
   /** 页面切到后台:不再取行情,异动也不判断 */
   paused?: boolean;
+  /** 行业资金流一段(含快照时效);不给就不渲染这一段 */
+  flow?: { st: ViewState<BoardFlowResult>; onRefresh: () => void };
 }) {
   const detecting = v.detecting && !paused;
   const ls = v.ladder ? ladderStats(v.ladder.rows) : null;
@@ -226,6 +232,8 @@ export function LiveView({ v, threshold, scope, ladderMin, onThreshold, onScope,
         </Section>
       </div>
 
+      {flow && <BoardFlowSection st={flow.st} onRefresh={flow.onRefresh} />}
+
       <GapsAndSource gaps={v.notes} source={v.source} />
     </div>
   );
@@ -238,7 +246,7 @@ const HOLDING_TAG = "持仓";
  * 给 AI 的页面上下文。🔴 持仓不发给 AI(沿用旧版「个人交易记录不接入任何 AI」):
  * 不列持仓和浮动盈亏;只因为在持仓里才进名单的异动整条不给,其余异动去掉「持仓」标签。
  */
-export function liveSummary(v: WatchView): string {
+export function liveSummary(v: WatchView, flow?: BoardFlowResult | null): string {
   const row = (r: WatchRow) => `${r.name}(${r.code}) ${finite(r.price) === null ? "没取到" : `${r.price} ${signed(r.pct)}${r.today ? "" : "(非今日行情)"}`}`;
   const alerts = v.alerts.flatMap((a) => {
     if (!a.sources.includes(HOLDING_TAG)) return [a];
@@ -256,6 +264,9 @@ export function liveSummary(v: WatchView): string {
   }
   if (v.bigcap) out.push(`大票(500 亿以上 ${v.bigcap.total} 只)涨幅前十:${v.bigcap.top.map(row).join(";") || "没取到"}`);
   if (v.turnover) out.push(`昨日成交额前十(${v.turnover.date}):${v.turnover.rows.map(row).join(";")}`);
+  // 行业资金流:板块级读数,和持仓无关,照实给(时效、口径、缺口都在行里)
+  const flowLine = boardFlowLine(flow ?? null);
+  if (flowLine) out.push(flowLine);
   if (v.notes.length) out.push(`缺口:${v.notes.join(";")}`);
   return out.join("\n");
 }
@@ -265,11 +276,21 @@ export function LiveTab() {
   const [threshold, setThreshold] = useState(THRESHOLDS[0]!);
   const [scope, setScope] = useState<Scope>("all");
   const [ladderMin, setLadderMin] = useState<LadderFilter>(1);
+  // 行业资金流单独取数(当下口径,date 后端忽略):段头刷新按一次现取一次;每 5 分钟静默重读,快照没过期就复用不打上游
+  const [flowNonce, setFlowNonce] = useState(0);
+  const [flowSt, flowReload] = useShortlineView<BoardFlowResult>("shortline_board_flow", data?.date ?? null, undefined, flowNonce);
+  const flowReloadRef = useRef(flowReload);
+  flowReloadRef.current = flowReload;
+  useEffect(() => {
+    const t = setInterval(() => flowReloadRef.current(), FLOW_RELOAD_MS);
+    return () => clearInterval(t);
+  }, []);
+  const flow = flowSt.state === "done" ? flowSt.data : null;
   useAiPage(data ? {
     key: "watch:live",
     title: `盯盘 · 实时动态 ${data.date}`,
-    context: liveSummary(data),
-    suggestions: ["昨日涨停的票今天整体强不强", "这些异动集中在哪些题材", "自选里有没有跟着梯队走弱的"],
+    context: liveSummary(data, flow),
+    suggestions: ["昨日涨停的票今天整体强不强", "这些异动集中在哪些题材", "资金流流入居前的行业,和异动集中的方向对得上吗", "自选里有没有跟着梯队走弱的"],
   } : null);
   if (!data) {
     if (!live) return <div className="glass p-6"><p role="status" className="text-sm text-muted-foreground">页面在后台,先不取行情;切回来就开始取。</p></div>;
@@ -277,5 +298,5 @@ export function LiveTab() {
       ? <div className="glass p-6"><p role="status" className="text-sm text-muted-foreground">实时动态这次没取到:{error}。稍后自动重试。</p></div>
       : <div className="glass flex min-h-[10rem] items-center justify-center p-6"><p role="status" className="text-sm text-muted-foreground">实时动态加载中…第一次要取名单和几百只票的行情,稍等几秒</p></div>;
   }
-  return <LiveView v={data} threshold={threshold} scope={scope} ladderMin={ladderMin} onThreshold={setThreshold} onScope={setScope} onLadderMin={setLadderMin} error={error} paused={!live} />;
+  return <LiveView v={data} threshold={threshold} scope={scope} ladderMin={ladderMin} onThreshold={setThreshold} onScope={setScope} onLadderMin={setLadderMin} error={error} paused={!live} flow={{ st: flowSt, onRefresh: () => setFlowNonce((n) => n + 1) }} />;
 }

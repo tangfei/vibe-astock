@@ -68,6 +68,14 @@ export const SOURCES: Record<string, SourceDef> = {
     // 东财列表接口 2026-09 起时常整片取不到;新浪口径是「流入 − 流出」、行业分类也不同,只能单独看
     fallback: { key: "board_flow", endpoint: "sina_board_flow", title: "行业资金流(新浪口径,和东财主力净额不能比)", args: () => ({ board_type: "industry" }), cap: { head: 10, tail: 5 }, todayOnly: true },
   },
+  // 滚动窗口:截至当天的窗口合计,东财没有历史窗口可回补 → 和今日榜一样只给当天口径;
+  // 新浪没有同口径的滚动窗口,不做 fallback(取不到就写缺口,不拿别的口径顶)
+  board_flow_5d: {
+    key: "board_flow_5d", endpoint: "em_board_fund_flow", title: "行业资金流(东财主力净额 · 5 日滚动窗口)", args: () => ({ board_type: "industry", period: "5d", top_n: 20 }), cap: { head: 10, tail: 5 }, todayOnly: true,
+  },
+  board_flow_10d: {
+    key: "board_flow_10d", endpoint: "em_board_fund_flow", title: "行业资金流(东财主力净额 · 10 日滚动窗口)", args: () => ({ board_type: "industry", period: "10d", top_n: 20 }), cap: { head: 10, tail: 5 }, todayOnly: true,
+  },
   dragon: { key: "dragon", endpoint: "em_daily_dragon_tiger", title: "龙虎榜(按净买额排)", args: (d) => ({ trade_date: d }), cap: { head: 20, tail: 10 } },
 };
 
@@ -97,8 +105,8 @@ const SECTIONS: SectionDef[] = [
     prompt: "你写「情绪」这一段:赚钱效应(昨日涨停股今天的表现)、各档晋级率、连板溢价、梯队断层、封板质量(炸板率、回封)、亏钱效应、昨日强势股的反馈,以及这一天在近 10 个交易日情绪周期里的位置。",
   },
   {
-    id: "capital", sources: ["trend", "margin", "turnover", "board_flow"], desc: "两市成交额、两融、成交额前十、行业资金流",
-    prompt: "你写「资金」这一段:两市成交额和近几天比、两融余额与融资净买入(最新一条可能是前一交易日的)、成交额前十集中在哪些方向、行业资金流(如果资料包里有)。不要用「主力」「游资」去解释。",
+    id: "capital", sources: ["trend", "margin", "turnover", "board_flow", "board_flow_5d", "board_flow_10d"], desc: "两市成交额、两融、成交额前十、行业资金流(今日与 5 / 10 日滚动)",
+    prompt: "你写「资金」这一段:两市成交额和近几天比、两融余额与融资净买入(最新一条可能是前一交易日的)、成交额前十集中在哪些方向、行业资金流(如果资料包里有)。资金流有三个口径:今日榜、5 日滚动窗口、10 日滚动窗口 —— 都只给当天口径;滚动窗口是截至当天的窗口合计,盘后才是完整窗口,盘中含当日进行时。三个口径分开写,不混着用、不跨口径比大小。不要用「主力」「游资」去解释。",
   },
   {
     id: "theme", sources: ["themes", "firstboard"], desc: "题材事件树、首板名单",

@@ -264,3 +264,39 @@ export interface IndexContribResult {
   summary: string; note: string; timeliness: string;
   generated_at: string; gaps: string[]; source: string;
 }
+
+// ---------------------------------------------------------------- 行业资金流 · 今日榜(orchestrator/src/finance/shortline/board_flow.ts)
+export interface BoardFlowRow {
+  rank: number;
+  code: string;
+  name: string;
+  /** 主力净额(元);进榜的都是读到了的 */
+  main_net: number;
+  /** 净占比(%);没读到是 null */
+  main_pct: number | null;
+  /** 板块今日涨跌(%);没读到是 null */
+  change_pct: number | null;
+}
+export interface BoardFlowSnapshot {
+  /** 快照取到的时刻(ISO);复用缓存时是原来那次取到的时刻 */
+  fetched_at: string | null;
+  /** fetched_at 的北京时间 HH:MM */
+  clock: string | null;
+  /** 快照已经过了几分钟 */
+  age_minutes: number | null;
+  /** 这次用的是不是复用的快照(没重新取数) */
+  cached: boolean;
+}
+export interface BoardFlowResult {
+  available: boolean;
+  reason: string | null;
+  /** 上游板块总数;没读到是 null */
+  board_count: number | null;
+  /** 读到主力净额的板块只数 */
+  listed: number;
+  top_in: BoardFlowRow[];
+  top_out: BoardFlowRow[];
+  snapshot: BoardFlowSnapshot;
+  summary: string; note: string; timeliness: string;
+  generated_at: string; gaps: string[]; source: string;
+}
