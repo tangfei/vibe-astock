@@ -23,6 +23,7 @@ import { gatePatterns } from "./config.ts";
 import { maskKnownSecret } from "./agent_runner.ts";
 import { DirectTransportError, chatCompletion, publicApiFailure, type ChatMessage, type ChatReply, type ChatRequest, type ChatToolCall } from "./engines/direct_transport.ts";
 import { complianceGate } from "./gate.ts";
+import { parseModelJson } from "./loose_json.ts";
 import { currentPlugin } from "./plugin.ts";
 import { LocalAgentError, runLocalAgent, type LocalAgentId, type RunLocalAgentOptions } from "./local_agent_runtime.ts";
 import { loadProductConfig } from "./productConfig.ts";
@@ -284,9 +285,9 @@ async function localAgentTurn(
 async function apiToolResult(executor: ToolExecutor, call: ChatToolCall, budgetLeft: number): Promise<string> {
   const name = call.function?.name ?? "";
   let args: unknown;
-  try {
-    args = JSON.parse(call.function?.arguments || "{}");
-  } catch {
+  const looseArgs = parseModelJson(call.function?.arguments || "{}");
+  if (looseArgs) args = looseArgs.value;
+  else {
     // 不静默换成 {}:告诉它参数没解析成功,让它改了再调
     executor.malformed(name);
     return "工具调用失败：arguments 不是合法 JSON，请重新给出这次调用的参数。";
@@ -552,9 +553,9 @@ export function prepareHeadlineTranslation(itemsInput: HeadlineTranslationItem[]
 export function parseHeadlineTranslationReply(
   reply: string, items: readonly HeadlineTranslationItem[], durationMs: number,
 ): HeadlineTranslationResult {
-  let parsed: unknown;
-  try { parsed = JSON.parse(reply); }
-  catch { throw new ChatError("bad_translation_output", "模型没有返回可读的标题翻译 JSON"); }
+  const loose = parseModelJson(reply);
+  if (!loose) throw new ChatError("bad_translation_output", "模型没有返回可读的标题翻译 JSON");
+  const parsed = loose.value;
   const rows = (parsed as { items?: unknown } | null)?.items;
   if (!Array.isArray(rows)) throw new ChatError("bad_translation_output", "模型返回里缺少 items 数组");
   const allowed = new Set(items.map((x) => x.id));

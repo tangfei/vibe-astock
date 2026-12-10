@@ -11,6 +11,7 @@ import { ChatError, chatSend, type ChatTurnResult } from "./chat.ts";
 import { complianceGate } from "./gate.ts";
 import { gatePatterns } from "./config.ts";
 import type { LlmOverride } from "./runtime_provider.ts";
+import { parseModelJson } from "./loose_json.ts";
 
 export class GuidedToolError extends Error {
   code: string;
@@ -108,9 +109,9 @@ function safeJson(v: unknown, label: string): string {
 }
 
 function parseModel(reply: string): ModelTurn {
-  let raw: unknown;
-  try { raw = JSON.parse(reply); }
-  catch { throw new GuidedToolError("bad_agent_output", "Agent 没有返回可读的结构化结果"); }
+  const loose = parseModelJson(reply);
+  if (!loose) throw new GuidedToolError("bad_agent_output", "Agent 没有返回可读的结构化结果");
+  const raw = loose.value;
   if (!object(raw) || !validModel(raw)) throw new GuidedToolError("bad_agent_output", "Agent 返回不符合完整结构与长度约束");
   const status = raw.status;
   if (status !== "needs_input" && status !== "ready" && status !== "complete") {
@@ -139,9 +140,9 @@ function assertVisible(text: string): void {
 }
 
 function parseArgs(text: string): Record<string, unknown> {
-  let raw: unknown;
-  try { raw = JSON.parse(text); }
-  catch { throw new GuidedToolError("bad_tool_args", "Agent 生成的工具参数不是合法 JSON"); }
+  const loose = parseModelJson(text);
+  if (!loose) throw new GuidedToolError("bad_tool_args", "Agent 生成的工具参数不是合法 JSON");
+  const raw = loose.value;
   if (!object(raw) || Object.keys(raw).length > 30 || Object.prototype.hasOwnProperty.call(raw, "action")) {
     throw new GuidedToolError("bad_tool_args", "Agent 生成的工具参数不符合执行约束");
   }

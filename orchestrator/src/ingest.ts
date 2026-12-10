@@ -24,6 +24,7 @@ import { currentPlugin, hasPlugin } from "./plugin.ts";
 import { withOutputSchema } from "./providers.ts";
 import { kinds as ledgerKinds } from "./ledger.ts";
 import { loadProductConfig } from "./productConfig.ts";
+import { parseModelJson } from "./loose_json.ts";
 import { DirectTransportError, chatCompletion, publicApiFailure, type ChatContentPart, type ChatReply, type ChatRequest } from "./engines/direct_transport.ts";
 import { RuntimeProviderError, resolveSelectedRuntime, type LlmOverride, type ResolvedApiProvider, type ResolvedRuntimeProvider } from "./runtime_provider.ts";
 import { LocalAgentError, runLocalAgent } from "./local_agent_runtime.ts";
@@ -382,8 +383,7 @@ async function ingestInto(
   const parsed = parseOutput(raw, saved, kind);
   {
     // Schema enforcement varies between hosts; enforce provenance again on the actual result.
-    let output: unknown;
-    try { output = JSON.parse(raw); } catch { /* shared parser reports malformed JSON below */ }
+    const output = parseModelJson(raw)?.value;
     const drafts = (output as { drafts?: unknown } | undefined)?.drafts;
     if (Array.isArray(drafts) && drafts.some((d) => !d || !saved.some((f) => f.safe === d.source_file))) {
       throw new IngestError("bad_output", "草稿出处不在本次上传清单中");
@@ -529,12 +529,9 @@ function parseOutput(
   saved: { safe: string; orig: string }[],
   kind: string,
 ): { drafts: IngestDraft[]; warnings: string[] } {
-  let obj: unknown;
-  try {
-    obj = JSON.parse(raw);
-  } catch {
-    throw new IngestError("bad_output", `转写结果不是合法 JSON(前 200 字符:${raw.slice(0, 200)})`);
-  }
+  const loose = parseModelJson(raw);
+  if (!loose) throw new IngestError("bad_output", `转写结果不是合法 JSON(前 200 字符:${raw.slice(0, 200)})`);
+  const obj = loose.value;
   if (!obj || typeof obj !== "object" || Array.isArray(obj)) throw new IngestError("bad_output", "转写结果不是对象");
   const o = obj as { drafts?: unknown; warnings?: unknown };
   if (!Array.isArray(o.drafts)) throw new IngestError("bad_output", "转写结果缺少 drafts 数组");
