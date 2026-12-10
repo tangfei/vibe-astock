@@ -22,6 +22,11 @@ command -v node >/dev/null 2>&1 || { echo "[setup] 未找到 Node.js，请先安
 command -v npm >/dev/null 2>&1 || { echo "[setup] 未找到 npm，请重新安装 Node.js。" >&2; exit 1; }
 node "$ROOT/scripts/check-node.mjs"
 
+# uv（https://docs.astral.sh/uv/）装了就用它建虚拟环境与装依赖：快，且不走 pip 那条容易
+# 被网络环境卡住的下载路径；没装则照旧标准库 venv + pip。uv 本身出错时直接报错停下，
+# 不静默混用两条路径——想让 setup 回到纯 pip，把 uv 移出 PATH 再跑。
+UV="$(command -v uv 2>/dev/null || true)"
+
 PYTHON=""
 for candidate in python3.12 python3.11 python3 python; do
   if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)' >/dev/null 2>&1; then
@@ -29,7 +34,7 @@ for candidate in python3.12 python3.11 python3 python; do
     break
   fi
 done
-if [ -z "$PYTHON" ]; then
+if [ -z "$PYTHON" ] && [ -z "$UV" ]; then
   echo "[setup] 未找到 Python 3.11 或更高版本（推荐 3.12）。" >&2
   exit 1
 fi
@@ -37,7 +42,16 @@ fi
 VENV_PYTHON="$ROOT/.venv/bin/python"
 if [ ! -x "$VENV_PYTHON" ]; then
   echo "[setup] 创建 Python 虚拟环境…"
-  "$PYTHON" -m venv "$ROOT/.venv"
+  if [ -n "$UV" ]; then
+    if [ -n "$PYTHON" ]; then
+      "$UV" venv --clear --python "$PYTHON" "$ROOT/.venv"
+    else
+      # 系统里没有够新的 Python：让 uv 取一个受管理的 3.12（首次约几十 MB，需要网络）
+      "$UV" venv --clear --python 3.12 "$ROOT/.venv"
+    fi
+  else
+    "$PYTHON" -m venv "$ROOT/.venv"
+  fi
 fi
 "$VENV_PYTHON" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)' || {
   echo "[setup] 现有 .venv 的 Python 版本过低，请删除 .venv 后重新运行。" >&2
@@ -45,8 +59,12 @@ fi
 }
 
 echo "[setup] 安装 Python 依赖…"
-"$VENV_PYTHON" -m pip install --upgrade pip
-"$VENV_PYTHON" -m pip install -r "$ROOT/.agents/skills/data-access/scripts/requirements.txt"
+if [ -n "$UV" ]; then
+  "$UV" pip install --python "$VENV_PYTHON" -r "$ROOT/.agents/skills/data-access/scripts/requirements.txt"
+else
+  "$VENV_PYTHON" -m pip install --upgrade pip
+  "$VENV_PYTHON" -m pip install -r "$ROOT/.agents/skills/data-access/scripts/requirements.txt"
+fi
 echo "[setup] 安装本机服务依赖…"
 (cd "$ROOT/orchestrator" && npm ci --no-audit --no-fund)
 echo "[setup] 安装浏览器界面依赖…"

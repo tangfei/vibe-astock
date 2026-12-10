@@ -1,0 +1,15 @@
+# 构建上下文排除:私有数据、本机产物、依赖树与运行时用不到的东西。
+# 注意 web/node_modules 与 web/dist 故意排除 —— 运行时镜像里它们取自构建段(COPY --from=webbuild),
+# 不用宿主/工作区里可能过期的副本。
+.git
+.github
+.local
+.venv
+**/node_modules
+web/dist
+.finesse
+docs
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.mypy_cache

@@ -8,6 +8,8 @@
 - spark（云端，日常使用入口）：`/home/admin/projects/vibe-astock`，systemd 用户服务 `vibe-astock.service` + `vibe-astock-qwen.service`；端口：页面 5940、API 8770（另有 18771）。部署密钥 `~/.ssh/vibe_astock_deploy`（GitHub deploy key，带写权限）。
 - 部署流程：本地 commit → push origin main → spark 上跑 `scripts/deploy.sh`（拉 origin/main → 只给变了的装依赖 / 重打包 → `systemctl --user restart` → API / 页面健康检查；spark 上未提交的 `web/index.html` 注入会被自动 stash 再还原）。没有新提交时加 `--force` 才会重打包重启。
 - spark 上 `web/index.html` 有一处**未提交**的自托管模型预配置脚本（部署时注入），pull 时别覆盖；要不要提交由维护者定。
+- `scripts/setup` / `setup-windows.ps1`：**装了 uv 就用 uv** 建虚拟环境与装 Python 依赖（系统没有够新的 Python 时 uv 会取一个受管理的解释器）；没装照旧标准库 venv + pip。uv 本身出错直接报错停下，不静默混用两条路径。
+- **可选容器化部署**：仓库根 `Dockerfile` + `docker-compose.yml`（详见 [docker-deployment.md](docker-deployment.md)）。与 systemd 路径共用 `.local/`，互不冲突；spark 日常入口不变。
 - ⚠️ **`desktop/` → `web/` 改名后的第一次部署**：spark 那处未提交注入先被 stash；快进合并把 `desktop/index.html` 变成 `web/index.html` 后，`git stash pop` 会冲突（deploy.sh 会记一行「stash pop 有冲突」并继续，不会中断部署）。事后手工把注入脚本挪到新 `web/index.html`，stash 条目还在列表里，可 `git stash show -p` 对照。
 - 本地环境：Node 22.22 / Python 3.13（`.venv`），`scripts\setup-windows.cmd` 已跑完；doctor ok 12 / warn 1 / fail 0（warn = 本机订阅 CLI 未登录，不影响模型 API 通道）。
 - 本机取数走 Clash Verge：`xueqiu.com` 等国内域名已加 DIRECT 规则（`profiles/<当前档>.yaml` 的 prepend，不是 `Merge.yaml`）；行情域名掉进代理兜底会被雪球 WAF 拉黑（403 Seek IP Blacklisted）。
@@ -39,6 +41,9 @@
   - 符号链接类（约 20 项）：非管理员 / 未开开发者模式时 `symlink()` 报 EPERM；开 Windows 开发者模式后重跑即可绿；
   - POSIX 权限位（`438 !== 384`）、`python3` 不存在（退出码 9009）、`/` 与 `C:\` 路径假设、当前用户 SID 取法、进程树终止——上游测试的 POSIX 假设，CI 的 Windows 机只跑契约子集；
 - `web`：`npm test` 404/404（含品牌与主题各 4 项）、`npm run build` 通过。
+- Python（2026-12-10 起可本机跑）：`pytest` **1677 通过 / 2 失败**，2 项失败全是 `os.symlink` 的 `WinError 1314`（客户端无「创建符号链接」权限），与 orchestrator 的 symlink 类同一环境限制；`mypy` 115 个源文件 0 问题。
+  - 前置：测试侧文本 IO 已全部钉死 `encoding="utf-8"`（GBK 区域设置下不钉会炸 29 项，见 f58e39d）；`mypy.ini` 注释是 ASCII（mypy 用 configparser 按区域编码读它，中文注释在 GBK 机器上崩的是 mypy 本体）。
+  - 装 pytest / mypy 用 **uv**（`uv pip install --python .venv/Scripts/python.exe pytest mypy`）：这台机器 pip 直连 PyPI 报 `ConnectionAbortedError 10053`，uv 秒装；curl 通、代理 7890 不通，属 pip 自身的网络路径问题。
 - 验证命令：`orchestrator`：`npm test && npm run typecheck`；`web`：`npm test && npm run build`；Python：`.venv` 里 `python -m pytest calc/tests backtest/tests .agents/skills/data-access/scripts/tests -q && python -m mypy`。
 
 ## 后续功能落位

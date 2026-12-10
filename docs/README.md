@@ -4,6 +4,7 @@
 
 - [fork-maintenance.md](fork-maintenance.md) — **本 fork 的状态**：部署与提交去向、上游同步、已移除的内容、后续功能落位、Windows 验证基线。新会话先读这一篇。
 - [model-access.md](model-access.md) — 模型接入指南：三家本机订阅 / 模型 API、执行方式、兼容矩阵、远程访问和 provider 扩展。
+- [docker-deployment.md](docker-deployment.md) — 可选的容器化部署：`Dockerfile` / `docker-compose.yml` 用法、端口与安全姿势、数据持久化与升级。
 - [development-validation.md](development-validation.md) — 开发验证：零模型回归与用本机订阅 / 模型 API 的真实联调。
 - [release-checklist.md](release-checklist.md) — 发版前清单：只能由维护者拍板的事项与发布时序。
 

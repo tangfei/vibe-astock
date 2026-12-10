@@ -1,0 +1,24 @@
+# 可选的容器化部署(详见 docs/docker-deployment.md);spark 上的日常入口仍是 scripts/deploy.sh + systemd。
+#
+# 用法:
+#   docker compose up -d --build
+#   docker compose logs vibe-astock        # ⚠️ 日志里有「发给使用者的链接」,链接本身即访问口令,别外传
+#
+# 端口:页面 5940 是唯一对外端口;API 8770 故意不映射(容器内只听回环,页面把 /api 代理给它)。
+services:
+  vibe-astock:
+    build: .
+    image: vibe-astock:local
+    container_name: vibe-astock
+    ports:
+      - "5940:5940"
+    volumes:
+      - ./.local:/app/.local   # 全部私有数据:配置、运行产物、台账、访问口令(宿主侧已被 git 忽略)
+    restart: unless-stopped
+    # 可选环境变量(在本文件同目录建 .env 再取消下面的注释;只取消一行也行):
+    #   VRA_ACCESS_TOKEN  自己管访问口令(≥32 位,字母、数字、- 和 _);不设则首次生成,存 .local/access.token,重启沿用
+    #   VRA_PUBLIC_URL    平台 / 反代给的公网 https 根地址,用来拼「发给使用者的链接」并让访问 cookie 带上 Secure
+    # 注意:取消注释前先在 .env 里把值设好 —— 传了空字符串会被当成「设了但不合格」直接报错。
+    # environment:
+    #   VRA_ACCESS_TOKEN: ${VRA_ACCESS_TOKEN}
+    #   VRA_PUBLIC_URL: ${VRA_PUBLIC_URL}
