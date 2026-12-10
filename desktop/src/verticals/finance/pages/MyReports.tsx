@@ -5,7 +5,6 @@ import { ReportAnswer } from "../components/ReportAnswer";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { useAiPage } from "../../../core/ai/pageContext";
 import { GlassCard } from "@/components/ui/GlassCard";
-import { Disclaimer } from "@/components/ui/Disclaimer";
 import { api, ApiError, downloadReport, type MyReport } from "@/lib/api";
 import {
   backend, friendlyAgentError, type ResearchTaskRequest, type TaskRouteDecision,
@@ -471,7 +470,6 @@ export function MyReports() {
         </div>
       )}
 
-      <Disclaimer />
     </div>
   );
 }

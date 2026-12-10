@@ -19,8 +19,8 @@ test('source delivery retains browser and engine entrypoints without the native 
   assert.match(String(pkg.dependencies['@modelcontextprotocol/sdk'] ?? ''), /^\^?\d+\.\d+\.\d+$/);
 });
 
-test('both readmes lead to source setup without an active native installer or build guide', () => {
-  for (const file of ['README.md', 'README_en.md']) {
+test('readme leads to source setup without an active native installer or build guide', () => {
+  for (const file of ['README.md']) {
     const text = fs.readFileSync(path.join(root, file), 'utf8');
     assert.match(text, /scripts\/setup/);
     assert.match(text, /scripts\/start/);

@@ -7,7 +7,6 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { useAiPage } from "../../../core/ai/pageContext";
 import { useArchiveThenRefresh } from "../../../core/data/useArchiveThenRefresh";
 import { GlassCard } from "@/components/ui/GlassCard";
-import { Disclaimer } from "@/components/ui/Disclaimer";
 import { EChart } from "@/components/ui/EChart";
 import { api, type GpuRentData, type GpuSpot, type ForwardMonth } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -430,7 +429,6 @@ export function Signals() {
       <p className="mt-3 text-[11px] text-muted-foreground/60">
         只呈现公开接口的价格事实与合约报价，不产出「过剩 / 短缺」的判断、不构成任何建议——怎么解读，交给你自己接入的 AI（工具名 query_gpu_rent）。
       </p>
-      <Disclaimer />
     </div>
   );
 }

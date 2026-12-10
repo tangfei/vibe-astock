@@ -84,9 +84,6 @@ test("免安装包:包里的说明写清楚启动、未签名怎么放行、数�
   assert.match(mac, /xattr -dr com\.apple\.quarantine/);
   assert.match(mac, /\.local/);
   assert.match(mac, /旧文件夹里的 \.local 整个复制过去/);
-  assert.match(mac, /新版提示：每天联网查一次.*只发送版本号.*没查成隔一小时再试.*关掉/);
-  assert.match(mac, /Update notice: once a day .*only the version number.*retries an hour later/);
-  assert.ok(!/最多|at most/.test(mac), "失败后每小时重试,不能写「每天最多一次」");
   assert.match(mac, new RegExp(`系统要求：macOS ${MIN_MACOS} 或更新版本`));
   assert.match(mac, new RegExp(`Requires macOS ${MIN_MACOS} or later`));
   assert.match(mac, /访达默认不显示以点开头的文件夹，按 Command\+Shift\+\./);
@@ -149,7 +146,6 @@ test("免安装包:macOS 最低版本——构建按轮子核对,启动脚本拦
   const sh = read("scripts/portable/start-portable.sh");
   assert.match(sh, new RegExp(`^MIN_MACOS=${MIN_MACOS}$`, "m"), "启动脚本和 build.mts 的最低版本要一致");
   assert.ok(read("README.md").includes(`macOS ${MIN_MACOS} 及以上`));
-  assert.ok(read("README_en.md").includes(`macOS ${MIN_MACOS} or later`));
   assert.match(read("scripts/portable/build.mts"), /need\[0\] > MIN_MACOS \|\| \(need\[0\] === MIN_MACOS && need\[1\] > 0\)/);
   if (process.platform === "win32") return;
   // 行为:假的 sw_vers 报旧版本 → 当场说明并退出;新版本 → 过了这一关(往下才报缺运行时)
@@ -293,18 +289,11 @@ test("免安装包:构建产物放在已忽略的 dist/ 下;体检不扫包根�
   assert.match(read("orchestrator/src/doctor.ts"), /SCAN_SKIP_ROOT_DIRS = new Set\(\["runtime"\]\)/);
 });
 
-test("免安装包第一次启动的提示分清两类老用户:Python 版走「从旧版导入」,旧免安装包才复制 .local(Opus 审计 4.3)", () => {
+test("免安装包第一次启动的提示:旧免安装包才复制 .local;从旧版导入随 fork 移除(Opus 审计 4.3)", () => {
   for (const f of ["scripts/portable/start-portable.sh", "scripts/portable/start-portable.ps1"]) {
     const s = read(f);
-    assert.match(s, /用过 Python 版 Vibe AStock（v1\.x）：启动后到「接入 AI」页最下面点「从旧版导入」/, f);
     assert.match(s, /用过旧版免安装包：[^"]*把旧文件夹里的 \.local 整个复制到这个文件夹/, f);
     assert.doesNotMatch(s, /用过旧版本、想带上原来的数据/, `${f}:v1.x 的数据不在 .local 里,照 VR 那句做带不来任何数据`);
-  }
-  const card = read("desktop/src/verticals/finance/components/VaImportCard.tsx");
-  assert.match(card, /<h3 className="mb-1 font-semibold">从旧版导入<\/h3>/, "提示里说的入口名和页面上一致");
-  for (const t of ["mac-arm64", "win-x64"] as const) {
-    const r = readmeText("2.0.0", t);
-    assert.match(r, /用过 Python 版 Vibe AStock（v1\.x）：数据不在 \.local 里。启动后到「接入 AI」页最下面点「从旧版导入」/, `${t} 包里的说明`);
-    assert.match(r, /Coming from the Python version \(v1\.x\): its data is not in \.local/, `${t} 包里的英文说明`);
+    assert.doesNotMatch(s, /从旧版导入/, `${f}:入口已移除,启动提示不能再指`);
   }
 });

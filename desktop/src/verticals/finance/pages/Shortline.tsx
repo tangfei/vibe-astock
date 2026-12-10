@@ -3,7 +3,6 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { CalendarDays, CalendarRange, ClipboardCheck, Flame, History, NotebookPen, RefreshCw, RotateCcw, Shuffle, Sigma, Sparkles } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PageTabs, type PageTab } from "@/components/ui/PageTabs";
-import { Disclaimer } from "@/components/ui/Disclaimer";
 import { cn } from "@/lib/utils";
 import { LOADING, badDayReason, loadBlocks, loadEmotion, type DayHead, type Panel } from "@/shortline/api";
 import { TodayTab, type TodayPanels } from "@/shortline/TodayTab";
@@ -185,7 +184,6 @@ export function Shortline() {
         : tab === "samples" ? <SamplesTab key={day} {...viewProps} />
         : <StructureTab key={day} {...viewProps} />}
 
-      <Disclaimer />
     </div>
   );
 }

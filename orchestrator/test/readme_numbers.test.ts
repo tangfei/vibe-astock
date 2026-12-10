@@ -18,13 +18,9 @@ import { PRODUCT_NAME } from "../src/brand.ts";
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (rel: string) => fs.readFileSync(path.join(REPO, rel), "utf8");
 const ZH = read("README.md");
-const EN = read("README_en.md");
 
 const ZH_NUM = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九", "十"];
-const EN_NUM = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
-/** 英文 README 用单词写的小数字 */
-const EN_WORD = `(?:${EN_NUM.join("|")})`;
-const toNum = (s: string) => (/^\d+$/.test(s) ? Number(s) : ZH_NUM.includes(s) ? ZH_NUM.indexOf(s) : EN_NUM.indexOf(s.toLowerCase()));
+const toNum = (s: string) => (/^\d+$/.test(s) ? Number(s) : ZH_NUM.indexOf(s));
 
 /** 每处匹配的第 group 组转成数字;少于 min 处就报错 */
 function numbersAt(md: string, re: RegExp, min: number, label: string, group = 1): number[] {
@@ -44,7 +40,7 @@ test("README 端点数 / 层数 / 停用数跟数据注册表一致", () => {
   const enabled = total - disabled.length;
   const layers = new Set(reg.endpoints.map((e) => e.layer)).size;
 
-  allEqual(ZH, /(\d+) 个数据端点/g, 4, enabled, "中文 README「N 个数据端点」");
+  allEqual(ZH, /(\d+) 个数据端点/g, 3, enabled, "中文 README「N 个数据端点」");
   allEqual(ZH, /（(\d+) 层）/g, 1, layers, "中文 README「（N 层）」");
   allEqual(ZH, /共 \*\*(\d+) 个端点、\d+ 层\*\*/g, 1, total, "中文 README 注册表总数");
   allEqual(ZH, /共 \*\*\d+ 个端点、(\d+) 层\*\*/g, 1, layers, "中文 README 注册表层数");
@@ -56,19 +52,6 @@ test("README 端点数 / 层数 / 停用数跟数据注册表一致", () => {
     assert.doesNotMatch(ZH, /可用 \d+ 个|默认停用/, "注册表已没有停用端点,中文 README 还写着停用说明");
   }
 
-  allEqual(EN, /(\d+) data endpoints/g, 4, enabled, "English README 'N data endpoints'");
-  allEqual(EN, /\((\d+) layers\)/g, 1, layers, "English README '(N layers)'");
-  allEqual(EN, /\*\*(\d+) endpoints across \d+ layers\*\*/g, 1, total, "English README registry total");
-  allEqual(EN, /\*\*\d+ endpoints across (\d+) layers\*\*/g, 1, layers, "English README registry layers");
-  if (disabled.length) {
-    allEqual(EN, /(\d+) of them enabled/g, 1, enabled, "English README 'N of them enabled'");
-    allEqual(EN, /the (\w+) TDX candle/g, 1, disabled.length, "English README disabled count");
-  } else {
-    assert.doesNotMatch(EN, /of them enabled|off by default because/, "no disabled endpoints left, but the English README still describes them");
-  }
-
-  // 两边的徽标同一个数
-  for (const md of [ZH, EN]) allEqual(md, /badge\/data-(\d+)%20endpoints/g, 1, enabled, "数据端点徽标");
   // README 点名停用的是通达信的三个端点;停用别的端点时要改说明
   assert.ok(disabled.every((e) => e.id.startsWith("tdx_")), `停用的不全是通达信端点:${disabled.map((e) => e.id).join(", ")}`);
 });
@@ -97,17 +80,6 @@ test("README 栏目数和栏目名跟左侧导航一致", () => {
   assert.deepEqual(listed, sections, "中文 README 列出的一级栏目名和顺序要跟导航一致");
   assert.deepEqual(tableRows(ZH, "一级栏目", "二级栏目"), rows, "中文 README 栏目表要跟导航一致");
 
-  allEqual(EN, /\*\*(\d+) primary sections\*\*/g, 1, sections.length, "English README 'N primary sections'");
-  allEqual(EN, /The sidebar has (\d+) primary sections/g, 1, sections.length, "English README sidebar count");
-  const enListed = EN.match(/\*\*\d+ primary sections\*\*: (.+?)\.\s/)![1]!.split(/, (?:and )?/);
-  assert.equal(enListed.length, sections.length, "English README 列出的一级栏目个数");
-  const enTable = tableRows(EN, "Section", "Page");
-  assert.equal(enTable.length, rows.length, "English README 栏目表行数");
-  // 英文表的一级栏目名跟着中文表分组:同一组的行连在一起、组数相同,只有一个页面的二级同样写「—」
-  assert.deepEqual(enTable.map(([, p]) => p === "—"), rows.map(([, p]) => p === "—"), "English README 哪几行没有二级要跟导航一致");
-  const groups = (t: string[][]) => t.map(([s]) => s).filter((s, i, a) => s !== a[i - 1]);
-  assert.equal(groups(enTable).length, sections.length, "English README 栏目表的一级分组数");
-  assert.deepEqual(groups(enTable), enListed, "English README 栏目表的一级顺序要跟列出的一致");
 });
 
 test("README 受控工具数和研究阶段数跟实现一致", () => {
@@ -115,11 +87,9 @@ test("README 受控工具数和研究阶段数跟实现一致", () => {
   allEqual(ZH, /(\d+) 个受控工具/g, 3, tools, "中文 README「N 个受控工具」");
   const zhList = ZH.match(/\d+ 个受控工具（(.+?)）/)![1]!.split("、");
   assert.equal(zhList.length, tools, `中文 README 列了 ${zhList.length} 个受控工具:${zhList.join(" / ")}`);
-  allEqual(EN, new RegExp(`\\b(${EN_WORD}|\\d+) controlled (?:${PRODUCT_NAME} )?tools`, "gi"), 3, tools, "English README 'N controlled tools'");
 
   const stages = FINANCE_STAGES.length;
   allEqual(ZH, /([一二三四五六七八九十])个?阶段/g, 4, stages, "中文 README「六阶段」");
-  allEqual(EN, new RegExp(`\\b(${EN_WORD})[- ]stages?\\b`, "gi"), 4, stages, "English README 'six-stage'");
 });
 
 test("README 写的上游版本跟 datasources/UPSTREAM.md 的移植版本一致", () => {
@@ -133,7 +103,7 @@ test("README 写的上游版本跟 datasources/UPSTREAM.md 的移植版本一致
     const ported = newest(row.split("|")[2]!);
     assert.ok(ported, `UPSTREAM.md 的 ${repo} 行没有版本号`);
     const re = new RegExp(`\\[${repo}\\]\\([^)]*\\) v(\\d+\\.\\d+\\.\\d+)`, "g");
-    for (const [name, md] of [["中文", ZH], ["English", EN]] as const) {
+    for (const [name, md] of [["中文", ZH]] as const) {
       const said = [...md.matchAll(re)].map((m) => m[1]!);
       assert.ok(said.length >= 1, `${name} README 没写 ${repo} 的版本`);
       for (const v of said) assert.equal(v, ported, `${name} README 写 ${repo} v${v},UPSTREAM.md 是 v${ported}`);

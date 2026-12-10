@@ -31,7 +31,6 @@ import { runView, runViewAction } from "./views.ts";
 import "./finance/register_tasks.ts";
 import { VIEWER_CSP } from "./viewer.ts";
 import { loadSavedAgentPaths } from "./local_agent_runtime.ts";
-import { updateAction, updateStatus } from "./update_check.ts";
 import { API_COOKIE, API_PORT, PRODUCT_NAME } from "./brand.ts";
 const MAX_BODY = 256 * 1024;
 
@@ -206,8 +205,6 @@ export function createApiServer(ctx: ServiceContext, opts: { token: string; cook
       // 设置页要看的有效配置。**只读** —— 不提供任何写入密钥的入口(见 service.productInfo)
       if (req.method === "GET" && url.pathname === "/product") return send(res, 200, productInfo(ctx));
       // 新版提示:GET 到点了才去 GitHub 查(每天一次,没查成隔一小时再试,5 秒超时);POST {action: disable|enable|skip|check, version?}
-      if (req.method === "GET" && url.pathname === "/update") return send(res, 200, await updateStatus({ repoRoot: ctx.repoRoot, dataRoot: ctx.dataRoot }));
-      if (req.method === "POST" && url.pathname === "/update") return send(res, 200, await updateAction({ repoRoot: ctx.repoRoot, dataRoot: ctx.dataRoot }, await readBody(req)));
       if (req.method === "GET" && url.pathname === "/local-agents") return send(res, 200, await localAgents(ctx, process.env, url.searchParams.get('provider') ?? undefined));
       // 设置页手动指定 WorkBuddy 位置:{"path": "D:\\Program Files\\WorkBuddy"};{"path": null} = 恢复自动检测
       if (req.method === "POST" && url.pathname === "/local-agents/codebuddy/path") {

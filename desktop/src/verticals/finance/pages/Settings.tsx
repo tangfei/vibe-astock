@@ -3,16 +3,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { useAiPage } from "../../../core/ai/pageContext";
 import { GlassCard } from "@/components/ui/GlassCard";
-import { Disclaimer } from "@/components/ui/Disclaimer";
 import { backend, friendlyAgentError, type LocalAgentStatus, type ProductInfo } from "@/lib/backend";
 import { API_MODELS, PROVIDER_BASE, SUBSCRIPTION_MODELS, apiPresetForSaved, isCliProvider, modelNameForPreset, providerOfModel, type ProviderId } from "@/lib/ai-models";
 import { clearLlm, loadUserLlm, saveLlm } from "@/lib/llm";
 import { LLM_KEY } from "@/lib/llmStore";
 import { testAndSaveAi } from "@/lib/aiConnection";
 import { useAiRuntime } from "@/hooks/useAiRuntime";
-import { UpdateSettingsCard } from "@/components/UpdateSettingsCard";
 import { SecContactCard } from "@/components/SecContactCard";
-import { VaImportCard } from "@/components/VaImportCard";
 import { API_PORT } from "@/lib/brand";
 
 /**
@@ -635,10 +632,6 @@ export function Settings() {
       )}
 
       <div className="mb-4"><SecContactCard /></div>
-      <div className="mb-4"><UpdateSettingsCard /></div>
-      <div className="mb-4"><VaImportCard /></div>
-
-      <Disclaimer />
     </div>
   );
 }

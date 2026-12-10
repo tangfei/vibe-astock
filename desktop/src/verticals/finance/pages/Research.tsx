@@ -6,7 +6,6 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { PageTabs } from "@/components/ui/PageTabs";
 import { SegmentedToggle } from "@/components/ui/SegmentedToggle";
 import { GlassCard } from "@/components/ui/GlassCard";
-import { Disclaimer } from "@/components/ui/Disclaimer";
 import { useAiPage } from "../../../core/ai/pageContext";
 import { backend, ApiError, type RunListItem, type ResearchStatus } from "@/lib/backend";
 import { api, type Quote } from "@/lib/api";
@@ -622,7 +621,6 @@ export function Research() {
       </GlassCard>
       </div>
 
-      <Disclaimer />
     </div>
   );
 }

@@ -1,7 +1,6 @@
 import { Link } from "react-router-dom";
 import { ArrowUpRight } from "lucide-react";
 import { FinanceHomeAgent } from "@/components/ui/FinanceAiDock";
-import { Disclaimer } from "@/components/ui/Disclaimer";
 import { HomeDashboard } from "@/components/HomeDashboard";
 import { HOME_FEATURE_GROUPS } from "@/lib/homeFeatures";
 import { PRODUCT_NAME } from "@/lib/brand";
@@ -40,7 +39,6 @@ export function Home() {
           ))}
         </div>
       </section>
-      <Disclaimer />
     </div>
   );
 }

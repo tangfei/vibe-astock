@@ -5,7 +5,6 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { PageTabs } from "@/components/ui/PageTabs";
 import { useAiPage } from "../../../core/ai/pageContext";
 import { GlassCard } from "@/components/ui/GlassCard";
-import { Disclaimer } from "@/components/ui/Disclaimer";
 import { api, ApiError, SAVED_REFRESH_FAILED, type Holding, type PortfolioData } from "@/lib/api";
 import {
   COST_METHOD_KEY, FIELDS_OF, TRADE_TYPES, TRADE_TYPE_LABELS, emptyTradeForm, readCostMethod, tradeDetail,
@@ -687,7 +686,6 @@ export function Portfolio({ tabs }: { tabs?: ReactNode } = {}) {
       )}
       </>}
 
-      <Disclaimer />
     </div>
   );
 }

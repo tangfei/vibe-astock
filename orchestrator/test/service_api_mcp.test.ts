@@ -919,7 +919,6 @@ test("README 的「在 Claude Code / Codex / Cursor 里调用」:命令指向真
   assert.ok(fs.existsSync(path.join(REPO, entry)), "README 里的入口文件要存在");
   const docs = [
     { file: "README.md", intro: `${PRODUCT_NAME} 提供 MCP 接口`, count: `共 ${regs.length} 个工具：${readOnly} 个只读`, pageChoice: /页面「接入 AI」里的选择不算/ },
-    { file: "README_en.md", intro: `${PRODUCT_NAME} provides an MCP interface`, count: `There are ${regs.length} tools: ${readOnly} read-only`, pageChoice: /"Connect AI" page does not count/ },
   ];
   for (const d of docs) {
     const md = fs.readFileSync(path.join(REPO, d.file), "utf8");

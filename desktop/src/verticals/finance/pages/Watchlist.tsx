@@ -4,7 +4,6 @@ import { ArrowRight, Loader2, Plus, X, RefreshCw, Star } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { useAiPage } from "../../../core/ai/pageContext";
 import { GlassCard } from "@/components/ui/GlassCard";
-import { Disclaimer } from "@/components/ui/Disclaimer";
 import { loadWatch, saveWatch, watchDisplayName, watchNameOf } from "@/lib/watchlist";
 import { currencyOfSymbol, normalizeMarketSymbol } from "@/lib/marketSymbol";
 import { backend } from "@/lib/backend";
@@ -402,7 +401,6 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
 
       <AbnormalCard codes={codes} onData={setAbnormal} />
 
-      <Disclaimer />
     </div>
   );
 }

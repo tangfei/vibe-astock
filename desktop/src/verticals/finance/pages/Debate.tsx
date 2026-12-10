@@ -7,7 +7,6 @@ import { noRemoteImages } from "../../../core/ai/noRemoteImages";
 import { useAiPage } from "../../../core/ai/pageContext";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { Disclaimer } from "@/components/ui/Disclaimer";
 import { SymbolSearch } from "../components/SymbolSearch";
 import { ReportHistory } from "@/components/ui/ReportHistory";
 import { debateStream, type DebateStage } from "@/lib/agents";
@@ -141,7 +140,6 @@ export function DebatePage() {
         {err && <p role="alert" className="mt-2 text-xs text-destructive">{err}</p>}
       </GlassCard>
       <Debate symbol={code} onBusy={setBusy} />
-      <Disclaimer />
     </div>
   );
 }

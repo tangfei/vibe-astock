@@ -1,18 +1,8 @@
-<p align="center"><b>简体中文</b> | <a href="README_en.md">English</a></p>
-
 <h1 align="center">Vibe AStock</h1>
 
 <p align="center">
   <b>A 股短线复盘与跟踪工作台</b><br>
   盯盘 · 情绪复盘 · AI 复盘 · 明日验证 · 交易日志 · 个股深挖 · 回测 · 182 个数据端点
-</p>
-
-<p align="center">
-  <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
-  <a href="CHANGELOG.md"><img alt="源码版本 v2.1.7" src="https://img.shields.io/badge/source-v2.1.7-F35D2B"></a>
-  <img alt="A 股短线" src="https://img.shields.io/badge/market-A%20%E8%82%A1-c92a2a">
-  <img alt="182 个数据端点" src="https://img.shields.io/badge/data-182%20endpoints-2f9e44">
-  <img alt="AI：Claude Code、Codex、WorkBuddy 或模型 API" src="https://img.shields.io/badge/AI-Claude%20Code%20%7C%20Codex%20%7C%20WorkBuddy%20%7C%20API-black">
 </p>
 
 ---
@@ -25,8 +15,7 @@
   <a href="#快速开始">快速开始</a> ·
   <a href="#从旧版v1x升级">从旧版升级</a> ·
   <a href="#安全与隐私">隐私</a> ·
-  <a href="#开发与测试">开发</a> ·
-  <a href="CHANGELOG.md">更新日志</a>
+  <a href="#开发与测试">开发</a>
 </p>
 
 Vibe AStock 是一个 A 股短线复盘与跟踪工作台。盘中在「盯盘」看持仓、自选和昨日梯队的异动；收盘后在「情绪复盘」看情绪读数，让 AI 分情绪、资金、题材、龙虎榜、龙头五段写复盘，写下明天要验证的条件，下一个交易日收盘自动对账；自己的每笔交易记进「交易日志」，按入场那天的情绪和板位回头自查。行情和统计由程序算，AI 只负责解读，每个数字都由程序核对出处；数据和记录都存在自己的电脑上。
@@ -100,10 +89,6 @@ v2.0.0 起和 [Vibe Research](https://github.com/simonlin1212/Vibe-Research) 用
 <tr>
 <td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/candidates.png" alt="候选池"><br><b>候选池</b>：按条件逐只核对指数成分股，只排除、不排名</td>
 <td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/connect-ai.png" alt="接入 AI"><br><b>接入 AI</b>：第一次打开时选订阅或模型 API</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/settings-import.png" alt="从旧版导入"><br><b>从旧版导入</b>：先预览、再导入，导入前自动备份</td>
-<td width="50%" valign="top"></td>
 </tr>
 </table>
 
@@ -479,8 +464,6 @@ scripts/start --remote --no-open --public-url https://<平台给页面端口（�
 
 - 重新克隆仓库，或下载免安装包，按上面的步骤安装。旧版的文件夹和数据目录不用删，新版不会改动它们。
 - 页面地址从 `http://127.0.0.1:8910` 换成 `http://127.0.0.1:5940`（本机 API 在 8770）。
-- 旧版数据：到「接入 AI」页最下面的「从旧版导入」，先预览、再导入。能导的有交易记录、交易日志设置（费率、规矩、账户规模）、模式卡（带全部版本）、AI 复盘、明日验证条件、盘中快照和个股深挖；导入前把涉及的台账文件备份到数据目录的 `ledger/旧版导入备份-日期/`，旧版的文件只读。不导的（方向命中评估、涨停池存档、各种缓存、回测结果、被拒的复盘）在预览里列出数量和原因。旧版设过 `ASTOCK_DATA_HOME` 的，导入时默认去那里找。
-- 导入前先按新版规则预演：会算不了的、已记的标注会被顶掉的、和已记的成交一模一样（可能记重）的，预览里先列出来；不合新版规则的（读不出的文件、符号链接、超过 30MB、卖出超过持有、代码或价格不对、B 股等）跳过并写原因。可以重复导，导过的按来源跳过。
 - AI 要重新接一次：Claude Code、Codex、WorkBuddy 订阅直接用本机已登录的官方 CLI；旧版产品专用的 Codex 登录不再使用。
 - 旧版的启动方式（`scripts/manage.py`、`启动 Vibe AStock.command / .cmd`）和 `VIBE_ALLOW_HOSTS` 不再使用；局域网和远程访问的开法见上文。
 
@@ -529,7 +512,6 @@ Cursor：在 `~/.cursor/mcp.json`（只给某个项目用就放项目里的 `.cu
 ## 安全与隐私
 
 - 交易日志、持仓和自选只存在本机。自己的成交、持仓、成本和盈亏**不发给 AI**（和 Vibe Research 不同）：交易日志的几页和 AI 周报里的「本周我的交易」不登记页面上下文、不进 AI 资料包；持仓页只告诉 AI「这页的数据不提供」；盯盘、候选池、事件日历发给 AI 的内容去掉只因持仓才出现的股票；AI 在对话里读台账时拿不到成交、持仓、交易日志和模式卡。自选、笔记、论点和判据可以发给 AI。例外是你主动选的：自选和持仓的「从截图或表格识别」会把选中的文件发给当前 AI；你在对话里自己写出来的内容也会发给所选模型。
-- 从旧版导入只读旧版的文件，导入前先把新版里涉及的台账文件备份到 `ledger/旧版导入备份-日期/`，附恢复说明。
 - AI 读取公开网页时可能经第三方 Jina Reader 转发；目标网址（包括查询参数）会发送给该服务。不要提交含私密令牌、内部资料或签名下载凭据的网址。搜索请求同样会发送到对应搜索服务。
 - 原始研报文件只保存在本机；模型只接收服务端检索命中的正文片段。
 - 后端默认 provider 的 key 只走环境变量，不写入产品配置或仓库。
@@ -539,7 +521,6 @@ Cursor：在 `~/.cursor/mcp.json`（只给某个项目用就放项目里的 `.cu
 - 研究阶段没有网络，只能用 5 个受控工具；取数由编排器用受控脚本完成，原始响应落盘并记录哈希。
 - 本机 API 默认只绑定 `127.0.0.1`，写请求必须鉴权并使用 JSON。
 - 隐私模式（右上角眼睛图标）：录屏、截图前打开，金额、股数、成本价和交易日志里自己写的价位显示成 ••••（输入框按密码样式显示），百分比照常；交易日志的权益曲线不画。只遮屏幕显示，不影响计算和发给 AI 的内容；对话按措辞识别，个别说法可能遮不到。
-- 新版提示：每天访问一次 GitHub 接口（没查成隔一小时再试），查有没有新的正式版本，请求里只带当前版本号；可在「接入 AI」页最下面关掉，或设环境变量 `VRA_UPDATE_CHECK=0`（完全不联网）。
 - SEC 联系方式（选填）：在「接入 AI」页填了才有，存在数据目录的 `sec-contact.json`（只在本机、只有自己可读），只交给要访问 SEC 的取数，放进发往 SEC 的请求头；页面上只显示打码后的样子。也可以用环境变量 `VRA_SEC_CONTACT` 设置，设了以环境变量为准。
 - 防篡改核对：研究结果和台账记录的指纹登记在数据目录的 `audit/chain.jsonl`，只在本机，不上传。它能发现绕开软件的改动，但防不住能同时改写登记簿的人——要防这一点，把页面给的链头另存到别处。
 - 输出只包含数据、分析框架、情景概率、待验证条件和裁决点，不提供建仓、加减仓、目标价或止损位；交易日志里的止损和目标价是你自己写的计划，程序只拿来对账。
@@ -548,9 +529,8 @@ Cursor：在 `~/.cursor/mcp.json`（只给某个项目用就放项目里的 `.cu
 
 - 盯盘：v2.0.0 开发和截图都在 2026-10-10、10-11（周末），实时刷新、盘中异动、昨日梯队「封没封」和到点自动存快照还没在交易时段实测过；README 里「竞价与盘中」的截图用的是旧版 2026-09-23 交易时段存下、再导进来的快照。
 - AI 复盘和 AI 周报：2026-10-10 只用 Claude Code 订阅实测过（复盘 4 版、周报 3 版）；Codex、WorkBuddy 和模型 API 还没在这两个功能上跑过。
-- 从旧版导入：用一份真实旧数据的副本实测过预览和导入；旧版其他写法的文件会在预览里列为跳过并写原因。
 - 提供源码和 Windows / macOS 免安装包，界面都是本地浏览器页面。免安装包没有代码签名，发版时在 GitHub Actions 上构建、冒烟通过才上传，没在实机上验收。
-- 内置模型 API 模板都还没用真实 key 实测；没跑过兼容矩阵的模板不会标成「已实测」。三家订阅的实测范围见 [CHANGELOG](CHANGELOG.md)。
+- 内置模型 API 模板都还没用真实 key 实测；没跑过兼容矩阵的模板不会标成「已实测」。
 - Windows 11 原生支持已接入：PowerShell 初始化 / 启动脚本、Windows 路径与进程处理、受控研究工具链。CI 配置包含 `windows-latest` / `macos-latest` / `ubuntu-latest`，Windows 跑的是选定的跨平台契约测试，并非全部后端测试。仍未在 Windows 实机验收，也尚未验证正常退出后的 Job Object 子进程回收保证。Windows 10 未验证。
 - 港股、美股六阶段研究和 Vibe Research 是同一套代码：Vibe Research v2.1.0 发布前用 Claude Code 订阅各真跑了一只完整研究（苹果、腾讯控股），美股按现在的判分硬测试全部通过（报告数字 142/142 对上出处），港股只差一项：报告里还有 3 处数字真没标出处。其他 AI 来源还没在港股、美股上跑过硬测试。研究过去某天的港股时，东财会把旧报告期的公告日改成之后再次披露的日期，按公告日筛选会保守地丢掉这些期，近四季合计可能算不出（只会少用数据，不会用到研究日之后才公布的数）。ADR 与本地股的换股比例本版不处理。
 - 远程访问只支持 macOS / Linux。
@@ -598,7 +578,7 @@ v2.0.0 起不再内置 Codex Harness：三家订阅直接调用使用者本机�
 |---|---|
 | `desktop/` | React + Vite 本地浏览器 UI |
 | `orchestrator/` | Agent 编排、validator、API、MCP、对话、资料库与报告归档 |
-| `orchestrator/src/finance/shortline/` | 短线读数、盯盘、AI 复盘与周报、明日验证、涨停样本、结构变化、从旧版导入 |
+| `orchestrator/src/finance/shortline/` | 短线读数、盯盘、AI 复盘与周报、明日验证、涨停样本、结构变化 |
 | `orchestrator/src/finance/journal/` | 交易日志：按轮次切分、情绪环境与板位、风险与纪律、复查、模式卡 |
 | `backtest/` | 确定性回测引擎与工具入口 |
 | `calc/` | 确定性计算库 |
@@ -674,7 +654,7 @@ npm run build --prefix desktop
 
 - orchestrator：Node 26 运行全部后端测试，**1443 项：1433 通过、8 项 Windows 专项跳过**；另有 2 项对时间敏感的测试在机器负载高时超时，所在文件单独重跑全部通过；类型检查通过。
 - desktop：**406/406**，类型检查与生产构建通过（构建只有 Vite 的打包体积提示）；Python（计算库 311、回测 583、数据脚本 783）：**1677/1677**；mypy 检查 115 个文件通过。
-- 发版前一轮独立只读审计（Codex 6.1 Sol）发现 5 条，修了 4 条；修复补丁另做一次复核（Codex 6.1 Sol）发现 3 条，修了 2 条（没修的 2 条和理由见 CHANGELOG）。CI 的 Windows 测试机又发现私密文件收紧不干净，修好后再复核一次（Codex 6.1 Sol），1 条已修。以上是 v2.1.1；v2.1.2 修的两处（拒绝规则、所有者）是把修复搬回 Vibe Research 时审计（Codex 6.1 Sol）发现的，修复补丁复核一次，没有新的严重或中等问题。关键修复都做了反向检查（把修复改回去，测试必须变红）。
+- 发版前一轮独立只读审计（Codex 6.1 Sol）发现 5 条，修了 4 条；修复补丁另做一次复核（Codex 6.1 Sol）发现 3 条，修了 2 条（没修的 2 条和理由见对应提交说明）。CI 的 Windows 测试机又发现私密文件收紧不干净，修好后再复核一次（Codex 6.1 Sol），1 条已修。以上是 v2.1.1；v2.1.2 修的两处（拒绝规则、所有者）是把修复搬回 Vibe Research 时审计（Codex 6.1 Sol）发现的，修复补丁复核一次，没有新的严重或中等问题。关键修复都做了反向检查（把修复改回去，测试必须变红）。
 - v2.1.1、v2.1.2 修的都是 Windows 问题，但没有 Windows 实机：Windows 专项只在 GitHub 的 Windows 测试机上跑（它以管理员身份运行），「没以管理员身份运行时报错」这一条靠 PR 作者的实机反馈；v2.1.2 的删拒绝规则、改回所有者，在没以管理员身份运行时没有实测。
 - 上一版（v2.0.0）AI 复盘和 AI 周报用 Claude Code 订阅真跑过（2026-10-10 给 2026-10-09 写，复盘 4 版、周报 3 版；本版没改这两处，没有再真跑），程序的数字核对和证据编号核对都生效；从旧版导入用一份真实旧数据的副本实测过（没动原件）。
 - 盘前提醒用真实数据手动跑过（2026-10-11），还没在交易日 09:05 正点跑过；本轮未重跑全部外部取数端点；盯盘还没在交易时段实测（见「当前边界」）。
@@ -684,12 +664,12 @@ npm run build --prefix desktop
 
 ## 更新日志
 
-见 [CHANGELOG.md](CHANGELOG.md)。v2.0.0 换到 Vibe Research 的底座上，底座本身的历史见 [Vibe Research 的 CHANGELOG](https://github.com/simonlin1212/Vibe-Research/blob/main/CHANGELOG.md)。
+本 fork 不再单独维护 CHANGELOG，改动看 git log；底座本身的历史见 [Vibe Research 的 CHANGELOG](https://github.com/simonlin1212/Vibe-Research/blob/main/CHANGELOG.md)。
 
 <details>
 <summary>查看与上一版 v1.1.3 的对比</summary>
 
-对照基线为 [v1.1.3 发布说明](https://github.com/simonlin1212/vibe-astock/releases/tag/v1.1.3)。完整变化见 [CHANGELOG](CHANGELOG.md)。
+对照基线为 [v1.1.3 发布说明](https://github.com/simonlin1212/vibe-astock/releases/tag/v1.1.3)。
 
 <table>
 <thead>
@@ -698,7 +678,7 @@ npm run build --prefix desktop
 <tbody>
 <tr><td nowrap>程序</td><td>Python 后端 + React 网页，内置 OpenAI Codex Harness 当 Agent 底座</td><td>换到 Vibe Research v2.1.0 的底座（Node + React，Python 只做计算和取数），不再内置 Codex Harness</td></tr>
 <tr><td nowrap>页面地址</td><td><code>http://127.0.0.1:8910</code></td><td><code>http://127.0.0.1:5940</code>（本机 API 在 8770），和 Vibe Research 错开</td></tr>
-<tr><td nowrap>数据目录</td><td><code>~/.duanxian-agents</code>、<code>~/.vibe-astock-agent</code> 和浏览器本地存储</td><td>仓库里的 <code>.local/</code>（免安装包在解压出来的文件夹里）；旧数据用「从旧版导入」</td></tr>
+<tr><td nowrap>数据目录</td><td><code>~/.duanxian-agents</code>、<code>~/.vibe-astock-agent</code> 和浏览器本地存储</td><td>仓库里的 <code>.local/</code>（免安装包在解压出来的文件夹里）</td></tr>
 <tr><td nowrap>盯盘</td><td>盘面数据、实时动态、昨日梯队、盘中核验</td><td>实时动态（持仓、自选、昨日梯队、大票、成交额、盘中异动）+ 竞价与盘中（竞价强弱、全天六个时点的情绪路径），快照到点自动存</td></tr>
 <tr><td nowrap>复盘</td><td>复盘报告、首板分析、近 5 天热度、历史统计</td><td>情绪复盘 8 个分页（今日情绪、AI 复盘、AI 周报、近 5 天、情绪历史、明日验证、涨停样本、结构变化）+ 每日复盘；AI 复盘分五段写，每个数字由程序核对</td></tr>
 <tr><td nowrap>交易日志</td><td>在「我的股票」下</td><td>单独一个栏目：自动对上入场日的情绪和板位，另有风险与纪律、复查、模式卡；不发给 AI</td></tr>
@@ -718,6 +698,6 @@ npm run build --prefix desktop
 
 ## License
 
-Apache-2.0，详见 [LICENSE](LICENSE)。v2.0.0 起的底座来自同一作者的 [Vibe Research](https://github.com/simonlin1212/Vibe-Research)（MIT），原许可声明见 [NOTICE](NOTICE)。
+Apache-2.0，详见 [LICENSE](LICENSE)。v2.0.0 起的底座来自同一作者的 [Vibe Research](https://github.com/simonlin1212/Vibe-Research)（MIT），原许可声明见上游仓库。
 
 **作者：** Simon 林 · X [@linsizhen](https://x.com/linsizhen) · 邮箱：[simonlin0423@gmail.com](mailto:simonlin0423@gmail.com)

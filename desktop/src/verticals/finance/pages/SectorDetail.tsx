@@ -4,7 +4,6 @@ import { ArrowLeft, Check, Copy, Send } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { useAiDraft, useAiPage } from "../../../core/ai/pageContext";
 import { GlassCard } from "@/components/ui/GlassCard";
-import { Disclaimer } from "@/components/ui/Disclaimer";
 import sectorsData from "@/data/sectors.json";
 import { sectorSteps, sectorTabs, type SectorStep } from "@/lib/sectorPrompts";
 
@@ -117,7 +116,6 @@ export function SectorDetail() {
         </div>
       </section>
 
-      <Disclaimer />
     </div>
   );
 }

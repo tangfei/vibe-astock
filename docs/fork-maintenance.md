@@ -1,0 +1,57 @@
+# Fork 维护说明
+
+> 用途：任何新会话 / 新 Agent 读完这一篇就能接手本仓库的状态。维护者：仓库主人本人。更新：2026-12-10。
+
+## 仓库与部署
+
+- 本地：`C:\projects\vibe-astock`。`origin = git@github.com:tangfei/vibe-astock.git`（**个人 fork，提交都推这里**）；`upstream = git@github.com:simonlin1212/vibe-astock.git`（上游 Vibe AStock）。
+- spark（云端，日常使用入口）：`/home/admin/projects/vibe-astock`，systemd 用户服务 `vibe-astock.service` + `vibe-astock-qwen.service`；端口：页面 5940、API 8770（另有 18771）。部署密钥 `~/.ssh/vibe_astock_deploy`（GitHub deploy key，带写权限）。
+- 部署流程：本地 commit → push origin main → spark 上 `git pull` → `systemctl --user restart vibe-astock.service vibe-astock-qwen.service`。
+- spark 上 `desktop/index.html` 有一处**未提交**的自托管模型预配置脚本（部署时注入），pull 时别覆盖；要不要提交由维护者定。
+- 本地环境：Node 22.22 / Python 3.13（`.venv`），`scripts\setup-windows.cmd` 已跑完；doctor ok 12 / warn 1 / fail 0（warn = 本机订阅 CLI 未登录，不影响模型 API 通道）。
+- 本机取数走 Clash Verge：`xueqiu.com` 等国内域名已加 DIRECT 规则（`profiles/<当前档>.yaml` 的 prepend，不是 `Merge.yaml`）；行情域名掉进代理兜底会被雪球 WAF 拉黑（403 Seek IP Blacklisted）。
+
+## 本 fork 已移除（2026-12-10）
+
+| 内容 | 涉及 |
+|---|---|
+| 新版提示（GitHub 更新检查） | `orchestrator/src/update_check.ts`、`/update` 路由、`UpdateBanner`、`UpdateSettingsCard`、`lib/update.ts`、`VRA_UPDATE_CHECK` 环境变量 |
+| 从旧版导入（Python v1.x 迁数据） | `orchestrator/src/finance/va_import.ts` + `va_import` 视图、`VaImportCard`、`lib/vaImport.ts`、免安装包启动提示与包说明文案 |
+| 免责声明条 | `components/ui/Disclaimer.tsx`（原 17 个页面底部） |
+| 侧栏左下角推广入口 | phoenixtree.ai 链接、作者 X、GitHub 图标（只保留折叠按钮） |
+| 历史文档与上游公开材料 | `CHANGELOG.md`、`README_en.md`、根 `NOTICE`、`docs/` 下 32 篇验收 / triage / 历史方案 |
+
+- 相关测试同步改过：`ui_boundary` / `workspace_visual` / `symbol_search` / `portable` 改成「不得出现」守卫；`readme_numbers` / `release_version` / `source_delivery` / `service_api_mcp` 只核中文 README。
+- **保留**：根 `LICENSE`（Apache-2.0）与 `backtest/LICENSE.upstream` + `backtest/NOTICE.md`（回测引擎移植自 [HKUDS/Vibe-Trading](https://github.com/HKUDS/Vibe-Trading)，MIT 归属）——这是许可证义务，别删。
+- 台账里 `migrated_from: "va:…"`（旧版导入标记）与复盘的 `imported` 展示分支**保留**：spark 上已有数据带着这些标记，读旧数据要用。
+
+## 上游同步
+
+- `git fetch upstream && git merge upstream/main`；冲突高发区：`README.md`、`AGENTS.md`、`orchestrator/src/brand.ts` 与 `desktop/src/verticals/finance/lib/brand.ts`（后两份**必须同值**）。
+- 短线视图单独登记在 `orchestrator/src/finance/shortline/register.ts`，与 Vibe Research 的视图注册分开，合并时不打架；新功能尽量放 `orchestrator/src/finance/` 或新目录，减少冲突面。
+- 不是短线专属的底座修复，考虑回补上游；上游的发布纪律（AGENTS.md §6.3–6.5）在本 fork 仍照做。
+
+## Windows 验证基线（2026-12-10）
+
+- `orchestrator`：`npm test` 1440 项 → 1383 通过 / **41 失败，全部是 Windows 环境限制，不是代码问题**：
+  - 符号链接类（约 20 项）：非管理员 / 未开开发者模式时 `symlink()` 报 EPERM；开 Windows 开发者模式后重跑即可绿；
+  - POSIX 权限位（`438 !== 384`）、`python3` 不存在（退出码 9009）、`/` 与 `C:\` 路径假设、当前用户 SID 取法、进程树终止——上游测试的 POSIX 假设，CI 的 Windows 机只跑契约子集；
+- `desktop`：`npm test` 398/398、`npm run build` 通过。
+- 验证命令：`orchestrator`：`npm test && npm run typecheck`；`desktop`：`npm test && npm run build`；Python：`.venv` 里 `python -m pytest calc/tests backtest/tests .agents/skills/data-access/scripts/tests -q && python -m mypy`。
+
+## 后续功能落位
+
+| 功能 | 后端 | 前端 | 数据 / 计算 |
+|---|---|---|---|
+| 选股（条件筛选） | `orchestrator/src/finance/candidates.ts`：范围表 `UNIVERSES`（自选 / 持仓 / 指数成分）、指标表 `METRICS`；**纪律是只排除、不排名、不打分** | `pages/Candidates.tsx` + `lib/candidates.ts` | 新指标进 `calc/` 纯函数（契约见 `calc/SPEC.md`）或取数层计算型端点 |
+| 预警雷达 | `orchestrator/src/finance/schedule.ts` 加 `ScheduleDef`（北京时间、交易日门判定）；盘中异动 `shortline/watch.ts`；两次运行证据差分 `alerts.ts`；推送走 Core `notify.ts` | `pages/Inbox.tsx`、`pages/Watch.tsx`、`shortline/LiveTab.tsx` | 新触发源 = 新 `ScheduleDef` + 端点；只报事实，不写「建议关注」 |
+| 风格检测 | 新 SOP skill：`.agents/skills/<name>/SKILL.md`（脚本写法照 `data-access/`） | `desktop/src/verticals/finance/` 加页面 + 视图登记 | 确定性指标进 `calc/` 或计算型端点（信封模式照 `cn_shortline_*`：`extra.result` / `text` / `computation`） |
+| MCP / 受控工具 | `orchestrator/src/mcp.ts`、`assistant_tools_mcp.ts`、`finance/run_tools_mcp.ts`、`ingest_tools_mcp.ts` | — | 纪律：研究线程只有 5 个受控工具，无 Shell / 网络；`hiddenFromAssistant: true` 的台账种类（成交、持仓、成本、盈亏等）不给模型 |
+| 数据端点 | — | — | `datasources/registry.json` 注册 → `gen_catalog.py` 生成 `CATALOG.md`（**不手改**） |
+
+## 产品纪律（沿用上游，别破）
+
+- 程序算数、AI 解读：AI 复盘 / 周报里每个数字由程序分三级核对；validator 复算；找不到出处的数字换〔未核实〕。
+- 取不到的读数写明原因、不显示成 0；未来日期和非交易日直接拒绝。
+- 成交、持仓、成本、盈亏只留本机，不进 AI（有测试守着不许开口子）；页面上下文按页登记。
+- 不荐股：不给买卖建议、目标价、择时信号；异动与情绪档位写成已发生的现象或分析框架。

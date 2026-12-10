@@ -180,8 +180,7 @@ test("个股页换股票：上一只的报错、已结束的研究、跑完的�
   // 辩论：跑完以后结果还是上一只的，也要说清楚
   assert.match(debate, /\{runCode && runCode !== code && \(/);
   assert.match(debate, /下面是 \$\{runCode\} 的辩论结果，不是/);
-  assert.equal((debate.match(/<Disclaimer/g) ?? []).length, 1, "免责声明由多空辩论页给一次");
-  assert.doesNotMatch(debate.slice(debate.indexOf("export function Debate(")), /<Disclaimer/, "辩论本体不再自带一份");
+  assert.doesNotMatch(debate, /<Disclaimer/, "免责声明条已随 fork 移除");
 });
 
 test("候选只认当前输入：改了词还没搜回来时，回车不能选中上一个词的结果", () => {

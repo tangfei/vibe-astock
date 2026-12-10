@@ -11,7 +11,7 @@
 本地运行的 A 股短线复盘与跟踪工作台:浏览器页面 + 本机服务 + 六阶段研究编排器 + Python 取数层 + 确定性计算库(`calc/`)。
 短线功能在三个一级栏目:盯盘(实时动态、竞价与盘中)、复盘(情绪复盘、每日复盘)、交易日志;其余栏目(个股深挖、回测、产业资讯、
 产业研究、资料库、接入 AI、远程访问、免安装包)与 [Vibe Research](https://github.com/simonlin1212/Vibe-Research) 是同一套底座。
-v1.x 是另一套 Python 程序,v2.0.0 起换成现在的代码;老用户在「接入 AI」页「从旧版导入」迁数据。
+v1.x 是另一套 Python 程序,v2.0.0 起换成现在的代码(本 fork 移除了「从旧版导入」,旧版数据要迁就自己写脚本)。
 
 研究的「大脑」可以换,换了以后受控工具、方法论、校验与合规 gate 都是同一套:
 
@@ -52,7 +52,6 @@ scripts/start     # Windows:scripts\start.cmd
   数据在包文件夹的 `.local/`,升级 = 新版本解压到新文件夹再把 `.local/` 整个复制过去。包由 `.github/workflows/portable.yml` 构建
   (本机构建:`node scripts/portable/build.mts`;冒烟:`node scripts/portable/smoke.mts <解压出来的目录>`),
   包里 Node / Python 的版本、下载地址和 SHA256 只写在 `scripts/portable/runtimes.json`,升级运行时只改这一个文件。
-- 页面每天查一次 GitHub 最新正式版本(只带版本号;没查成隔一小时再试);设环境变量 `VRA_UPDATE_CHECK=0` 完全不联网。
 
 ## 3. 在你自己的云端电脑上部署(Muse 一类个人云端 Agent)
 
@@ -104,6 +103,7 @@ scripts/start --remote --no-open --public-url https://<平台给页面端口(默
 | 确定性计算函数契约 | [`calc/SPEC.md`](calc/SPEC.md) |
 | 研究运行的磁盘契约(manifest / evidence / calculations / report) | [`methodology/constitution.md`](methodology/constitution.md) §4 |
 | 开发期验证 | [`docs/development-validation.md`](docs/development-validation.md) |
+| 本 fork 状态：部署、上游同步、移除清单、功能落位、Windows 验证基线 | [`docs/fork-maintenance.md`](docs/fork-maintenance.md) |
 
 ## 5. 改代码前
 
@@ -153,7 +153,6 @@ Python 用安装时建的虚拟环境；mypy 的安装与约定见 [`docs/develo
 - 交易日志只算 A 股股票(费用、印花税、T+1 按 A 股股票规则;判断用 `isJournalSymbol`,旧版导入同一条规则),ETF、可转债等其他六位代码和港美股流水只计入持仓、不进交易日志。
 - 明日验证从下一个交易日 09:15(开盘集合竞价开始)起不能再写或改;之后写的标「事后」,不进战绩。
 - 取不到的读数写明原因,不显示成 0;未来日期和非交易日直接拒绝,不产出「0 家涨停」。
-- 「从旧版导入」先预览再导入,导入前自动备份到 `ledger/旧版导入备份-<日期>/`;只读旧目录,不改、不删旧版数据。
 - 不荐股:不给买卖建议、目标价或择时信号。异动、涨停样本、情绪档位都写成已经发生的市场现象或分析框架,不写成策略或预测。
 
 ### 6.3 模型接入与凭据
@@ -168,7 +167,7 @@ Python 用安装时建的虚拟环境；mypy 的安装与约定见 [`docs/develo
 ### 6.4 公开口径
 
 - 本仓库没有单独的官网;产品介绍以 README 为准。
-- 本地工作台左下角显示品牌官网 `https://phoenixtree.ai/`(新标签页打开;折叠侧栏保留可访问图标),不扩展为其他推广入口。
+- 本地工作台侧栏左下角只保留折叠图标;品牌官网、作者与仓库入口已在本 fork 移除,不扩展为其他推广入口。
 - 对外定位:可接入多种 Agent 大脑的本地 A 股短线复盘与跟踪工作台。必须区分「大脑」(本机订阅 Agent 或模型 API)与产品本身,
   不能把产品说成一次 API 问答的包装。
 - 不提供 Mac 原生客户端(`.app` / `.dmg`);桌面使用走源码 + 本地浏览器页面或免安装包。

@@ -3,7 +3,6 @@ import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { CalendarDays, Gavel, RefreshCw, RotateCcw, Zap } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PageTabs, type PageTab } from "@/components/ui/PageTabs";
-import { Disclaimer } from "@/components/ui/Disclaimer";
 import { cn } from "@/lib/utils";
 import { LiveTab } from "@/shortline/LiveTab";
 import { IntradayTab } from "@/shortline/IntradayTab";
@@ -67,7 +66,6 @@ export function Watch() {
       />
       <PageTabs label="盯盘的分页" value={tab} onChange={pickTab} options={TABS} />
       {tab === "live" ? <LiveTab /> : <IntradayTab key={date ?? "today"} date={date} refreshNonce={refreshNonce} onBusy={setBusy} />}
-      <Disclaimer />
     </div>
   );
 }

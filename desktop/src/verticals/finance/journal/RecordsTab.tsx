@@ -144,7 +144,6 @@ function TradeTable({ v, env, hide, act }: { v: Ready; env: Load<EnvView>; hide:
     return (
       <div className="glass py-12 text-center text-sm text-muted-foreground">
         还没有记录。记第一笔试试:入场那天的情绪和板位会自动对上。
-        <p className="mt-2 text-[12px]">用过旧版 Vibe AStock?到<Link to="/settings" className="text-primary hover:underline">「接入 AI」</Link>页最下面的「从旧版导入」把以前的记录搬过来。</p>
       </div>
     );
   }

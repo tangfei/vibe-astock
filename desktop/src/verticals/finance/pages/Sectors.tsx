@@ -3,7 +3,6 @@ import { Flame, ChevronRight } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { useAiPage } from "../../../core/ai/pageContext";
 import { GlassCard } from "@/components/ui/GlassCard";
-import { Disclaimer } from "@/components/ui/Disclaimer";
 import sectorsData from "@/data/sectors.json";
 import { sectorSteps, sectorTabs } from "@/lib/sectorPrompts";
 
@@ -64,7 +63,6 @@ export function Sectors() {
       <p className="mt-4 text-center text-xs text-muted-foreground/60">
         共 {sectors.length} 个板块，其中 {hotCount} 个热门 · 这里只给研究方法，内容由你的 AI 查资料产出，每个数字都要写明来源
       </p>
-      <Disclaimer />
     </div>
   );
 }

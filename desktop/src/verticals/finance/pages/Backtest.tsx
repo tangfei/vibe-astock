@@ -6,7 +6,6 @@ import { noRemoteImages } from "../../../core/ai/noRemoteImages";
 
 import { PageHeader } from "@/components/ui/PageHeader";
 import { GlassCard } from "@/components/ui/GlassCard";
-import { Disclaimer } from "@/components/ui/Disclaimer";
 import { ReportHistory } from "@/components/ui/ReportHistory";
 import { BacktestCharts } from "@/components/BacktestCharts";
 import { backend, friendlyAgentError } from "@/lib/backend";
@@ -141,7 +140,6 @@ export function Backtest() {
       {view && <BacktestCharts view={view} />}
 
       <ReportHistory kind="回测" notes={notes} onChange={setNotes} />
-      <Disclaimer />
     </div>
   );
 }

@@ -2,7 +2,6 @@ import { useNavigate, useParams } from "react-router-dom";
 import { BookOpenCheck, Layers, RefreshCw, SearchCheck, ShieldAlert } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PageTabs, type PageTab } from "@/components/ui/PageTabs";
-import { Disclaimer } from "@/components/ui/Disclaimer";
 import { cn } from "@/lib/utils";
 import { usePrivacyMode } from "@/hooks/usePrivacyMode";
 import type { AttributionView, EnvView, ExcursionView } from "@/lib/journal";
@@ -78,7 +77,6 @@ export function Journal() {
       <p className="mt-6 border-t border-border pt-4 text-xs text-muted-foreground/80">
         交易日志只存在本机的数据目录里,不上传,也不发给 AI。本页只统计你自己记下的历史行为,不构成投资建议。
       </p>
-      <Disclaimer />
     </div>
   );
 }

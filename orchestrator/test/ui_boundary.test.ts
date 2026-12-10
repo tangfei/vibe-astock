@@ -100,18 +100,11 @@ test("导航与路由双向对得上 —— 有导航没路由=点了白屏,有�
     "参数路由的静态父路径要有页面");
 });
 
-test("侧栏展示用户指定的品牌官网，并安全打开新标签", () => {
+test("侧栏左下角只留折叠按钮:品牌官网与作者、仓库入口随 fork 移除", () => {
   const layoutSrc = fs.readFileSync(path.join(FINANCE, "components", "layout", "Layout.tsx"), "utf8");
-  assert.match(layoutSrc, /href="https:\/\/phoenixtree\.ai\/" target="_blank" rel="noopener noreferrer"/);
-  assert.match(layoutSrc, /aria-label="Phoenix Tree AI 官网（新标签页打开）"/);
-  assert.match(layoutSrc, /!compact && <span>phoenixtree\.ai<\/span>/);
-  const brandLink = layoutSrc.match(/<a href="https:\/\/phoenixtree\.ai\/"[\s\S]*?<\/a>/)?.[0] ?? "";
-  assert.match(brandLink, /text-primary/);
-  assert.doesNotMatch(brandLink, /text-muted-foreground|hover:text-foreground/);
+  assert.doesNotMatch(layoutSrc, /phoenixtree\.ai|X_URL|REPO_URL|联系作者/);
   assert.doesNotMatch(layoutSrc, /APP_VERSION|· 本地工作台/);
-  assert.equal((layoutSrc.match(/href="https:\/\/phoenixtree\.ai\/"/g) ?? []).length, 1);
-  // 实际可见性由浏览器验收；源码断言不假设容器必须是 footer 标签。
-  assert.match(layoutSrc, /<Globe[^>]*aria-hidden="true"/);
+  assert.match(layoutSrc, /aria-label=\{compact \? "展开侧栏" : "收起侧栏"\}/);
   assert.match(layoutSrc, /to="\/" aria-label=\{`\$\{PRODUCT_NAME\} 首页`\}/);
 });
 
@@ -258,7 +251,6 @@ test("产品能力与密钥文案不许超过代码实际做到的范围", () =>
   const dailySrc = fs.readFileSync(path.join(FINANCE, "pages", "DailyReview.tsx"), "utf8");
   const settingsSrc = fs.readFileSync(path.join(FINANCE, "pages", "Settings.tsx"), "utf8");
   const readme = fs.readFileSync(path.join(REPO, "README.md"), "utf8");
-  const english = fs.readFileSync(path.join(REPO, "README_en.md"), "utf8");
 
   const quickReview = dailySrc.match(/\) : !needConfig[\s\S]*?<p[^>]*>([\s\S]*?)<\/p>/)?.[1] ?? "";
   assert.match(quickReview, /已经取到的客观数据、缺口与读法护栏交给所选模型整理/);
@@ -274,22 +266,16 @@ test("产品能力与密钥文案不许超过代码实际做到的范围", () =>
     `运行状态只能证明本地 API 连通:${runtimeBlock}`);
 
   const zhSecurity = readme.slice(readme.indexOf("## 安全与隐私"), readme.indexOf("## 开发与测试"));
-  const enSecurity = english.slice(english.indexOf("## Security and privacy"), english.indexOf("## Development and tests"));
   assert.match(zhSecurity, /后端默认 provider 的 key 只走环境变量/);
   assert.match(zhSecurity, /浏览器里填写的 API key[^\n]*localStorage/);
   assert.match(zhSecurity, /仅在调用时经本机后端转给所选模型服务商/);
   assert.ok(!/密钥只走环境变量/.test(zhSecurity), "浏览器已支持 localStorage，README 不能继续声称全部密钥只走环境变量");
-  assert.match(enSecurity, /backend's default provider come only from environment variables/);
-  assert.match(enSecurity, /API key entered in the browser[^\n]*localStorage/);
-  assert.match(enSecurity, /sent through the local backend to the selected model provider only when used/);
-  assert.ok(!/Secrets via environment variables only/i.test(enSecurity), "English README 不能继续声称全部密钥只走环境变量");
 });
 
 test("README 架构图区分本地 Agent 运行时与模型供应商；Codex Harness 只能以「已移除」的身份出现", () => {
   const readme = fs.readFileSync(path.join(REPO, "README.md"), "utf8");
-  const english = fs.readFileSync(path.join(REPO, "README_en.md"), "utf8");
 
-  for (const [name, source] of [["中文", readme], ["英文", english]] as const) {
+  for (const [name, source] of [["中文", readme]] as const) {
     assert.match(source, /Local Agent Runtime/, `${name} README 架构图没有本地 Agent 运行时`);
     assert.match(source, /Model Provider/, `${name} README 架构图没有把模型供应商拆成独立一层`);
     // v2 不再内置 Harness:提到它的每一行都必须同时说明已经移除,不能再当成现行底座介绍
