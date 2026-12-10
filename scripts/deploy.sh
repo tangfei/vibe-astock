@@ -91,7 +91,12 @@ else
 fi
 
 # 6) 健康检查:API 的 /health 与页面根路径都通了才算部署成功
-health() { curl -fsS -o /dev/null "http://127.0.0.1:$1$2" 2>/dev/null; }
+#    /health 跟其余路由一样在 Bearer 鉴权后面(见 orchestrator/src/api.ts),
+#    探针不带令牌会一直 401、把活着的 API 报成死:令牌读 VRA_API_TOKEN 或 .local/api.token。
+api_token() {
+  if [ -n "${VRA_API_TOKEN:-}" ]; then printf '%s' "$VRA_API_TOKEN"; else tr -d '\n' < .local/api.token 2>/dev/null; fi
+}
+health() { curl -fsS -o /dev/null -H "Authorization: Bearer $(api_token)" "http://127.0.0.1:$1$2" 2>/dev/null; }
 if [ "${SKIP_HEALTH:-0}" -eq 1 ]; then
   log "SKIP_HEALTH=1:不检查"
 else
