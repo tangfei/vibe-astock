@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { graphRenderer } from "./helpers/ssr.ts";
 
 test("归档保留公司与代码并补充状态、真实时间，缺失值不猜", async () => {
   const root = fileURLToPath(new URL("../", import.meta.url));
   const server = await createServer({ root, server: { middlewareMode: true }, appType: "custom" });
   try {
+    const { createElement, renderToStaticMarkup } = await graphRenderer(server);
     const { ResearchRunItem, ResearchFailureNotice } = await server.ssrLoadModule("/src/verticals/finance/components/ResearchRunItem.tsx");
     const render = (status: string | null, started_at: string | null) => renderToStaticMarkup(createElement(ResearchRunItem, {
       run: { run_id: "distinct-run", name: "中际旭创", symbol: "300308", status, started_at }, onOpen: () => {},

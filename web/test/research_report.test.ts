@@ -3,13 +3,13 @@ import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { createServer } from "vite";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { graphRenderer } from "./helpers/ssr.ts";
 
 test("研究报告区区分未校验、缺失与资料不完整，不渲染未放行正文", async () => {
   const root = fileURLToPath(new URL("../", import.meta.url));
   const server = await createServer({ root, server: { middlewareMode: true }, appType: "custom" });
   try {
+    const { createElement, renderToStaticMarkup } = await graphRenderer(server);
     const { ResearchReport } = await server.ssrLoadModule("/src/verticals/finance/components/ResearchReport.tsx");
     const render = (availability: string | undefined, report: string | null, run_status = "running") => renderToStaticMarkup(createElement(ResearchReport, {
       result: { run_id: "test", report, appendix: null, availability, run_status },

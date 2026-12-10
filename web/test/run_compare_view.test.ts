@@ -3,8 +3,7 @@ import fs from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { graphRenderer } from "./helpers/ssr.ts";
 
 import {
   COMPARE_BASIS, NA, ROWS, WEEKLY_MAX, agentChoices, compareMarkdown, compareNotes, engineDetail, engineName, fmtDuration, scopeOf, weeklyCompareMarkdown, weeklyGroups, when,
@@ -93,6 +92,7 @@ test("研究对比卡:并排列出、标出「这次」、不排名不标最好;
   const root = fileURLToPath(new URL("../", import.meta.url));
   const server = await createServer({ root, server: { middlewareMode: true }, appType: "custom", ...SSR_ROUTER });
   try {
+    const { createElement, renderToStaticMarkup } = await graphRenderer(server);
     const { RunCompareTable, RunCompareCard } = await server.ssrLoadModule("/src/verticals/finance/components/RunCompareCard.tsx");
     const res: RunCompareResult = {
       run_id: "cx-1", omitted: 0,
@@ -219,6 +219,7 @@ test("模型擂台界面:按钮只列已登录的、跑着研究时禁用;没有
   const root = fileURLToPath(new URL("../", import.meta.url));
   const server = await createServer({ root, server: { middlewareMode: true }, appType: "custom", ...SSR_ROUTER });
   try {
+    const { createElement, renderToStaticMarkup } = await graphRenderer(server);
     const { AskAnother, RunCompareCard } = await server.ssrLoadModule("/src/verticals/finance/components/RunCompareCard.tsx");
     const { MemoryRouter } = await server.ssrLoadModule("react-router-dom");
     const res: RunCompareResult = { run_id: "cc-1", omitted: 0, runs: [run(), codex()] };

@@ -3,14 +3,14 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { createServer } from "vite";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { graphRenderer } from "./helpers/ssr.ts";
 
 const read = (p: string) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
 
 test("页面放进 AI 输入框的文字：只填当前这一页放的；输入框按行数撑高，最多 8 行", async () => {
   const server = await createServer({ root: fileURLToPath(new URL("../", import.meta.url)), server: { middlewareMode: true }, appType: "custom" });
   try {
+    const { createElement, renderToStaticMarkup } = await graphRenderer(server);
     const { draftFor } = await server.ssrLoadModule("/src/core/ai/pageContext.tsx");
     const d = { text: "第 1 步", seq: 3, key: "sector:pcb" };
     assert.equal(draftFor(d, "sector:pcb"), "第 1 步");

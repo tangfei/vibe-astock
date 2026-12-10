@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { graphRenderer } from "./helpers/ssr.ts";
 
 import { HEAD_CAVEAT, auditHeadline, fileLabel, filesText, fmtAt, issueSubject, recordTitle, type AuditIssue, type AuditNames, type AuditReport } from "../src/verticals/finance/lib/auditView.ts";
 
@@ -67,6 +66,7 @@ test("防篡改核对卡：问题分组列出、按钮只在有对应问题时�
   const root = fileURLToPath(new URL("../", import.meta.url));
   const server = await createServer({ root, server: { middlewareMode: true }, appType: "custom" });
   try {
+    const { createElement, renderToStaticMarkup } = await graphRenderer(server);
     const { AuditFindings, AuditCard } = await server.ssrLoadModule("/src/verticals/finance/components/AuditCard.tsx");
     const { maskPrivateText } = await server.ssrLoadModule("/src/verticals/finance/lib/privacy.ts");
     const render = (r: AuditReport, shown = (s: string) => s) =>

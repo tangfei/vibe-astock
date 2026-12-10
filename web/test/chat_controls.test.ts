@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { createServer } from "vite";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { graphRenderer } from "./helpers/ssr.ts";
 
 test("聊天实际渲染停止入口，并修复裸链接末尾中文标点而不改显式 URL", async () => {
   const server = await createServer({ root: fileURLToPath(new URL("../", import.meta.url)), server: { middlewareMode: true }, appType: "custom" });
   try {
+    const { createElement, renderToStaticMarkup } = await graphRenderer(server);
     const { AiComposer, AiMessages } = await server.ssrLoadModule("/src/core/ai/AiMessages.tsx");
     const stopped = renderToStaticMarkup(createElement(AiComposer, { placeholder: "问问题", disabled: true, onSend: () => {}, onStop: () => {} }));
     assert.match(stopped, />停止</); assert.doesNotMatch(stopped, /<button[^>]*disabled/);

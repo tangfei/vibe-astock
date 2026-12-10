@@ -3,14 +3,14 @@ import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { createServer } from "vite";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { graphRenderer } from "./helpers/ssr.ts";
 
 test("根路由错误以中文可恢复页面呈现，不回显错误正文或伪称数据已保存", async () => {
   const root = fileURLToPath(new URL("../", import.meta.url));
   const server = await createServer({ root, server: { middlewareMode: true }, appType: "custom",
     ssr: { noExternal: ["react-router-dom", "react-router"], resolve: { conditions: ["module-sync", "node", "import", "development"] } } });
   try {
+    const { createElement, renderToStaticMarkup } = await graphRenderer(server);
     const { RouteErrorPage } = await server.ssrLoadModule("/src/core/components/RouteErrorPage.tsx");
     const { createMemoryRouter, RouterProvider } = await server.ssrLoadModule("react-router-dom");
     for (const [error, title] of [
