@@ -37,7 +37,7 @@
 
 ## Windows 验证基线（2026-12-10）
 
-- `orchestrator`：`npm test` 1440 项 → 1383 通过 / **41 失败，全部是 Windows 环境限制，不是代码问题**：
+- `orchestrator`：`npm test` 1450 项 → 1393 通过 / **41 失败，全部是 Windows 环境限制，不是代码问题**：
   - 符号链接类（约 20 项）：非管理员 / 未开开发者模式时 `symlink()` 报 EPERM；开 Windows 开发者模式后重跑即可绿；
   - POSIX 权限位（`438 !== 384`）、`python3` 不存在（退出码 9009）、`/` 与 `C:\` 路径假设、当前用户 SID 取法、进程树终止——上游测试的 POSIX 假设，CI 的 Windows 机只跑契约子集；
 - `web`：`npm test` 404/404（含品牌与主题各 4 项）、`npm run build` 通过。

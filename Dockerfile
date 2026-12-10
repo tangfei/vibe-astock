@@ -1,6 +1,6 @@
-# syntax=docker/dockerfile:1
-#
 # Vibe AStock 容器镜像 —— 可选部署路径,详见 docs/docker-deployment.md。
+# (故意不带 `# syntax=docker/dockerfile:1`:BuildKit 会先从那拉前端镜像,
+#  本文件只用内建语法就够,少一个网络依赖。)
 # 日常入口仍是 scripts/deploy.sh + systemd(见 docs/fork-maintenance.md);
 # 想要容器化隔离、或迁移到 Docker 主机时用这份。
 #
@@ -11,12 +11,14 @@
 #   - 访问口令与全部私有数据在 /app/.local(compose 挂宿主的 .local/)。
 
 # ── 第一段:打包页面 ─────────────────────────────────────────────────────────
+# 页面构建要读 ../orchestrator/src 的几个模块(vite.config / remote-access / vite-token
+# 直接 import 它),所以构建段拿全源码树,不能只拷 web/。
 FROM node:22-bookworm-slim AS webbuild
-WORKDIR /build/web
-COPY web/package.json web/package-lock.json ./
-RUN npm ci --no-audit --no-fund
-COPY web/ ./
-RUN npm run build
+WORKDIR /build
+COPY web/package.json web/package-lock.json ./web/
+RUN cd web && npm ci --no-audit --no-fund
+COPY . .
+RUN cd web && npm run build
 
 # ── 第二段:运行时 ───────────────────────────────────────────────────────────
 FROM node:22-bookworm-slim

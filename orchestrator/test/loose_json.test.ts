@@ -16,12 +16,37 @@ test("剥围栏:整段被 ``` 包住才剥;裸 JSON 原样;JSON 后面还带散�
   assert.equal(stripCodeFence("```json\n{\"a\":1}\n```"), "{\"a\":1}");
 });
 
-test("修不了的形状不悄悄猜:返回 null,调用方走原来的报错路径", () => {
-  assert.equal(parseModelJson("{\"a\":1,}"), null, "尾逗号等更花的坏法留给 jsonrepair 一类修复库");
+test("jsonrepair 修形状:尾逗号 / 单引号 / 截断 / 弯引号 → repaired=repair;值仍要过调用方校验", () => {
+  const comma = parseModelJson("{\"a\":1,}");
+  assert.deepEqual(comma?.value, { a: 1 });
+  assert.equal(comma?.repaired, "repair");
+  const quotes = parseModelJson("{'a':1}");
+  assert.deepEqual(quotes?.value, { a: 1 });
+  assert.equal(quotes?.repaired, "repair");
+  const truncated = parseModelJson("{\"a\":[1,2");
+  assert.deepEqual(truncated?.value, { a: [1, 2] });
+  assert.equal(truncated?.repaired, "repair");
+  const smart = parseModelJson("{“a”:1}");
+  assert.deepEqual(smart?.value, { a: 1 });
+  assert.equal(smart?.repaired, "repair");
+  const unterminated = parseModelJson("{\"a\": \"abc}");
+  assert.deepEqual(unterminated?.value, { a: "abc" });
+  assert.equal(unterminated?.repaired, "repair");
+  const arr = parseModelJson("[1,2,]");
+  assert.deepEqual(arr?.value, [1, 2]);
+  assert.equal(arr?.repaired, "repair");
+  // 围栏里还是坏的:剥完围栏再修形状
+  const fencedBad = parseModelJson("```json\n{\"a\":1,\n```");
+  assert.deepEqual(fencedBad?.value, { a: 1 });
+  assert.equal(fencedBad?.repaired, "repair");
+});
+
+test("修不了 / 不该修的 shapes:返回 null,调用方走原来的报错路径", () => {
   assert.equal(parseModelJson(""), null);
   assert.equal(parseModelJson("   "), null);
-  assert.equal(parseModelJson("不是 JSON"), null);
-  assert.equal(parseModelJson("```json\n{\"a\":1,\n```"), null, "围栏里还是坏的");
+  assert.equal(parseModelJson("不是 JSON"), null, "纯散文不修成一个字符串冒充修好");
+  assert.equal(parseModelJson("{\"a\":1} {\"b\":2}"), null, "两段 JSON 拼在一起不猜");
+  assert.equal(parseModelJson("{\"a\":1}\n后面还有一句散文"), null, "JSON 后带散文不猜");
 });
 
 test("接线:标题翻译被围栏包住也能解析(此前这种形态整轮直接失败)", () => {

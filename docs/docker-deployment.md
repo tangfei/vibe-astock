@@ -50,5 +50,8 @@ docker compose up -d --build    # 重建镜像;.local/ 里的数据与访问口�
 
 ## 验证状态
 
-- 2026-12-10:本机(Docker Desktop 未运行时)写完,**未跑过 `docker compose build` 实测**——首次构建请在目标主机上跑一遍,失败信息都在构建日志里。
-- 构建分层:页面构建段(`web/`)→ Python 依赖段(`requirements.txt`)→ orchestrator 依赖段(`package-lock.json`)→ 源码段。改了哪段就只重建哪段之后的层。
+- 2026-12-10:**已实测**(Docker Desktop / Windows,基础镜像 `node:22-bookworm-slim`):
+  - `docker compose build` 通过;镜像约 1.4 GB(大头是 pandas/akshare 与页面 devDependencies,有瘦身空间,够用即可)。
+  - 容器启动约 6 秒页面就绪;访问门:无口令 → 401,带 `?access=` → 303 种 cookie 回首页 200(`<title>Vibe AStock</title>`);`/api/health` 经页面代理 → 200;容器 healthcheck → healthy。
+- 构建分层:页面构建段(要**全源码树**——页面构建会读 `../orchestrator/src` 的模块)→ Python 依赖段(`requirements.txt`)→ orchestrator 依赖段(`package-lock.json`)→ 源码段。改了哪段就只重建哪段之后的层。
+- Dockerfile 故意不带 `# syntax=docker/dockerfile:1`:BuildKit 会先从 docker.io 拉前端镜像(本机这条连接会被掐断),本文件只用内建语法就够。
