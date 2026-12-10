@@ -1,4 +1,4 @@
-import { Check, Cpu, Database, KeyRound, LoaderCircle, RefreshCw, ShieldCheck, Sparkles, Terminal, Trash2, Wrench, X } from "lucide-react";
+import { Check, Cpu, Database, KeyRound, LoaderCircle, Palette, RefreshCw, ShieldCheck, Sparkles, Terminal, Trash2, Wrench, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { useAiPage } from "../../../core/ai/pageContext";
@@ -10,10 +10,13 @@ import { LLM_KEY } from "@/lib/llmStore";
 import { testAndSaveAi } from "@/lib/aiConnection";
 import { useAiRuntime } from "@/hooks/useAiRuntime";
 import { SecContactCard } from "@/components/SecContactCard";
+import { PageTabs } from "../components/ui/PageTabs";
+import { BrandingCard } from "../components/BrandingCard";
 import { API_PORT } from "@/lib/brand";
 
 /**
- * 「接入 AI」—— Agent 运行时是产品的一部分；用户只在这里选择模型、填自己的 key。
+ * 「系统配置」—— 两个分页:「品牌与外观」(侧栏字标、强调词、标语、logo)和「接入 AI」
+ * (Agent 运行时是产品的一部分;用户只在这里选择模型、填自己的 key)。
  *
  * 🔴 口径与开源版 Vibe-Research 对齐（那一份经过真实用户验证）：
  *    配置**只存本地 localStorage**，随请求发给**本机**后端，后端拼进临时 env 交给引擎。
@@ -128,6 +131,7 @@ function ActionRow(
 
 export function Settings() {
   const runtime = useAiRuntime();
+  const [tab, setTab] = useState<"brand" | "ai">("ai");
   const [info, setInfo] = useState<ProductInfo | null>(null);
   const [agents, setAgents] = useState<LocalAgentStatus[]>([]);
   const [err, setErr] = useState("");
@@ -258,7 +262,7 @@ export function Settings() {
 
   useAiPage({
     key: "settings",
-    title: "接入 AI",
+    title: "系统配置",
     // 🔴 **只放模型的名字，绝不放 key**。这段 context 会随提问发出去 ——
     //    把密钥拼进来等于用户在这一页填的东西被原样送进对话历史。
     context:
@@ -303,9 +307,13 @@ export function Settings() {
   return (
     <div>
       <PageHeader
-        title="接入 AI"
-        subtitle="连接订阅或 API 后就能用：AI 会按问题需要联网搜索、取数和计算，也能跑六阶段研究、多空辩论和回测。"
+        title="系统配置"
+        subtitle="品牌字标与 logo、AI 运行时都在这页配：改完立即生效，配置只存在这台机器上。"
       />
+      <PageTabs value={tab} label="系统配置的分页"
+        options={[{ key: "brand", label: "品牌与外观", icon: Palette }, { key: "ai", label: "接入 AI", icon: Cpu }]}
+        onChange={setTab} />
+      {tab === "brand" ? <BrandingCard /> : (<>
 
       {!configured && <GlassCard glow className="mb-5 border-primary/35 bg-primary/[0.06]">
         <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-primary">首次使用</p>
@@ -632,6 +640,7 @@ export function Settings() {
       )}
 
       <div className="mb-4"><SecContactCard /></div>
+      </>)}
     </div>
   );
 }

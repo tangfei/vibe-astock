@@ -32,7 +32,7 @@ export interface NavSection {
   overview?: NavPage;
   /** 二级在 pages 之后接着列各板块（产业研究） */
   listsSectors?: true;
-  /** 固定在侧栏底部（接入 AI） */
+  /** 固定在侧栏底部（系统配置） */
   pinned?: true;
 }
 
@@ -67,7 +67,7 @@ export const NAV_SECTIONS: NavSection[] = [
     { to: "/my-reports", label: "我的研报", icon: "FileText" },
     { to: "/notes", label: "研究记录", icon: "NotebookPen" },
   ] },
-  { label: "接入 AI", icon: "Settings", pages: [{ to: "/settings", label: "接入 AI", icon: "Settings" }], pinned: true },
+  { label: "系统配置", icon: "Settings", pages: [{ to: "/settings", label: "系统配置", icon: "Settings" }], pinned: true },
 ];
 
 /** 有二级栏目的一级（展开 / 收起、收起侧栏时弹出二级） */

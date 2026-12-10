@@ -29,6 +29,7 @@ import { runView, runViewAction } from "./views.ts";
 // **composition root**:插件在入口注册,Core 模块一律不 import 它
 // (Core 消费者靠副作用 import 硬接某个包,换垂类时靠入口 import 恢复不了 —— ESM 会缓存)。
 import "./finance/register_tasks.ts";
+import "./branding.ts";
 import { VIEWER_CSP } from "./viewer.ts";
 import { loadSavedAgentPaths } from "./local_agent_runtime.ts";
 import { API_COOKIE, API_PORT, PRODUCT_NAME } from "./brand.ts";

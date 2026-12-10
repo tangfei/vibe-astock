@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# 服务器一键部署:拉最新代码 → 只给变了的装依赖 / 重打包页面 → 重启服务 → 健康检查。
+# 在服务器上仓库的 checkout 里跑(spark 例:/home/admin/projects/vibe-astock):
+#   scripts/deploy.sh                 # 拉 origin/main;有新提交就部署;没有也走到重启 + 健康检查
+#   scripts/deploy.sh --force         # 没有新提交也重部署(重装依赖 + 重打包 + 重启)
+#   scripts/deploy.sh --ref <branch>  # 拉哪个分支(默认 main)
+# 环境变量:SERVICES(空格分隔的 systemd 用户服务名)、VRA_UI_PORT、VRA_API_PORT、SKIP_RESTART=1、SKIP_HEALTH=1。
+# 只拉提交、只重启已起好的服务;首次安装仍然走 scripts/setup(建 .venv、装依赖、体检)。
+set -euo pipefail
+cd "$(cd "$(dirname "$0")/.." && pwd)"
+
+REF=main
+FORCE=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --ref) REF="${2:?--ref 需要分支名}"; shift 2 ;;
+    --force) FORCE=1; shift ;;
+    *) echo "deploy: 不认识的参数 $1" >&2; exit 2 ;;
+  esac
+done
+SERVICES=${SERVICES:-"vibe-astock.service vibe-astock-qwen.service"}
+UI_PORT=${VRA_UI_PORT:-5940}
+API_PORT=${VRA_API_PORT:-8770}
+
+log() { printf '[deploy] %s\n' "$*"; }
+die() { printf '[deploy] %s\n' "$*" >&2; exit 1; }
+
+command -v git >/dev/null 2>&1 || die "没有 git"
+git rev-parse --git-dir >/dev/null 2>&1 || die "不在 git 仓库里:$PWD"
+
+OLD=$(git rev-parse HEAD)
+log "仓库:$PWD(当前 $(git rev-parse --short "$OLD"))"
+
+# 1) 拉最新
+git fetch --prune origin
+NEW=$(git rev-parse "origin/$REF" 2>/dev/null) || die "找不到 origin/$REF"
+PULLED=0
+STASHED=0
+if [ "$OLD" != "$NEW" ] || [ "$FORCE" -eq 1 ]; then
+  # 2) 拉之前把本地已跟踪文件的改动收进 stash:spark 的 desktop/index.html 有一处
+  #    未提交的注入脚本,别让它挡 pull,也别拉完丢它(部署完 pop 回来;pop 冲突留给人处理)。
+  if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+    log "有本地已跟踪文件改动,先 stash(部署完还原)"
+    git stash push -m "deploy $(date +%Y%m%d-%H%M%S)" >/dev/null
+    STASHED=1
+  fi
+  git merge --ff-only "origin/$REF" || die "快进到 origin/$REF 失败(本地分叉了,手动处理)"
+  PULLED=1
+  log "更新:$OLD -> $(git rev-parse --short HEAD)"
+else
+  log "已是最新($(git rev-parse --short HEAD))"
+fi
+
+# 3) 只给变了的装依赖 / 重打包 —— 全量每次部署太慢,漏装又会在运行时报错
+CHANGED=""
+if [ "$PULLED" -eq 1 ]; then CHANGED=$(git diff --name-only "$OLD" HEAD); fi
+has() { [ "$FORCE" -eq 1 ] && return 0; [ -n "$CHANGED" ] && printf '%s\n' "$CHANGED" | grep -qx "$1"; }
+has_prefix() { [ "$FORCE" -eq 1 ] && return 0; [ -n "$CHANGED" ] && printf '%s\n' "$CHANGED" | grep -q "^$1"; }
+
+if has "orchestrator/package-lock.json"; then
+  log "npm ci:orchestrator"
+  (cd orchestrator && npm ci --no-audit --no-fund)
+fi
+if has "desktop/package-lock.json" || has_prefix "desktop/"; then
+  log "npm ci + build:desktop"
+  (cd desktop && npm ci --no-audit --no-fund && npm run build)
+fi
+if has ".agents/skills/data-access/scripts/requirements.txt"; then
+  if [ -x .venv/bin/python ]; then
+    log "pip install:取数依赖"
+    .venv/bin/python -m pip install --quiet -r .agents/skills/data-access/scripts/requirements.txt
+  else
+    log "没有 .venv,跳过 Python 依赖(先跑 scripts/setup)"
+  fi
+fi
+
+# 4) 还原 stash
+if [ "$STASHED" -eq 1 ]; then
+  if git stash pop >/dev/null 2>&1; then log "stash 已还原"; else log "stash pop 有冲突:看 git status 与 git stash list"; fi
+fi
+
+# 5) 重启服务
+if [ "${SKIP_RESTART:-0}" -eq 1 ]; then
+  log "SKIP_RESTART=1:不重启"
+elif command -v systemctl >/dev/null 2>&1; then
+  # shellcheck disable=SC2086
+  systemctl --user restart $SERVICES || die "systemctl --user restart 失败:$SERVICES"
+  log "已重启:$SERVICES"
+else
+  log "没有 systemctl:不重启(手动起服务)"
+fi
+
+# 6) 健康检查:API 的 /health 与页面根路径都通了才算部署成功
+health() { curl -fsS -o /dev/null "http://127.0.0.1:$1$2" 2>/dev/null; }
+if [ "${SKIP_HEALTH:-0}" -eq 1 ]; then
+  log "SKIP_HEALTH=1:不检查"
+else
+  ok=0
+  for _ in $(seq 1 30); do health "$API_PORT" /health && { ok=1; break; }; sleep 1; done
+  [ "$ok" -eq 1 ] || die "API 健康检查失败(127.0.0.1:$API_PORT/health,等了 30s)"
+  log "API 健康:127.0.0.1:$API_PORT"
+  ok=0
+  for _ in $(seq 1 15); do curl -fsS -o /dev/null "http://127.0.0.1:$UI_PORT/" && { ok=1; break; }; sleep 1; done
+  [ "$ok" -eq 1 ] || die "页面健康检查失败(127.0.0.1:$UI_PORT/,等了 15s)"
+  log "页面健康:127.0.0.1:$UI_PORT"
+fi
+
+log "部署完成:$(git rev-parse --short HEAD)"

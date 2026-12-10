@@ -292,6 +292,10 @@ export const backend = {
   },
   health: () => call<{ ok: boolean; version: string }>("/health"),
   product: () => call<ProductInfo>("/product"),
+  /** 品牌配置:侧栏字标、强调词、标语、logo(data URL);存在后端数据目录 branding.json */
+  branding: (signal?: AbortSignal) => call<BrandingConfig>("/view/branding", { signal }),
+  /** 存品牌配置(patch 语义:只改给到的字段);{ reset: true } 恢复默认 */
+  brandingSave: (patch: BrandingPatch) => call<BrandingConfig>("/view/branding", { method: "POST", body: JSON.stringify(patch) }),
   localAgents: () => call<LocalAgentStatus[]>("/local-agents"),
   /** WorkBuddy 装在自动检测找不到的位置时手动指定(#50);null = 恢复自动检测。返回重新检测后的状态 */
   setCodeBuddyPath: (path: string | null) => call<LocalAgentStatus>("/local-agents/codebuddy/path", {
@@ -656,6 +660,11 @@ export interface LedgerRecord {
 export type ApiVerification = "verified" | "unsupported" | "untested";
 
 /** `/product` 的脱敏投影。🔴 只有环境变量**名**与一个布尔,**没有密钥值** */
+/** 品牌配置(后端数据目录的 branding.json):侧栏字标、强调词、标语、logo(data URL) */
+export interface BrandingConfig { name: string; accent: string; tagline: string; logo: string | null; }
+/** 存品牌配置:patch 语义(只改给到的字段);`{ reset: true }` 恢复默认 */
+export interface BrandingPatch { name?: string; accent?: string; tagline?: string; logo?: string | null; reset?: boolean; }
+
 export interface ProductInfo {
   version: string;
   /**

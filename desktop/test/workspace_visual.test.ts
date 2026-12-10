@@ -4,19 +4,19 @@ import test from "node:test";
 import { NAV_SECTIONS } from "../src/verticals/finance/lib/nav.ts";
 
 const read = (p: string) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
-test("侧栏两级：一级栏目固定顺序、二级收进组里、接入 AI 固定在底部，保留真实 AI 入口", () => {
+test("侧栏两级：一级栏目固定顺序、二级收进组里、系统配置固定在底部，保留真实 AI 入口", () => {
   const layout = read("verticals/finance/components/layout/Layout.tsx");
   // 2026-10 Simon：左侧栏目太多要合并成两级（方案与 Codex gpt-6-astra 讨论定稿）；
   // 10-09 Simon 重排：先看自己的股票（首页）→ 复盘 → 产业资讯 → 产业研究 → 研究工具（候选池放最后）
   // 10-10 Vibe AStock 偏短线：复盘一组，情绪复盘排第一；首页和复盘之间加盯盘一组
   // 10-10 复盘后面接交易日志（一个页面，页内分页），复完盘对照自己的单子
-  assert.deepEqual(NAV_SECTIONS.map((s) => s.label), ["首页", "盯盘", "复盘", "交易日志", "产业资讯", "产业研究", "研究工具", "我的股票", "资料库", "接入 AI"]);
+  assert.deepEqual(NAV_SECTIONS.map((s) => s.label), ["首页", "盯盘", "复盘", "交易日志", "产业资讯", "产业研究", "研究工具", "我的股票", "资料库", "系统配置"]);
   assert.deepEqual(NAV_SECTIONS.map((s) => s.pages.map((p) => p.label)), [
     ["首页"], ["实时动态", "竞价与盘中"], ["情绪复盘", "每日复盘"], ["交易日志"], ["资讯雷达", "产业信号"], [], ["个股深挖", "多空辩论", "回测", "候选池"],
-    ["自选与持仓", "事件日历", "提醒"], ["我的研报", "研究记录"], ["接入 AI"],
+    ["自选与持仓", "事件日历", "提醒"], ["我的研报", "研究记录"], ["系统配置"],
   ]);
-  assert.deepEqual(NAV_SECTIONS.filter((s) => s.pinned).map((s) => s.label), ["接入 AI"]);
-  assert.match(layout, /\{MAIN_SECTIONS\.map\(renderSection\)\}[\s\S]*?\{PINNED_SECTIONS\.map\(renderSection\)\}/, "接入 AI 在导航下面单独一块，不随导航滚动");
+  assert.deepEqual(NAV_SECTIONS.filter((s) => s.pinned).map((s) => s.label), ["系统配置"]);
+  assert.match(layout, /\{MAIN_SECTIONS\.map\(renderSection\)\}[\s\S]*?\{PINNED_SECTIONS\.map\(renderSection\)\}/, "系统配置在导航下面单独一块，不随导航滚动");
   // 页面里的小分类（资讯来源、GPU 租金）只在页面里切，不占侧栏 —— 但页面里必须真的能切到
   assert.doesNotMatch(layout, /\/intel\/|\/signals\//);
   // 例外：产业研究的各板块列在侧栏二级里（Simon 10-09），名单读产业研究页同一份数据
@@ -92,7 +92,7 @@ test("左上角使用官网凤凰原始矢量图，不增加外部请求或品�
   const logo = read("verticals/finance/components/ui/PhoenixTreeLogo.tsx");
   assert.match(layout, /<PhoenixTreeLogo/);
   assert.doesNotMatch(layout, /LineChart/);
-  assert.match(layout, /to="\/" aria-label=\{`\$\{PRODUCT_NAME\} 首页`\}/);
+  assert.match(layout, /to="\/" aria-label=\{`\$\{brandName\} 首页`\}/);
   assert.match(logo, /viewBox="0 0 674\.547814 1040\.507203"/);
   assert.match(logo, /aria-hidden="true" focusable="false"/);
   assert.match(logo, /fill="currentColor"/);

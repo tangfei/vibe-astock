@@ -10,7 +10,7 @@
 
 本地运行的 A 股短线复盘与跟踪工作台:浏览器页面 + 本机服务 + 六阶段研究编排器 + Python 取数层 + 确定性计算库(`calc/`)。
 短线功能在三个一级栏目:盯盘(实时动态、竞价与盘中)、复盘(情绪复盘、每日复盘)、交易日志;其余栏目(个股深挖、回测、产业资讯、
-产业研究、资料库、接入 AI、远程访问、免安装包)与 [Vibe Research](https://github.com/simonlin1212/Vibe-Research) 是同一套底座。
+产业研究、资料库、系统配置(品牌与 AI 接入)、远程访问、免安装包)与 [Vibe Research](https://github.com/simonlin1212/Vibe-Research) 是同一套底座。
 v1.x 是另一套 Python 程序,v2.0.0 起换成现在的代码(本 fork 移除了「从旧版导入」,旧版数据要迁就自己写脚本)。
 
 研究的「大脑」可以换,换了以后受控工具、方法论、校验与合规 gate 都是同一套:
@@ -42,10 +42,10 @@ scripts/start     # Windows:scripts\start.cmd
   换了页面端口时,浏览器里存的模型 API 设置和对话记录按地址分开,要在新地址重新设置(终端会提醒;默认端口空出来后重启就回到原来的);
   要固定端口用 `--port` / `--api-port`(Windows `-Port` / `-ApiPort`)或环境变量 `VRA_UI_PORT` / `VRA_API_PORT`,指定的端口不能用时直接报错。
   启动时提示「已经有一个 Vibe AStock 在运行」:让使用者直接打开那个地址,不要终止别的进程去抢端口。
-- 页面打开后到左侧栏最下方的「接入 AI」选大脑并做一次真实对话测试,测试通过才会保存。
+- 页面打开后到左侧栏最下方的「系统配置 → 接入 AI」选大脑并做一次真实对话测试,测试通过才会保存。
   本机 CLI 要先由使用者本人登录(`claude` / `codex login` / `codebuddy`);登录发生在使用者自己的终端和浏览器里,你不代填、不转存任何账号信息。
 - Windows 上 WorkBuddy 装在别的盘也会从「已安装的程序」登记或正在运行的 WorkBuddy 里自动找到;
-  仍显示「未安装」时:先打开 WorkBuddy 再点「重新检测」,或在「接入 AI」的 WorkBuddy 卡片里填它的安装文件夹,
+  仍显示「未安装」时:先打开 WorkBuddy 再点「重新检测」,或在「系统配置 → 接入 AI」的 WorkBuddy 卡片里填它的安装文件夹,
   或在启动前设环境变量 `CODEBUDDY_BIN` / `CLAUDE_BIN` / `CODEX_BIN`(设了就只认它)。
 - 所有私有数据(配置、运行产物、对话、台账、上传资料)都在 `.local/`,已被 git 忽略。不要把它提交、打包或发给任何第三方。
 - 使用者不想装 Node / Python / git 时,让他到 Releases 下载免安装包(Windows x64 / Apple 芯片 / Intel Mac),解压后双击 `Start-VibeAStock`;

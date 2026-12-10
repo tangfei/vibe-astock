@@ -6,7 +6,7 @@
 
 - 本地：`C:\projects\vibe-astock`。`origin = git@github.com:tangfei/vibe-astock.git`（**个人 fork，提交都推这里**）；`upstream = git@github.com:simonlin1212/vibe-astock.git`（上游 Vibe AStock）。
 - spark（云端，日常使用入口）：`/home/admin/projects/vibe-astock`，systemd 用户服务 `vibe-astock.service` + `vibe-astock-qwen.service`；端口：页面 5940、API 8770（另有 18771）。部署密钥 `~/.ssh/vibe_astock_deploy`（GitHub deploy key，带写权限）。
-- 部署流程：本地 commit → push origin main → spark 上 `git pull` → `systemctl --user restart vibe-astock.service vibe-astock-qwen.service`。
+- 部署流程：本地 commit → push origin main → spark 上跑 `scripts/deploy.sh`（拉 origin/main → 只给变了的装依赖 / 重打包 → `systemctl --user restart` → API / 页面健康检查；spark 上未提交的 `desktop/index.html` 注入会被自动 stash 再还原）。没有新提交时加 `--force` 才会重打包重启。
 - spark 上 `desktop/index.html` 有一处**未提交**的自托管模型预配置脚本（部署时注入），pull 时别覆盖；要不要提交由维护者定。
 - 本地环境：Node 22.22 / Python 3.13（`.venv`），`scripts\setup-windows.cmd` 已跑完；doctor ok 12 / warn 1 / fail 0（warn = 本机订阅 CLI 未登录，不影响模型 API 通道）。
 - 本机取数走 Clash Verge：`xueqiu.com` 等国内域名已加 DIRECT 规则（`profiles/<当前档>.yaml` 的 prepend，不是 `Merge.yaml`）；行情域名掉进代理兜底会被雪球 WAF 拉黑（403 Seek IP Blacklisted）。

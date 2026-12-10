@@ -17,7 +17,8 @@ import { aiConnectionLabel } from "@/lib/aiConnection";
 import { useNotifyUnread } from "@/hooks/useNotifyUnread";
 import { NAV_SECTIONS, isGroup, navPageOf, navTitle, sectionHome, withSectors, type NavIcon, type NavSection } from "@/lib/nav";
 import sectorsData from "@/data/sectors.json";
-import { BRAND_MARK, PRODUCT_NAME, PRODUCT_TAGLINE } from "@/lib/brand";
+import { backend, type BrandingConfig } from "@/lib/backend";
+import { BRAND_MARK, PRODUCT_TAGLINE } from "@/lib/brand";
 
 const ICONS: Record<NavIcon, LucideIcon> = {
   Home, Swords, Activity, Flame, Zap, Gavel, Radar, Thermometer, LayoutGrid, CandlestickChart, FlaskConical, ListFilter, Star, Wallet, CalendarDays, Bell, Library, FileText, NotebookPen, Settings, BookOpenCheck,
@@ -60,6 +61,8 @@ export function Layout() {
     requestAnimationFrame(() => menuRef.current?.focus());
   };
   const [collapsed, setCollapsed] = useState(() => storageGet("vr-sidebar") === "collapsed");
+  /** 品牌配置(后端 branding.json):字标、强调词、标语、logo;拉不到就用 brand.ts 的默认值 */
+  const [branding, setBranding] = useState<BrandingConfig | null>(null);
   /** 用户点过的展开 / 收起（没点过的组跟着当前页走） */
   const [openGroups, setOpenGroups] = useState<Record<string, boolean | undefined>>(() =>
     Object.fromEntries(SECTIONS.filter(isGroup).map((s) => {
@@ -82,7 +85,22 @@ export function Layout() {
     storageSet("vr-sidebar", collapsed ? "collapsed" : "expanded");
   }, [collapsed]);
 
-  // 品牌区、「接入 AI」和底部链接固定，导航本身会滚动。窗口偏矮、二级栏目又展开时，
+  // 品牌配置:挂载时拉一次,系统配置页保存后(vr-branding-changed 广播)再拉一次。
+  // 后端没起或请求失败就保持 brand.ts 默认值 —— 品牌坏不了整个侧栏。
+  useEffect(() => {
+    let alive = true;
+    const load = () => {
+      backend.branding().then((b) => { if (alive) setBranding(b); }).catch(() => { /* 保持默认字标 */ });
+    };
+    load();
+    window.addEventListener("vr-branding-changed", load);
+    return () => { alive = false; window.removeEventListener("vr-branding-changed", load); };
+  }, []);
+  const brandName = branding?.name?.trim() || BRAND_MARK.join("");
+  const brandAccent = branding?.accent?.trim() || "";
+  const brandTagline = branding?.tagline?.trim() || PRODUCT_TAGLINE;
+
+  // 品牌区、「系统配置」和底部链接固定，导航本身会滚动。窗口偏矮、二级栏目又展开时，
   // 当前页可能刚好落在可视区外 —— 路由变化后把当前项拉回视野。
   useEffect(() => {
     const nav = navRef.current;
@@ -235,14 +253,22 @@ export function Layout() {
         )}>
           <div className={cn("border-b border-border", compact ? "p-3" : "px-4 py-3")}>
             <div className="flex items-center justify-between">
-              <Link to="/" aria-label={`${PRODUCT_NAME} 首页`} className="flex items-center gap-2.5">
-                <PhoenixTreeLogo className="h-7 w-5 shrink-0 text-primary" />
-                {!compact && <span className="workspace-brand text-base font-semibold tracking-tight">{BRAND_MARK[0]}<span className="text-primary">{BRAND_MARK[1]}</span></span>}
+              <Link to="/" aria-label={`${brandName} 首页`} className="flex items-center gap-2.5">
+                {branding?.logo
+                  ? <img src={branding.logo} alt="" className="h-7 w-7 shrink-0 rounded object-contain" />
+                  : <PhoenixTreeLogo className="h-7 w-5 shrink-0 text-primary" />}
+                {!compact && (
+                  <span className="workspace-brand text-base font-semibold tracking-tight">
+                    {brandAccent && brandName.includes(brandAccent)
+                      ? <>{brandName.slice(0, brandName.indexOf(brandAccent))}<span className="text-primary">{brandAccent}</span>{brandName.slice(brandName.indexOf(brandAccent) + brandAccent.length)}</>
+                      : brandName}
+                  </span>
+                )}
               </Link>
               {mobile && <button aria-label="关闭导航" className="p-1" onClick={closeMobileNav}><X className="h-4 w-4" /></button>}
             </div>
             {!compact && <div data-ai-identity className="mt-1.5 space-y-0.5">
-              <p className="text-[10px] leading-4 text-muted-foreground">{PRODUCT_TAGLINE}</p>
+              <p className="text-[10px] leading-4 text-muted-foreground">{brandTagline}</p>
               <Link to="/settings" data-testid="ai-runtime-badge" title="查看或更改已保存的 AI 接入" className="flex min-w-0 items-start gap-1 text-[10px] leading-5 text-muted-foreground hover:text-primary">
                 <span className="mt-2 h-1 w-1 shrink-0 rounded-full bg-primary" /><span>{aiConnectionLabel(aiRuntime)}</span>
               </Link>
@@ -251,7 +277,7 @@ export function Layout() {
           <nav ref={navRef} aria-label="原产品板块导航" className={cn("min-h-0 flex-1 space-y-0.5 overflow-auto py-2", compact ? "px-1.5" : "px-2")}>
             {MAIN_SECTIONS.map(renderSection)}
           </nav>
-          {/* 接入 AI 固定在导航下面，不随导航滚动 */}
+          {/* 系统配置固定在导航下面，不随导航滚动 */}
           <div className={cn("border-t border-border py-1.5", compact ? "px-1.5" : "px-2")}>{PINNED_SECTIONS.map(renderSection)}</div>
           {flyoutSection && compact && (
             <div ref={flyoutRef} role="group" aria-label={`${flyoutSection.label}的二级栏目`}

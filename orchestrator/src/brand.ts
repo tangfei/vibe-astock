@@ -5,6 +5,10 @@
  * 合并上游修复时这个文件保留本仓库的值。
  */
 export const PRODUCT_NAME = "Vibe AStock";
+/** 侧栏左上角的字标:前半段常规色、后半段主题色(和 desktop 的 brand.ts 同值;品牌配置的默认值也从这里来) */
+export const BRAND_MARK = ["短线", "罗盘"] as const;
+/** 侧栏字标下面那行小字(和 desktop 的 brand.ts 同值;市场名不进 Core —— 纯净度词表会拦) */
+export const PRODUCT_TAGLINE = "短线复盘与跟踪工作台";
 /** 机器用的短名:MCP 服务名、默认 Agent 标签 */
 export const PRODUCT_SLUG = "vibe-astock";
 /** GitHub 仓库(owner/name):新版提示查它的 Releases */

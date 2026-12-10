@@ -105,7 +105,7 @@ test("侧栏左下角只留折叠按钮:品牌官网与作者、仓库入口随 
   assert.doesNotMatch(layoutSrc, /phoenixtree\.ai|X_URL|REPO_URL|联系作者/);
   assert.doesNotMatch(layoutSrc, /APP_VERSION|· 本地工作台/);
   assert.match(layoutSrc, /aria-label=\{compact \? "展开侧栏" : "收起侧栏"\}/);
-  assert.match(layoutSrc, /to="\/" aria-label=\{`\$\{PRODUCT_NAME\} 首页`\}/);
+  assert.match(layoutSrc, /to="\/" aria-label=\{`\$\{brandName\} 首页`\}/);
 });
 
 test("首屏后端失败态给普通用户一键启动命令与重试入口", () => {
@@ -128,9 +128,9 @@ test("根路径是极简功能首页,首屏可直接与 Agent 交流", () => {
   assert.ok(!/Navigate\s+to="\/daily-review"/.test(routerSrc), "根路径仍在跳过首页");
   assert.equal(NAV_SECTIONS[0]!.label, "首页");
   assert.deepEqual(NAV_SECTIONS[0]!.pages.map((p) => p.to), ["/"]);
-  // 接入 AI 固定在侧栏底部,所以首页目录里不用再列一遍
+  // 系统配置固定在侧栏底部,所以首页目录里不用再列一遍
   const ai = NAV_SECTIONS.find((s) => s.pages.some((p) => p.to === "/settings"));
-  assert.equal(ai?.label, "接入 AI");
+  assert.equal(ai?.label, "系统配置");
   assert.equal(ai?.pinned, true);
   assert.match(homeSrc, /<FinanceHomeAgent\s*\/>/);
   // M23 首屏改为聊天与快捷接入，状态在侧栏显示；不强制跳离首页。
@@ -225,8 +225,8 @@ test("全局 AI 来源在品牌区、对话面板与模型页三处口径一致�
   const settingsSrc = fs.readFileSync(path.join(FINANCE, "pages", "Settings.tsx"), "utf8");
 
   // 侧栏小字从 brand.ts 取(VA 与上游 VR 只在 brand.ts 不同)
-  assert.match(layoutSrc, /\{PRODUCT_TAGLINE\}/);
-  assert.match(fs.readFileSync(path.join(FINANCE, "lib", "brand.ts"), "utf8"), /PRODUCT_TAGLINE = "A 股短线复盘与跟踪工作台"/);
+  assert.match(layoutSrc, /\{brandTagline\}/);
+  assert.match(fs.readFileSync(path.join(FINANCE, "lib", "brand.ts"), "utf8"), /PRODUCT_TAGLINE = "短线复盘与跟踪工作台"/);
   assert.match(layoutSrc, /aiConnectionLabel\(aiRuntime\)/);
   const connectionSrc = fs.readFileSync(path.join(FINANCE, "lib", "aiConnection.ts"), "utf8");
   assert.match(connectionSrc, /Claude订阅/);
