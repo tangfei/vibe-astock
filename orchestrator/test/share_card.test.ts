@@ -11,7 +11,7 @@ import { complianceGate } from "../src/gate.ts";
 import { ServiceError, type ServiceContext } from "../src/service.ts";
 import { listViews } from "../src/views.ts";
 import { GAP_ORDER, mergeGaps, pickFacts, shareCard, shortTitle } from "../src/finance/share_card.ts";
-import { GAP_KIND_LABEL, STATEMENT, shareSummary } from "../../desktop/src/verticals/finance/lib/shareCard.ts";
+import { GAP_KIND_LABEL, STATEMENT, shareSummary } from "../../web/src/verticals/finance/lib/shareCard.ts";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 

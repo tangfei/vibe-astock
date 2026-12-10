@@ -12,7 +12,7 @@ import { detectPython } from "../src/init.ts";
 import { ServiceError, type ServiceContext } from "../src/service.ts";
 import { listViews } from "../src/views.ts";
 import { TIMING_LABEL, earningsBrief, parseAppoint, parseForecasts, timingOf, yahooBars } from "../src/finance/earnings_brief.ts";
-import { TIMING_LABEL as UI_TIMING_LABEL } from "../../desktop/src/verticals/finance/lib/earningsBrief.ts";
+import { TIMING_LABEL as UI_TIMING_LABEL } from "../../web/src/verticals/finance/lib/earningsBrief.ts";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const PY = process.env.VRA_PYTHON ?? detectPython(REPO) ?? detectPython(path.join(REPO, "..")) ?? "python3";

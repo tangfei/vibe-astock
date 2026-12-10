@@ -1,4 +1,4 @@
-﻿# -Prebuilt:用已经打包好的页面(desktop\dist,由 vite preview 提供),不起开发服务器。免安装包用它
+﻿# -Prebuilt:用已经打包好的页面(web\dist,由 vite preview 提供),不起开发服务器。免安装包用它
 # -NoOpen:启动后不自动打开浏览器
 # -Port / -ApiPort:页面 / 本机 API 端口。默认 5940 / 8770(orchestrator/src/brand.ts 的 UI_PORT / API_PORT,和 Vibe Research 的 5930 / 8765 错开)，被占用或被系统保留时自动换一个空闲的；指定了就只用它
 param([switch]$Prebuilt, [switch]$NoOpen, [int]$Port = 0, [int]$ApiPort = 0)
@@ -7,8 +7,8 @@ $root = Split-Path -Parent $PSScriptRoot
 # Node 运行时预检:版本不够或构建未启用 TypeScript 支持时给出指引,而不是 ERR_UNKNOWN_FILE_EXTENSION(#38)
 & node (Join-Path $root "scripts\check-node.mjs")
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-if ($Prebuilt -and -not (Test-Path (Join-Path $root "desktop\dist\index.html"))) {
-  throw "缺少打包好的页面(desktop\dist)。先在 desktop 目录运行 npm run build,或去掉 -Prebuilt。"
+if ($Prebuilt -and -not (Test-Path (Join-Path $root "web\dist\index.html"))) {
+  throw "缺少打包好的页面(web\dist)。先在 web 目录运行 npm run build,或去掉 -Prebuilt。"
 }
 # 选端口(规则见 orchestrator\src\startup_ports.ts):全部写在 stdout,说明是 [start] 开头的行,成功时最后一行是 {"ui":..,"api":..}
 $portArgs = @()
@@ -65,9 +65,9 @@ try {
   $api = Start-Process -FilePath node -ArgumentList @("orchestrator\src\api.ts", "--port", "$apiPortChosen", "--host", "127.0.0.1") -WorkingDirectory $root -PassThru -NoNewWindow
   # UI 由 Vite 按 VRA_LAN 决定绑定；默认回环，API 的回环绑定不变。打包好的页面由 vite preview 提供，同样只听回环。
   if ($Prebuilt) {
-    $ui = Start-Process -FilePath node -ArgumentList @("node_modules\vite\bin\vite.js", "preview") -WorkingDirectory (Join-Path $root "desktop") -PassThru -NoNewWindow
+    $ui = Start-Process -FilePath node -ArgumentList @("node_modules\vite\bin\vite.js", "preview") -WorkingDirectory (Join-Path $root "web") -PassThru -NoNewWindow
   } else {
-    $ui = Start-Process -FilePath npm.cmd -ArgumentList @("run", "dev", "--prefix", "desktop") -WorkingDirectory $root -PassThru -NoNewWindow
+    $ui = Start-Process -FilePath npm.cmd -ArgumentList @("run", "dev", "--prefix", "web") -WorkingDirectory $root -PassThru -NoNewWindow
   }
   $ready = $false
   $readyDeadline = [DateTime]::UtcNow.AddSeconds(60)

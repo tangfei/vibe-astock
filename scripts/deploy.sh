@@ -37,7 +37,7 @@ NEW=$(git rev-parse "origin/$REF" 2>/dev/null) || die "找不到 origin/$REF"
 PULLED=0
 STASHED=0
 if [ "$OLD" != "$NEW" ] || [ "$FORCE" -eq 1 ]; then
-  # 2) 拉之前把本地已跟踪文件的改动收进 stash:spark 的 desktop/index.html 有一处
+  # 2) 拉之前把本地已跟踪文件的改动收进 stash:spark 的 web/index.html 有一处
   #    未提交的注入脚本,别让它挡 pull,也别拉完丢它(部署完 pop 回来;pop 冲突留给人处理)。
   if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
     log "有本地已跟踪文件改动,先 stash(部署完还原)"
@@ -61,9 +61,9 @@ if has "orchestrator/package-lock.json"; then
   log "npm ci:orchestrator"
   (cd orchestrator && npm ci --no-audit --no-fund)
 fi
-if has "desktop/package-lock.json" || has_prefix "desktop/"; then
-  log "npm ci + build:desktop"
-  (cd desktop && npm ci --no-audit --no-fund && npm run build)
+if has "web/package-lock.json" || has_prefix "web/"; then
+  log "npm ci + build:web"
+  (cd web && npm ci --no-audit --no-fund && npm run build)
 fi
 if has ".agents/skills/data-access/scripts/requirements.txt"; then
   if [ -x .venv/bin/python ]; then

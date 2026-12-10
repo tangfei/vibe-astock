@@ -32,8 +32,8 @@ Assert-NativeSuccess "升级 pip"
 Assert-NativeSuccess "安装 Python 依赖"
 & npm ci --prefix orchestrator --no-audit --no-fund
 Assert-NativeSuccess "安装 orchestrator 依赖"
-& npm ci --prefix desktop --no-audit --no-fund
-Assert-NativeSuccess "安装 desktop 依赖"
+& npm ci --prefix web --no-audit --no-fund
+Assert-NativeSuccess "安装 web 依赖"
 & node (Join-Path $root "orchestrator\src\init.ts") --python $venvPython
 Assert-NativeSuccess "初始化产品目录"
 if (-not $SkipDoctor) {

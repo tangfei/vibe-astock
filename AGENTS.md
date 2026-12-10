@@ -95,7 +95,7 @@ scripts/start --remote --no-open --public-url https://<平台给页面端口(默
 | 想知道 | 去读 |
 |--------|------|
 | 短线读数怎么算(情绪、晋级率、连板天梯、封板质量、题材树、题材轮动、盘中快照) | `datasources/` 里 `cn_shortline_*` 端点,目录见 [`datasources/CATALOG.md`](datasources/CATALOG.md) |
-| 盯盘、情绪复盘、交易日志的页面与服务;定时提醒(盘前提醒、收盘摘要等) | `desktop/src/verticals/finance/shortline/`、`desktop/src/verticals/finance/journal/`、`orchestrator/src/finance/`(定时任务在 `schedule.ts`) |
+| 盯盘、情绪复盘、交易日志的页面与服务;定时提醒(盘前提醒、收盘摘要等) | `web/src/verticals/finance/shortline/`、`web/src/verticals/finance/journal/`、`orchestrator/src/finance/`(定时任务在 `schedule.ts`) |
 | 整体架构、编排器、命令行跑一次研究 | [`orchestrator/README.md`](orchestrator/README.md) |
 | 让你自己的 Agent 直接调取数与研究(MCP 8 个工具、本机 HTTP API) | [`orchestrator/README.md`](orchestrator/README.md)「服务层与接口」 |
 | 模型接入、provider 模板、兼容性测试 | [`docs/model-access.md`](docs/model-access.md)、[`providers/README.md`](providers/README.md) |
@@ -109,17 +109,17 @@ scripts/start --remote --no-open --public-url https://<平台给页面端口(默
 
 ```bash
 cd orchestrator && npm test && npm run typecheck
-cd ../desktop && npm test && npm run build
+cd ../web && npm test && npm run build
 cd .. && python -m pytest calc/tests backtest/tests .agents/skills/data-access/scripts/tests -q && python -m mypy
 ```
 
 Python 用安装时建的虚拟环境；mypy 的安装与约定见 [`docs/development-validation.md`](docs/development-validation.md)。
 
-- 新写的界面测试用 `desktop/test/helpers/render.ts` 把组件渲染出来，断言用户看得到的内容；不要再新增比对源码文字的断言（「绝不能出现」类规则除外）。写法见同一份文档。
+- 新写的界面测试用 `web/test/helpers/render.ts` 把组件渲染出来，断言用户看得到的内容；不要再新增比对源码文字的断言（「绝不能出现」类规则除外）。写法见同一份文档。
 - `orchestrator/src/` 里除 `src/finance/` 外是垂类无关的 Core:不许出现行业词(注释也算),纯净度测试会拦。
 - 大脑只能通过受控工具做事:不要给研究线程加 Shell、网络或任意文件访问,也不要为某一种大脑单独开后门。
 - 研究宪法和 SOP 改了,要连带检查 `calc/`、validator 与测试是否还对得上。
-- 产品名、仓库地址、端口只写在 `orchestrator/src/brand.ts` 和 `desktop/src/verticals/finance/lib/brand.ts`(两份同值)。
+- 产品名、仓库地址、端口只写在 `orchestrator/src/brand.ts` 和 `web/src/verticals/finance/lib/brand.ts`(两份同值)。
   合并上游 Vibe Research(远程名 `upstream`)时保留这两份的值;不是短线专属的底座修复,同时告诉仓库主人要不要回补到 Vibe Research。
 
 ## 6. 维护约定(仓库主人定的规则)
@@ -145,7 +145,7 @@ Python 用安装时建的虚拟环境；mypy 的安装与约定见 [`docs/develo
 - 自己的成交、持仓、成本、盈亏和交易日志只留在本机,**不进 AI**(沿用旧版规矩,和 Vibe Research 不同):
   - 台账种类标 `hiddenFromAssistant: true` 的六种(清仓、交易流水、持有、交易标注、交易日志设置、模式卡),聊天助手的 `read_ledger`
     (也经 MCP 桥给本机 CLI)读不到;带金额 / 数量 / 成本字段的新种类必须标上(有测试守着)。
-  - 页面上下文:交易日志各页不登记;持仓页只登记一段说明(`desktop/.../lib/brand.ts` 的 `PERSONAL_TRADES_TO_AI = false`);
+  - 页面上下文:交易日志各页不登记;持仓页只登记一段说明(`web/.../lib/brand.ts` 的 `PERSONAL_TRADES_TO_AI = false`);
     盯盘、候选池(范围是「我的持仓」时)、事件日历去掉只因持仓才出现的股票;AI 周报里的「我的本周交易」只在页面上本机计算,不进数据包。
   - 自选、笔记、论点、判据、复盘可以给 AI。新增功能不得开口子把成交、持仓、金额交给模型。
   - 唯一的例外是用户主动选的:自选 / 持仓的「从截图或表格识别」(`PositionImport`)把选中的文件交给当前 AI 识别,结果核对后手动确认才保存(README「安全与隐私」写明)。

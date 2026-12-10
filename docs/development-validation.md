@@ -19,12 +19,12 @@
 在仓库根执行（先按安装说明准备依赖，Python 使用该安装的虚拟环境）：
 
 ```sh
-npm test --prefix desktop
+npm test --prefix web
 node --test --test-concurrency=1 orchestrator/test/*.test.ts
 python -m pytest calc/tests backtest/tests .agents/skills/data-access/scripts/tests -q
 python -m mypy
 npm run typecheck --prefix orchestrator
-npm run build --prefix desktop
+npm run build --prefix web
 ```
 
 逐项检查退出码，不能把最后一项成功当作前面全部成功。平台跳过项、构建警告单独记载。
@@ -38,7 +38,7 @@ npm run build --prefix desktop
 
 ### 界面测试测行为，不比对源码文字
 
-新写或改到的界面测试，把组件真正渲染出来，再断言用户看得到什么。公共件在 `desktop/test/helpers/render.ts`，范例见 `desktop/test/backtest_charts.test.ts` 最后一条：
+新写或改到的界面测试，把组件真正渲染出来，再断言用户看得到什么。公共件在 `web/test/helpers/render.ts`，范例见 `web/test/backtest_charts.test.ts` 最后一条：
 
 ```ts
 await withRenderer(async (r) => {

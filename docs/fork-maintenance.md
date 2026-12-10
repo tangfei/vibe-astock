@@ -6,8 +6,9 @@
 
 - 本地：`C:\projects\vibe-astock`。`origin = git@github.com:tangfei/vibe-astock.git`（**个人 fork，提交都推这里**）；`upstream = git@github.com:simonlin1212/vibe-astock.git`（上游 Vibe AStock）。
 - spark（云端，日常使用入口）：`/home/admin/projects/vibe-astock`，systemd 用户服务 `vibe-astock.service` + `vibe-astock-qwen.service`；端口：页面 5940、API 8770（另有 18771）。部署密钥 `~/.ssh/vibe_astock_deploy`（GitHub deploy key，带写权限）。
-- 部署流程：本地 commit → push origin main → spark 上跑 `scripts/deploy.sh`（拉 origin/main → 只给变了的装依赖 / 重打包 → `systemctl --user restart` → API / 页面健康检查；spark 上未提交的 `desktop/index.html` 注入会被自动 stash 再还原）。没有新提交时加 `--force` 才会重打包重启。
-- spark 上 `desktop/index.html` 有一处**未提交**的自托管模型预配置脚本（部署时注入），pull 时别覆盖；要不要提交由维护者定。
+- 部署流程：本地 commit → push origin main → spark 上跑 `scripts/deploy.sh`（拉 origin/main → 只给变了的装依赖 / 重打包 → `systemctl --user restart` → API / 页面健康检查；spark 上未提交的 `web/index.html` 注入会被自动 stash 再还原）。没有新提交时加 `--force` 才会重打包重启。
+- spark 上 `web/index.html` 有一处**未提交**的自托管模型预配置脚本（部署时注入），pull 时别覆盖；要不要提交由维护者定。
+- ⚠️ **`desktop/` → `web/` 改名后的第一次部署**：spark 那处未提交注入先被 stash；快进合并把 `desktop/index.html` 变成 `web/index.html` 后，`git stash pop` 会冲突（deploy.sh 会记一行「stash pop 有冲突」并继续，不会中断部署）。事后手工把注入脚本挪到新 `web/index.html`，stash 条目还在列表里，可 `git stash show -p` 对照。
 - 本地环境：Node 22.22 / Python 3.13（`.venv`），`scripts\setup-windows.cmd` 已跑完；doctor ok 12 / warn 1 / fail 0（warn = 本机订阅 CLI 未登录，不影响模型 API 通道）。
 - 本机取数走 Clash Verge：`xueqiu.com` 等国内域名已加 DIRECT 规则（`profiles/<当前档>.yaml` 的 prepend，不是 `Merge.yaml`）；行情域名掉进代理兜底会被雪球 WAF 拉黑（403 Seek IP Blacklisted）。
 
@@ -27,17 +28,18 @@
 
 ## 上游同步
 
-- `git fetch upstream && git merge upstream/main`；冲突高发区：`README.md`、`AGENTS.md`、`orchestrator/src/brand.ts` 与 `desktop/src/verticals/finance/lib/brand.ts`（后两份**必须同值**）。
+- `git fetch upstream && git merge upstream/main`；冲突高发区：`README.md`、`AGENTS.md`、`orchestrator/src/brand.ts` 与 `web/src/verticals/finance/lib/brand.ts`（后两份**必须同值**）。
 - 短线视图单独登记在 `orchestrator/src/finance/shortline/register.ts`，与 Vibe Research 的视图注册分开，合并时不打架；新功能尽量放 `orchestrator/src/finance/` 或新目录，减少冲突面。
 - 不是短线专属的底座修复，考虑回补上游；上游的发布纪律（AGENTS.md §6.3–6.5）在本 fork 仍照做。
+- **2026-12-10 改名：`desktop/` → `web/`**（它是浏览器前端，不是桌面客户端；仓库内的引用已全部同步改完，仅剩两处 `desktop` 字样是有意保留的：`source_delivery` 测试里「已撤销的原生客户端文件名」棘轮、`windows_support` 测试里任意的机器名夹具）。合并上游时，上游**修改** `desktop/` 下的既有文件，git 会按改名跟随合进 `web/`；但上游**新增**的文件不跟随改名——合并后看到多出 `desktop/<新文件>` 就手工 `git mv desktop/<新文件> web/<新文件>`。
 
 ## Windows 验证基线（2026-12-10）
 
 - `orchestrator`：`npm test` 1440 项 → 1383 通过 / **41 失败，全部是 Windows 环境限制，不是代码问题**：
   - 符号链接类（约 20 项）：非管理员 / 未开开发者模式时 `symlink()` 报 EPERM；开 Windows 开发者模式后重跑即可绿；
   - POSIX 权限位（`438 !== 384`）、`python3` 不存在（退出码 9009）、`/` 与 `C:\` 路径假设、当前用户 SID 取法、进程树终止——上游测试的 POSIX 假设，CI 的 Windows 机只跑契约子集；
-- `desktop`：`npm test` 398/398、`npm run build` 通过。
-- 验证命令：`orchestrator`：`npm test && npm run typecheck`；`desktop`：`npm test && npm run build`；Python：`.venv` 里 `python -m pytest calc/tests backtest/tests .agents/skills/data-access/scripts/tests -q && python -m mypy`。
+- `web`：`npm test` 404/404（含品牌与主题各 4 项）、`npm run build` 通过。
+- 验证命令：`orchestrator`：`npm test && npm run typecheck`；`web`：`npm test && npm run build`；Python：`.venv` 里 `python -m pytest calc/tests backtest/tests .agents/skills/data-access/scripts/tests -q && python -m mypy`。
 
 ## 后续功能落位
 
@@ -45,7 +47,7 @@
 |---|---|---|---|
 | 选股（条件筛选） | `orchestrator/src/finance/candidates.ts`：范围表 `UNIVERSES`（自选 / 持仓 / 指数成分）、指标表 `METRICS`；**纪律是只排除、不排名、不打分** | `pages/Candidates.tsx` + `lib/candidates.ts` | 新指标进 `calc/` 纯函数（契约见 `calc/SPEC.md`）或取数层计算型端点 |
 | 预警雷达 | `orchestrator/src/finance/schedule.ts` 加 `ScheduleDef`（北京时间、交易日门判定）；盘中异动 `shortline/watch.ts`；两次运行证据差分 `alerts.ts`；推送走 Core `notify.ts` | `pages/Inbox.tsx`、`pages/Watch.tsx`、`shortline/LiveTab.tsx` | 新触发源 = 新 `ScheduleDef` + 端点；只报事实，不写「建议关注」 |
-| 风格检测 | 新 SOP skill：`.agents/skills/<name>/SKILL.md`（脚本写法照 `data-access/`） | `desktop/src/verticals/finance/` 加页面 + 视图登记 | 确定性指标进 `calc/` 或计算型端点（信封模式照 `cn_shortline_*`：`extra.result` / `text` / `computation`） |
+| 风格检测 | 新 SOP skill：`.agents/skills/<name>/SKILL.md`（脚本写法照 `data-access/`） | `web/src/verticals/finance/` 加页面 + 视图登记 | 确定性指标进 `calc/` 或计算型端点（信封模式照 `cn_shortline_*`：`extra.result` / `text` / `computation`） |
 | MCP / 受控工具 | `orchestrator/src/mcp.ts`、`assistant_tools_mcp.ts`、`finance/run_tools_mcp.ts`、`ingest_tools_mcp.ts` | — | 纪律：研究线程只有 5 个受控工具，无 Shell / 网络；`hiddenFromAssistant: true` 的台账种类（成交、持仓、成本、盈亏等）不给模型 |
 | 数据端点 | — | — | `datasources/registry.json` 注册 → `gen_catalog.py` 生成 `CATALOG.md`（**不手改**） |
 

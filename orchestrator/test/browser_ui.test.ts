@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { apiTokenPath } from "../../desktop/vite-token.ts";
+import { apiTokenPath } from "../../web/vite-token.ts";
 
 test("浏览器 UI 与 API 从同一个数据根读取 token", () => {
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), "vra-browser-ui-"));

@@ -4,10 +4,10 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { NAV_SECTIONS, sectionPages } from "../../desktop/src/verticals/finance/lib/nav.ts";
+import { NAV_SECTIONS, sectionPages } from "../../web/src/verticals/finance/lib/nav.ts";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const SRC = path.join(REPO, "desktop", "src");
+const SRC = path.join(REPO, "web", "src");
 const FINANCE = path.join(SRC, "verticals", "finance");
 
 function walk(dir: string): string[] {
@@ -110,7 +110,7 @@ test("侧栏左下角只留折叠按钮:品牌官网与作者、仓库入口随 
 
 test("首屏后端失败态给普通用户一键启动命令与重试入口", () => {
   const mainSrc = fs.readFileSync(path.join(SRC, "main.tsx"), "utf8");
-  const viteSrc = fs.readFileSync(path.join(REPO, "desktop", "vite.config.ts"), "utf8");
+  const viteSrc = fs.readFileSync(path.join(REPO, "web", "vite.config.ts"), "utf8");
   assert.match(mainSrc, /macOS \/ Linux 请运行 scripts\/start/);
   assert.match(mainSrc, /Windows 请运行 scripts\\\\start\.cmd/);
   assert.match(mainSrc, /retry\.textContent = "重新连接"/);

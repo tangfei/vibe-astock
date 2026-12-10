@@ -7,7 +7,7 @@ import test from 'node:test';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 test('source delivery retains browser and engine entrypoints without the native Mac client', () => {
   for (const file of ['scripts/setup', 'scripts/start', 'scripts/start.cmd', 'scripts/start.ps1',
-    'orchestrator/src/startup.ts', 'orchestrator/src/api.ts', 'desktop/src/main.tsx', 'desktop/vite.config.ts']) {
+    'orchestrator/src/startup.ts', 'orchestrator/src/api.ts', 'web/src/main.tsx', 'web/vite.config.ts']) {
     assert.ok(fs.existsSync(path.join(root, file)), `Missing source entrypoint: ${file}`);
   }
   for (const file of ['packaging/macos/Launcher.swift', 'packaging/macos/build.mjs',

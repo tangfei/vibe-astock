@@ -348,7 +348,7 @@ export const FINANCE_PLUGIN: Plugin = {
     // uiArgs.charts：界面要画净值 / 回撤 / 月度图，回测把逐日序列放进 result.ui_only，不进 Agent 上下文
     backtest: { label: "回测", module: "backtest.cli", requiresAgent: true, timeoutMs: 300_000, uiArgs: { charts: true } },
     // 🔴 让**界面也能调到确定性计算库**，而不是自己再抄一份公式。
-    //    此前 desktop 的 api.ts 手写了 PE / CAGR / PEG / 消化年数 ——
+    //    此前 web 的 api.ts 手写了 PE / CAGR / PEG / 消化年数 ——
     //    于是 `calc/` 里改对了口径，桌面端不会跟着变（"两套事实与计算链路"）。
     //    最典型的后果：calc 的正式口径是**四情景**消化年数（30/25/22/18 倍锚），
     //    界面却写死 30 倍出一个数，把最乐观那一档当成了既定事实。

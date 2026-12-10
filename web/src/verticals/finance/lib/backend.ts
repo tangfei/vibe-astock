@@ -67,7 +67,7 @@ const SAFE_AGENT_MESSAGE_CODES = new Set([
   // 模型 API 拒绝 key / 限流 / 拒绝请求 / 地址跳转:文案是后端 publicApiFailure 写死的,不含上游原文
   "api_key_rejected", "api_rate_limited", "api_request_rejected", "api_redirect",
   "confirmation_expired", "source_changed",
-  // 远程访问模式的页面服务器(desktop/remote-access.ts)给的:链接失效 / 请求来源不对,文案是产品自己写的
+  // 远程访问模式的页面服务器(web/remote-access.ts)给的:链接失效 / 请求来源不对,文案是产品自己写的
   "access_required", "forbidden_origin",
   // 远程访问模式下后台拒绝的两类页面操作(改 WorkBuddy 位置 / 填 IP、localhost 当模型地址),文案是产品自己写的
   "remote_forbidden", "remote_base_url_forbidden",

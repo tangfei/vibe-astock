@@ -12,7 +12,7 @@ import {
   createShutdownMonitor, parseStartupArgs, remoteLinkLines, resolveStartupPorts, startupChildEnvs, startupMissingFiles, waitUntilReady,
 } from "../src/startup.ts";
 import { API_PORT, UI_PORT } from "../src/brand.ts";
-import * as desktopBrand from "../../desktop/src/verticals/finance/lib/brand.ts";
+import * as webBrand from "../../web/src/verticals/finance/lib/brand.ts";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -33,13 +33,13 @@ test("本机端口只有一组值:启动器、Windows 启动脚本、页面服�
   // VR 是 5930 / 8765。同一个端口两个产品不能同时开,浏览器还会让两边共用同一份本地存储(接入 AI 设置、对话记录)
   assert.notEqual(UI_PORT, 5930);
   assert.notEqual(API_PORT, 8765);
-  assert.deepEqual([desktopBrand.UI_PORT, desktopBrand.API_PORT], [UI_PORT, API_PORT], "前端 brand.ts 和后端 brand.ts 要同值");
+  assert.deepEqual([webBrand.UI_PORT, webBrand.API_PORT], [UI_PORT, API_PORT], "前端 brand.ts 和后端 brand.ts 要同值");
   const ps1 = fs.readFileSync(path.join(REPO, "scripts/start.ps1"), "utf8");
   // start.ps1 不写端口:由 startup_ports.ts 按 brand.ts 选好再用(写死的话会盖掉 -Port / -ApiPort 参数,还会被当成「指定了端口」)
   assert.doesNotMatch(ps1, /^\$(?:Api|Ui)Port = /m, "start.ps1 不能再给 $ApiPort / $UiPort 赋值");
   // 其余源码里不许再写死端口数字(注释里的说明不算)
   const files = ["orchestrator/src/startup.ts", "orchestrator/src/api.ts", "orchestrator/src/notify.ts", "orchestrator/src/startup_health.ts",
-    "orchestrator/src/startup_ports.ts", "desktop/vite.config.ts", "desktop/src/verticals/finance/pages/Settings.tsx", "scripts/portable/build.mts", "scripts/portable/smoke.mts"];
+    "orchestrator/src/startup_ports.ts", "web/vite.config.ts", "web/src/verticals/finance/pages/Settings.tsx", "scripts/portable/build.mts", "scripts/portable/smoke.mts"];
   for (const f of files) {
     const code = fs.readFileSync(path.join(REPO, f), "utf8").split("\n").filter((l) => !/^\s*(?:\/\/|\*|\/\*\*)/.test(l)).join("\n");
     for (const port of [5930, 8765, UI_PORT, API_PORT]) assert.doesNotMatch(code, new RegExp(`\\b${port}\\b`), `${f} 里写死了 ${port}`);
@@ -57,7 +57,7 @@ test("本机端口只有一组值:启动器、Windows 启动脚本、页面服�
 test("POSIX 安装入口在包目录内执行 npm ci，避免首次安装的绝对 prefix 兼容问题", () => {
   const source = fs.readFileSync(path.join(REPO, "scripts", "setup"), "utf8");
   assert.match(source, /cd "\$ROOT\/orchestrator" && npm ci --no-audit --no-fund/);
-  assert.match(source, /cd "\$ROOT\/desktop" && npm ci --no-audit --no-fund/);
+  assert.match(source, /cd "\$ROOT\/web" && npm ci --no-audit --no-fund/);
   assert.doesNotMatch(source, /npm ci --prefix/);
 });
 
@@ -180,19 +180,19 @@ test("远程模式只把口令交给页面服务器：API 进程的环境里没�
   const source = fs.readFileSync(path.join(REPO, "orchestrator/src/startup.ts"), "utf8");
   assert.match(source, /const \{ apiEnv, uiEnv \} = startupChildEnvs\(env, access, args\.publicUrl, ports\)/);
   assert.match(source, /const api = spawn\(process\.execPath, \[[^\]]*\], \{\s*cwd: repoRoot, env: apiEnv, detached/, "API 用剥掉口令的 apiEnv");
-  assert.match(source, /\[viteBin, "preview"\], \{ cwd: desktopDir, env: uiEnv/);
-  assert.match(source, /"npm", \["run", "dev", "--prefix", "desktop"\], \{ cwd: repoRoot, env: uiEnv/);
+  assert.match(source, /\[viteBin, "preview"\], \{ cwd: webDir, env: uiEnv/);
+  assert.match(source, /"npm", \["run", "dev", "--prefix", "web"\], \{ cwd: repoRoot, env: uiEnv/);
   assert.match(source, /\[viteBin, "build"\][\s\S]*\[viteBin, "preview"\]/, "远程模式必须先 build 再 preview，不暴露开发服务器");
   assert.match(source, /if \(access && !args\.prebuilt\) \{\s*console\.log\("\[start\] 远程访问模式：先打包页面/, "打包好的页面不再重新打包");
   assert.match(source, /const ui = access \|\| args\.prebuilt\s*\? spawn\(process\.execPath, \[viteBin, "preview"\]/, "打包好的页面本机模式也走 preview");
 });
 
-test("打包好的页面（免安装包）：Windows 启动器先查 desktop\\dist 再起 vite preview，工作目录是 desktop；不带 -Prebuilt 照旧走开发服务器", () => {
+test("打包好的页面（免安装包）：Windows 启动器先查 web\\dist 再起 vite preview，工作目录是 web；不带 -Prebuilt 照旧走开发服务器", () => {
   const ps = fs.readFileSync(path.join(REPO, "scripts/start.ps1"), "utf8");
   assert.match(ps, /^\ufeff(?:#[^\n]*\n)*param\(\[switch\]\$Prebuilt, \[switch\]\$NoOpen, \[int\]\$Port = 0, \[int\]\$ApiPort = 0\)\n/, "param 必须是第一条语句(前面只能有注释)");
-  const check = ps.indexOf('Test-Path (Join-Path $root "desktop\\dist\\index.html")');
-  const preview = ps.indexOf('$ui = Start-Process -FilePath node -ArgumentList @("node_modules\\vite\\bin\\vite.js", "preview") -WorkingDirectory (Join-Path $root "desktop")');
-  const dev = ps.indexOf('$ui = Start-Process -FilePath npm.cmd -ArgumentList @("run", "dev", "--prefix", "desktop")');
+  const check = ps.indexOf('Test-Path (Join-Path $root "web\\dist\\index.html")');
+  const preview = ps.indexOf('$ui = Start-Process -FilePath node -ArgumentList @("node_modules\\vite\\bin\\vite.js", "preview") -WorkingDirectory (Join-Path $root "web")');
+  const dev = ps.indexOf('$ui = Start-Process -FilePath npm.cmd -ArgumentList @("run", "dev", "--prefix", "web")');
   assert.ok(check > 0 && preview > check && dev > preview, `${check} ${preview} ${dev}`);
   assert.ok(check < ps.indexOf("$api = Start-Process"), "缺页面时连 API 都不起");
 });
@@ -249,16 +249,16 @@ test("启动预检同时覆盖两端依赖与实际数据根", () => {
 
   for (const file of [
     path.join(root, "orchestrator/node_modules/@modelcontextprotocol/sdk/package.json"),
-    path.join(root, "desktop/node_modules/vite/package.json"),
+    path.join(root, "web/node_modules/vite/package.json"),
     path.join(dataRoot, "config.json"),
   ]) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, "{}");
   }
   assert.deepEqual(startupMissingFiles(root, { VRA_DATA_ROOT: dataRoot }), []);
-  assert.deepEqual(startupMissingFiles(root, { VRA_DATA_ROOT: dataRoot }, true), ["打包好的页面（desktop/dist）"], "用打包好的页面时还要有 dist");
-  fs.mkdirSync(path.join(root, "desktop/dist"), { recursive: true });
-  fs.writeFileSync(path.join(root, "desktop/dist/index.html"), "<div id=root></div>");
+  assert.deepEqual(startupMissingFiles(root, { VRA_DATA_ROOT: dataRoot }, true), ["打包好的页面（web/dist）"], "用打包好的页面时还要有 dist");
+  fs.mkdirSync(path.join(root, "web/dist"), { recursive: true });
+  fs.writeFileSync(path.join(root, "web/dist/index.html"), "<div id=root></div>");
   assert.deepEqual(startupMissingFiles(root, { VRA_DATA_ROOT: dataRoot }, true), []);
 });
 

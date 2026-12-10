@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const LIB = path.join(REPO, "desktop", "src", "verticals", "finance", "lib");
+const LIB = path.join(REPO, "web", "src", "verticals", "finance", "lib");
 
 /**
  * 「用户在界面上选的模型，到底有没有接到请求上」这一条的棘轮。

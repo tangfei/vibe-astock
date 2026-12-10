@@ -16,7 +16,7 @@ import {
   candidatePool, checkRow, indexMembers, isStName, METRICS, parseRanges, QUOTE_CHUNK, quoteRows, rangeLabel, showMetric, UNIVERSES, verdictOf,
   type CandidateResult, type QuoteRow,
 } from "../src/finance/candidates.ts";
-import { METRICS as UI_METRICS, UNIVERSES as UI_UNIVERSES } from "../../desktop/src/verticals/finance/lib/candidates.ts";
+import { METRICS as UI_METRICS, UNIVERSES as UI_UNIVERSES } from "../../web/src/verticals/finance/lib/candidates.ts";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const PY = process.env.VRA_PYTHON ?? detectPython(REPO) ?? detectPython(path.join(REPO, "..")) ?? "python3";

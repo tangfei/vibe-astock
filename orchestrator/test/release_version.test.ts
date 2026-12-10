@@ -8,7 +8,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const VERSION = '2.1.7';
 
 test('v2.1.7 source version is consistent across packages, locks and README badges', () => {
-  for (const dir of ['desktop', 'orchestrator']) {
+  for (const dir of ['web', 'orchestrator']) {
     const pkg = JSON.parse(fs.readFileSync(path.join(root, dir, 'package.json'), 'utf8'));
     const lock = JSON.parse(fs.readFileSync(path.join(root, dir, 'package-lock.json'), 'utf8'));
     assert.equal(pkg.version, VERSION);

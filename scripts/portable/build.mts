@@ -295,7 +295,7 @@ export async function build(argv: readonly string[]): Promise<{ dir: string; zip
   };
   for (const k of ["VRA_DATA_ROOT", "PYTHONPATH", "PYTHONHOME", "PYTHONUSERBASE", "VIRTUAL_ENV", "PIP_TARGET", "PIP_PREFIX", "PIP_REQUIRE_VIRTUALENV"]) delete env[k];
   run(node, [npmCli, "ci", "--no-audit", "--no-fund"], { cwd: path.join(dir, "orchestrator"), env });
-  run(node, [npmCli, "ci", "--no-audit", "--no-fund"], { cwd: path.join(dir, "desktop"), env });
+  run(node, [npmCli, "ci", "--no-audit", "--no-fund"], { cwd: path.join(dir, "web"), env });
   run(python, ["-m", "pip", "install", "--no-warn-script-location", "-r", path.join(dir, ".agents", "skills", "data-access", "scripts", "requirements.txt")], { cwd: dir, env });
   // 依赖没有逐个锁版本：把这次实际装上的版本记进包信息，出问题时能对上
   const freeze = spawnSync(python, ["-m", "pip", "list", "--format=json"], { cwd: dir, env, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
@@ -310,8 +310,8 @@ export async function build(argv: readonly string[]): Promise<{ dir: string; zip
   }
 
   // 4. 页面
-  run(node, [npmCli, "run", "build"], { cwd: path.join(dir, "desktop"), env });
-  if (!fs.existsSync(path.join(dir, "desktop", "dist", "index.html"))) throw new Error("页面打包后找不到 desktop/dist/index.html");
+  run(node, [npmCli, "run", "build"], { cwd: path.join(dir, "web"), env });
+  if (!fs.existsSync(path.join(dir, "web", "dist", "index.html"))) throw new Error("页面打包后找不到 web/dist/index.html");
 
   // 5. 启动文件、包信息、说明
   const launcher = path.join(dir, L.launcher);

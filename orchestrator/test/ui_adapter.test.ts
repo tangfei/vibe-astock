@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
  *    否则源码改了、这里还绿着,测的就是一份影子实现。
  */
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const LIB = path.join(REPO, "desktop", "src", "verticals", "finance", "lib");
+const LIB = path.join(REPO, "web", "src", "verticals", "finance", "lib");
 const backendSrc = fs.readFileSync(path.join(LIB, "backend.ts"), "utf8");
 const watchSrc = fs.readFileSync(path.join(LIB, "watchlist.ts"), "utf8");
 const notesSrc = fs.readFileSync(path.join(LIB, "notes.ts"), "utf8");

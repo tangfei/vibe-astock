@@ -147,7 +147,7 @@ cd .. && node orchestrator/src/run.ts --symbol 300308 --market SZ --provider cli
   主要路由:`GET /health` · `GET /product` · `GET /local-agents` · `GET /endpoints` · `POST /fetch` · `POST /chat` · `POST /tasks` ·
   `POST /research`(202,返回 run_id)· `POST /research/cancel` · `GET /runs` · `GET /runs/:id/(status|manifest|report|evidence|viewer)` · `DELETE /runs/:id` ·
   `GET /knowledge/:market/:symbol` · `GET|POST /reports` · `GET|POST /ledger/:kind`。完整列表以 `src/api.ts` 为准。
-  远程模式(`scripts/start --remote`)下 API 仍只听回环,对外的是页面服务器(访问口令门 + 来源校验,见 `desktop/remote-access.ts`)。
+  远程模式(`scripts/start --remote`)下 API 仍只听回环,对外的是页面服务器(访问口令门 + 来源校验,见 `web/remote-access.ts`)。
 - **批量** `node orchestrator/src/batch.ts --symbols 300308,002463 [--provider <AI 来源>] [--model m] [--market SZ] [--endpoints full|core] [--knowledge on|off] [--no-agent]`:
   大脑用后台默认 AI 来源(`--provider` / `--model` 只覆盖这一批),批次开始前解析一次(没配 / 缺 key 当场报错,不跑出一整排失败的运行);
   顺序跑(每个独立 run-id `<batch-id>-<symbol>`),`.local/batches/<batch-id>/summary.md|json` 只转录状态与产出,不做横向数值比较。

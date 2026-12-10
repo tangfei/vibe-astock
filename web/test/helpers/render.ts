@@ -10,7 +10,7 @@ const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const SSR = { ssr: { noExternal: ["react-router-dom", "react-router"], resolve: { conditions: ["module-sync", "node", "import", "development"] } } };
 
 export interface Renderer {
-  /** 按 desktop 根目录下的路径加载模块，如 "/src/verticals/finance/components/BacktestCharts.tsx" */
+  /** 按 web 根目录下的路径加载模块，如 "/src/verticals/finance/components/BacktestCharts.tsx" */
   load(path: string): Promise<Record<string, any>>;
   /** 把组件渲染成静态 HTML */
   html<P extends object>(component: ComponentType<P>, props: P): string;

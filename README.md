@@ -369,7 +369,7 @@ A 股最多查 30 只，持有的优先。某个来源没取到会列在「没�
 
 **局域网访问**（可选，默认关闭）：从仓库根目录运行 `VRA_LAN=1 bash scripts/start`；Windows PowerShell
 先设置 `$env:VRA_LAN="1"`，再运行 `scripts/start.ps1`。只开放前端，后端仍绑定回环地址；
-后端已启动时也可运行 `VRA_LAN=1 npm run dev --prefix desktop`。
+后端已启动时也可运行 `VRA_LAN=1 npm run dev --prefix web`。
 **仅限受信任的局域网**：这是单用户工作台共享，不是账号隔离，网络内能访问端口的人都能操作。
 HTTP 不加密，API key、研究资料和交易记录可能明文传输；不要暴露到公网，也不要在不可信网络开启。
 代理先校验浏览器同源，再归一化 Origin；远程模型地址仍须 HTTPS，本机模型可用回环 HTTP。
@@ -421,7 +421,7 @@ scripts/start
 - Vite 只在本机代理 `/api/*`，并在服务端补上鉴权信息。若设置了 `VRA_DATA_ROOT`，两个进程必须使用同一个值。
 - 盯盘的自动刷新、收盘取数和盘中快照都要程序开着；电脑关机或程序没开时不会运行，盘中快照过了时点补不回来。
 
-部署、接口与维护说明见 [AGENTS.md](AGENTS.md)；`desktop/` 是浏览器前端目录，不是桌面客户端。
+部署、接口与维护说明见 [AGENTS.md](AGENTS.md)；`web/` 是浏览器前端目录，不是桌面客户端。
 
 ### 免安装版（Windows / macOS）
 
@@ -576,7 +576,7 @@ v2.0.0 起不再内置 Codex Harness：三家订阅直接调用使用者本机�
 
 | 路径 | 作用 |
 |---|---|
-| `desktop/` | React + Vite 本地浏览器 UI |
+| `web/` | React + Vite 本地浏览器 UI |
 | `orchestrator/` | Agent 编排、validator、API、MCP、对话、资料库与报告归档 |
 | `orchestrator/src/finance/shortline/` | 短线读数、盯盘、AI 复盘与周报、明日验证、涨停样本、结构变化 |
 | `orchestrator/src/finance/journal/` | 交易日志：按轮次切分、情绪环境与板位、风险与纪律、复查、模式卡 |
@@ -590,7 +590,7 @@ v2.0.0 起不再内置 Codex Harness：三家订阅直接调用使用者本机�
 | `scripts/` | 安装、启动、初始化与体检 |
 | `.local/` | 用户私有数据、配置、报告、交易记录、访问口令和运行产物；已 gitignore |
 
-和 Vibe Research 共用的部分照它的结构放，方便以后合并它的修复；产品名、仓库地址和端口集中写在 `orchestrator/src/brand.ts` 和 `desktop/src/verticals/finance/lib/brand.ts`。
+和 Vibe Research 共用的部分照它的结构放，方便以后合并它的修复；产品名、仓库地址和端口集中写在 `orchestrator/src/brand.ts` 和 `web/src/verticals/finance/lib/brand.ts`。
 
 ### 命令行运行一次研究
 
@@ -641,9 +641,9 @@ node orchestrator/src/run.ts \
 npm run typecheck --prefix orchestrator
 npm test --prefix orchestrator
 
-npm run typecheck --prefix desktop
-npm test --prefix desktop
-npm run build --prefix desktop
+npm run typecheck --prefix web
+npm test --prefix web
+npm run build --prefix web
 
 .venv/bin/python -m pytest calc/tests -q
 .venv/bin/python -m pytest backtest/tests -q
@@ -653,7 +653,7 @@ npm run build --prefix desktop
 最近本机验收记录（2026-10-18，v2.1.2 发布前，macOS）：
 
 - orchestrator：Node 26 运行全部后端测试，**1443 项：1433 通过、8 项 Windows 专项跳过**；另有 2 项对时间敏感的测试在机器负载高时超时，所在文件单独重跑全部通过；类型检查通过。
-- desktop：**406/406**，类型检查与生产构建通过（构建只有 Vite 的打包体积提示）；Python（计算库 311、回测 583、数据脚本 783）：**1677/1677**；mypy 检查 115 个文件通过。
+- web：**406/406**，类型检查与生产构建通过（构建只有 Vite 的打包体积提示）；Python（计算库 311、回测 583、数据脚本 783）：**1677/1677**；mypy 检查 115 个文件通过。
 - 发版前一轮独立只读审计（Codex 6.1 Sol）发现 5 条，修了 4 条；修复补丁另做一次复核（Codex 6.1 Sol）发现 3 条，修了 2 条（没修的 2 条和理由见对应提交说明）。CI 的 Windows 测试机又发现私密文件收紧不干净，修好后再复核一次（Codex 6.1 Sol），1 条已修。以上是 v2.1.1；v2.1.2 修的两处（拒绝规则、所有者）是把修复搬回 Vibe Research 时审计（Codex 6.1 Sol）发现的，修复补丁复核一次，没有新的严重或中等问题。关键修复都做了反向检查（把修复改回去，测试必须变红）。
 - v2.1.1、v2.1.2 修的都是 Windows 问题，但没有 Windows 实机：Windows 专项只在 GitHub 的 Windows 测试机上跑（它以管理员身份运行），「没以管理员身份运行时报错」这一条靠 PR 作者的实机反馈；v2.1.2 的删拒绝规则、改回所有者，在没以管理员身份运行时没有实测。
 - 上一版（v2.0.0）AI 复盘和 AI 周报用 Claude Code 订阅真跑过（2026-10-10 给 2026-10-09 写，复盘 4 版、周报 3 版；本版没改这两处，没有再真跑），程序的数字核对和证据编号核对都生效；从旧版导入用一份真实旧数据的副本实测过（没动原件）。

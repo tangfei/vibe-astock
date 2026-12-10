@@ -13,7 +13,7 @@ import { ServiceError, type ServiceContext } from "../src/service.ts";
 import { listViews } from "../src/views.ts";
 import { SNAPSHOT_SCHEMA, snapshotKey } from "../src/snapshot.ts";
 import { TIERS, TIERS_SOURCE, buildTiers, parsePool, parseReasons, reviewTiers, sealTime, tierOf, type ZtStock } from "../src/finance/review_tiers.ts";
-import { TIERS as UI_TIERS } from "../../desktop/src/verticals/finance/lib/reviewTiers.ts";
+import { TIERS as UI_TIERS } from "../../web/src/verticals/finance/lib/reviewTiers.ts";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const PY = process.env.VRA_PYTHON ?? detectPython(REPO) ?? detectPython(path.join(REPO, "..")) ?? "python3";

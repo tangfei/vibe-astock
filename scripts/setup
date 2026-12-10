@@ -50,7 +50,7 @@ echo "[setup] 安装 Python 依赖…"
 echo "[setup] 安装本机服务依赖…"
 (cd "$ROOT/orchestrator" && npm ci --no-audit --no-fund)
 echo "[setup] 安装浏览器界面依赖…"
-(cd "$ROOT/desktop" && npm ci --no-audit --no-fund)
+(cd "$ROOT/web" && npm ci --no-audit --no-fund)
 node "$ROOT/orchestrator/src/init.ts" --python "$VENV_PYTHON"
 
 if [ "$SKIP_DOCTOR" -eq 0 ]; then

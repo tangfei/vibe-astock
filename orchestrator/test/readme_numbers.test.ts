@@ -4,7 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { NAV_SECTIONS, isGroup } from "../../desktop/src/verticals/finance/lib/nav.ts";
+import { NAV_SECTIONS, isGroup } from "../../web/src/verticals/finance/lib/nav.ts";
 import { FINANCE_STAGES } from "../src/finance/plugin.ts";
 import { RUN_TOOLS } from "../src/run_tools.ts";
 import { PRODUCT_NAME } from "../src/brand.ts";
@@ -59,7 +59,7 @@ test("README 端点数 / 层数 / 停用数跟数据注册表一致", () => {
 test("README 栏目数和栏目名跟左侧导航一致", () => {
   const sections = NAV_SECTIONS.map((s) => s.label);
   // 表里每个页面一行:有二级的写「一级 | 二级」,只有一个页面的二级写「—」;产业研究的各板块合成一行「N 个板块」
-  const sectorCount = JSON.parse(read("desktop/src/verticals/finance/data/sectors.json")).sectors.length;
+  const sectorCount = JSON.parse(read("web/src/verticals/finance/data/sectors.json")).sectors.length;
   const rows = NAV_SECTIONS.flatMap((s) => [
     ...s.pages.map((p) => [s.label, isGroup(s) ? p.label : "—"]),
     ...(s.listsSectors ? [[s.label, `${sectorCount} 个板块`]] : []),

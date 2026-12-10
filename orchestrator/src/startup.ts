@@ -23,7 +23,7 @@ export interface StartupArgs {
   publicUrl: string | null;
   /** 重新生成访问口令，旧链接立即失效 */
   rotateAccess: boolean;
-  /** 用已经打包好的页面（desktop/dist，由 vite preview 提供），不起开发服务器、不重新打包。免安装包用它 */
+  /** 用已经打包好的页面（web/dist，由 vite preview 提供），不起开发服务器、不重新打包。免安装包用它 */
   prebuilt: boolean;
   /** 用户指定的页面 / 本机 API 端口；null = 用默认（被占用或被系统保留时自动换），见 startup_ports.ts */
   port: number | null;
@@ -33,7 +33,7 @@ export interface StartupArgs {
 const USAGE = [
   "用法: scripts/start [--no-open] [--prebuilt] [--port <端口>] [--api-port <端口>] [--remote [--public-url <地址>] [--rotate-access]]",
   "  --no-open          启动后不自动打开浏览器",
-  "  --prebuilt         用已经打包好的页面（desktop/dist），不起开发服务器；远程模式下也不再重新打包",
+  "  --prebuilt         用已经打包好的页面（web/dist），不起开发服务器；远程模式下也不再重新打包",
   `  --port <端口>       页面端口。默认 ${DEFAULT_UI_PORT}，被占用或被系统保留时自动换一个空闲的，打开的就是实际用的地址；`,
   "                     指定了就只用它，不能用直接报错。远程访问模式下页面端口不自动换",
   `  --api-port <端口>   本机 API 端口（默认 ${DEFAULT_API_PORT}，规则同上）。两个端口也可以用环境变量 VRA_UI_PORT / VRA_API_PORT 指定`,
@@ -83,10 +83,10 @@ export function startupMissingFiles(
   const dataRoot = resolveDataRoot(repoRoot, configured, env);
   const required: [string, string][] = [
     [path.join(repoRoot, "orchestrator", "node_modules", "@modelcontextprotocol", "sdk", "package.json"), "orchestrator 依赖"],
-    [path.join(repoRoot, "desktop", "node_modules", "vite", "package.json"), "界面依赖"],
+    [path.join(repoRoot, "web", "node_modules", "vite", "package.json"), "界面依赖"],
     [path.join(dataRoot, "config.json"), "产品初始化配置"],
   ];
-  if (prebuilt) required.push([path.join(repoRoot, "desktop", "dist", "index.html"), "打包好的页面（desktop/dist）"]);
+  if (prebuilt) required.push([path.join(repoRoot, "web", "dist", "index.html"), "打包好的页面（web/dist）"]);
   return required.filter(([file]) => !fs.existsSync(file)).map(([, label]) => label);
 }
 
@@ -291,19 +291,19 @@ export async function runStartup(
 
   const missing = startupMissingFiles(repoRoot, env, args.prebuilt);
   if (missing.length > 0) {
-    throw new Error(`还没有完成安装（缺少:${missing.join("、")}）。请先运行 scripts/setup${args.prebuilt ? "；用 --prebuilt 还要先在 desktop 目录运行 npm run build" : ""}。`);
+    throw new Error(`还没有完成安装（缺少:${missing.join("、")}）。请先运行 scripts/setup${args.prebuilt ? "；用 --prebuilt 还要先在 web 目录运行 npm run build" : ""}。`);
   }
   const ports = await resolveStartupPorts(args, env);
   for (const note of ports.notes) console.log(`[start] ${note}`);
 
   // 远程模式：口令只交给页面服务器（环境变量），本机 API 进程拿不到也用不着
   const access = args.remote ? ensureAccessToken(repoRoot, env, args.rotateAccess) : null;
-  const desktopDir = path.join(repoRoot, "desktop");
-  const viteBin = path.join(desktopDir, "node_modules", "vite", "bin", "vite.js");
+  const webDir = path.join(repoRoot, "web");
+  const viteBin = path.join(webDir, "node_modules", "vite", "bin", "vite.js");
   const { apiEnv, uiEnv } = startupChildEnvs(env, access, args.publicUrl, ports);
   if (access && !args.prebuilt) {
     console.log("[start] 远程访问模式：先打包页面（首次约半分钟）…");
-    await runToCompletion(process.execPath, [viteBin, "build"], desktopDir, uiEnv);
+    await runToCompletion(process.execPath, [viteBin, "build"], webDir, uiEnv);
   }
 
   const detached = true;
@@ -314,8 +314,8 @@ export async function runStartup(
   // 打包好的页面（--prebuilt）本机模式也由 vite preview 提供，同样只听回环。
   const uiBase = `http://127.0.0.1:${ports.ui}`;
   const ui = access || args.prebuilt
-    ? spawn(process.execPath, [viteBin, "preview"], { cwd: desktopDir, env: uiEnv, detached, stdio: "inherit" })
-    : spawn("npm", ["run", "dev", "--prefix", "desktop"], { cwd: repoRoot, env: uiEnv, detached, stdio: "inherit" });
+    ? spawn(process.execPath, [viteBin, "preview"], { cwd: webDir, env: uiEnv, detached, stdio: "inherit" })
+    : spawn("npm", ["run", "dev", "--prefix", "web"], { cwd: repoRoot, env: uiEnv, detached, stdio: "inherit" });
   let apiLaunchError: Error | null = null;
   let uiLaunchError: Error | null = null;
   api.once("error", (error) => { apiLaunchError = error; });

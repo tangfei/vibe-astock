@@ -166,7 +166,7 @@ def test_resolve_explicit_codes_survive_empty_search(fake):
     assert S.resolve("茅台啊", [])["pick"] is None
 
 
-# 和前端 lib/marketSymbol.ts 的 normalizeMarketSymbol 同一张表（desktop/test/symbol_search.test.ts 直接读这张表，改格式要两边一起看）
+# 和前端 lib/marketSymbol.ts 的 normalizeMarketSymbol 同一张表（web/test/symbol_search.test.ts 直接读这张表，改格式要两边一起看）
 NORMALIZE = [
     ("600519", "600519"), ("sh600519", "600519"), ("600519.SZ", "600519"), ("bj920047", "920047"),
     ("700", "00700.HK"), ("hk700", "00700.HK"), ("HK:00700", "00700.HK"), ("00700.hk", "00700.HK"),

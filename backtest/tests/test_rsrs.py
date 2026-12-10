@@ -261,7 +261,7 @@ def test_every_catalog_param_has_a_chinese_axis_name_in_the_ui():
     """参数敏感度图的轴名是前端写死的一张表；漏一个，图上就显示英文参数名。"""
     import re
     from backtest.cli import _catalog
-    src = open(os.path.join(ROOT, "desktop", "src", "verticals", "finance", "lib", "backtestView.ts"), encoding="utf-8").read()
+    src = open(os.path.join(ROOT, "web", "src", "verticals", "finance", "lib", "backtestView.ts"), encoding="utf-8").read()
     block = re.search(r"const PARAM_LABEL[^{]*\{(.*?)\};", src, re.S).group(1)
     labelled = set(re.findall(r"(\w+):\s*\"", block))
     wanted = {p for s in _catalog()["strategies"] for p in s["params"]}
