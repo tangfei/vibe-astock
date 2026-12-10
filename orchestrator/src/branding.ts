@@ -26,6 +26,10 @@ export interface BrandingConfig {
 export const NAME_MAX = 24;
 export const TAGLINE_MAX = 60;
 export const LOGO_MAX = 256 * 1024;
+/** branding 视图 POST 的请求体上限(字节):logo 是 256KB 原图 → base64 后 ~342KB → 加 JSON 包装与其余字段,
+    1MB 留足余量。真正的守门是 checkedLogo 的解码后字节数(LOGO_MAX),这里只是 HTTP 层的天花板 ——
+    两者对不上就会出现「页面说 ≤256KB、后端却先回 413 请求体过大」。 */
+export const BRANDING_BODY_MAX = 1024 * 1024;
 const LOGO_PREFIX = /^data:image\/(png|jpeg|svg\+xml);base64,/;
 const LOGO_B64 = /^[A-Za-z0-9+/]+={0,2}$/;
 
@@ -49,6 +53,14 @@ function checkedStr(v: unknown, max: number, what: string): string {
   if (typeof v !== "string") throw new ServiceError("bad_request", `${what}必须是文字`);
   const s = v.replace(/[\u0000-\u001f\u007f]/g, "").trim();
   if (s.length === 0) throw new ServiceError("bad_request", `${what}不能为空`);
+  if (s.length > max) throw new ServiceError("bad_request", `${what}最长 ${max} 个字`);
+  return s;
+}
+
+/** 标语可空:空(或纯空格)= 侧栏不显示那行小字;其余字段照旧必填 */
+function checkedOptStr(v: unknown, max: number, what: string): string {
+  if (typeof v !== "string") throw new ServiceError("bad_request", `${what}必须是文字`);
+  const s = v.replace(/[\u0000-\u001f\u007f]/g, "").trim();
   if (s.length > max) throw new ServiceError("bad_request", `${what}最长 ${max} 个字`);
   return s;
 }
@@ -107,7 +119,7 @@ export function writeBranding(ctx: ServiceContext, body: Record<string, unknown>
     } else {
       accent = name.includes(cur.accent) ? cur.accent : "";
     }
-    const tagline = "tagline" in body ? checkedStr(body.tagline, TAGLINE_MAX, "标语") : cur.tagline;
+    const tagline = "tagline" in body ? checkedOptStr(body.tagline, TAGLINE_MAX, "标语") : cur.tagline;
     const logo = "logo" in body ? checkedLogo(body.logo) : cur.logo;
     next = { name, accent, tagline, logo };
   }
@@ -119,6 +131,7 @@ export function writeBranding(ctx: ServiceContext, body: Record<string, unknown>
 registerView({
   id: "branding",
   label: "品牌配置",
+  bodyMax: BRANDING_BODY_MAX,
   run: async (ctx) => readBranding(ctx),
   act: async (ctx, body) => writeBranding(ctx, body ?? {}),
 });

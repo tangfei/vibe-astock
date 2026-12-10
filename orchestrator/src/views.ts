@@ -11,14 +11,24 @@
  */
 import { ServiceError, type ServiceContext } from "./service.ts";
 
+/** 视图写动作(POST /view/<名字>)的默认请求体上限;带 base64 文件的视图自己放宽(bodyMax) */
+export const VIEW_BODY_DEFAULT = 256 * 1024;
+
 export interface ViewDef {
   id: string;
   label: string;
   run(ctx: ServiceContext, query: Record<string, string>, signal: AbortSignal): Promise<unknown>;
   act?(ctx: ServiceContext, body: Record<string, unknown>, signal: AbortSignal): Promise<unknown>;
+  /** act 的请求体上限(字节):HTTP 层的天花板,业务校验(解码后大小等)在 act 里另做。不设 = VIEW_BODY_DEFAULT */
+  bodyMax?: number;
 }
 
 const views = new Map<string, ViewDef>();
+
+/** 该视图 POST 请求体的上限;没登记过的名字回落默认(路由会先 404,上限只是顺手给) */
+export function viewBodyMax(id: string): number {
+  return views.get(id)?.bodyMax ?? VIEW_BODY_DEFAULT;
+}
 
 export function registerView(def: ViewDef): void {
   if (!/^[a-z][a-z0-9_-]{0,39}$/.test(def.id)) throw new Error(`视图名不合法:${def.id}`);

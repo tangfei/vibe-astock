@@ -4,9 +4,9 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { brandingFile, defaultBranding, readBranding, writeBranding } from "../src/branding.ts";
+import { BRANDING_BODY_MAX, brandingFile, defaultBranding, LOGO_MAX, readBranding, writeBranding } from "../src/branding.ts";
 import { serviceContext, ServiceError, type ServiceContext } from "../src/service.ts";
-import { runView, runViewAction } from "../src/views.ts";
+import { runView, runViewAction, viewBodyMax, VIEW_BODY_DEFAULT } from "../src/views.ts";
 
 /** 每个用例一个空数据根:branding.json 只写进这里,不碰仓库的 .local/ */
 function mk(t: { after(fn: () => void): void }): { ctx: ServiceContext; dir: string } {
@@ -75,4 +75,23 @@ test("视图登记:run 读配置、act 写配置", async (t) => {
   const saved = await runViewAction(ctx, "branding", { name: "视图改的名" }, signal);
   assert.equal((saved as { name: string }).name, "视图改的名");
   assert.equal((await runView(ctx, "branding", {}, signal) as { name: string }).name, "视图改的名");
+});
+
+test("branding 的请求体上限装得下 256KB logo 的 base64;没登记的视图回落默认", () => {
+  // 回归:logo 原图 ≤ 256KB → base64 后 ~342KB → 曾经撞在默认 256KB 上,页面上传 logo 报「请求体过大」
+  assert.ok(viewBodyMax("branding") === BRANDING_BODY_MAX, "登记的上限就是视图声明的那个");
+  assert.ok(BRANDING_BODY_MAX > LOGO_MAX * 4 / 3 + 4096, "上限要大于 256KB 原图的 base64 体积(×4/3)再加 JSON 包装余量");
+  assert.equal(viewBodyMax("no-such-view"), VIEW_BODY_DEFAULT, "没登记的名字回落默认");
+});
+
+test("标语小字默认空、可写回空(空 = 侧栏不显示那行);超长仍拒", (t) => {
+  const { ctx } = mk(t);
+  assert.equal(defaultBranding().tagline, "", "默认没有标语");
+  writeBranding(ctx, { name: "无标语", accent: "标语" });
+  assert.equal(readBranding(ctx).tagline, "", "没给 tagline 时沿用当前(空)");
+  writeBranding(ctx, { tagline: "  " });
+  assert.equal(readBranding(ctx).tagline, "", "纯空格的标语归空");
+  writeBranding(ctx, { tagline: "换一行" });
+  assert.equal(readBranding(ctx).tagline, "换一行", "给了就照常写");
+  assert.throws(() => writeBranding(ctx, { tagline: "y".repeat(61) }), ServiceError);
 });

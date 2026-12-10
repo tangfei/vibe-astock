@@ -24,7 +24,7 @@ import { resumeUnifiedTask, runUnifiedTask } from "./task_service.ts";
 import { deepTargetResolverFor } from "./deep_target_registry.ts";
 import { allSettings, setSetting } from "./persist/db.ts";
 import { notifyAction, notifyOverview, startScheduler } from "./notify.ts";
-import { runView, runViewAction } from "./views.ts";
+import { runView, runViewAction, viewBodyMax, VIEW_BODY_DEFAULT } from "./views.ts";
 
 
 // **composition root**:插件在入口注册,Core 模块一律不 import 它
@@ -34,7 +34,6 @@ import "./branding.ts";
 import { VIEWER_CSP } from "./viewer.ts";
 import { loadSavedAgentPaths } from "./local_agent_runtime.ts";
 import { API_COOKIE, API_PORT, PRODUCT_NAME } from "./brand.ts";
-const MAX_BODY = 256 * 1024;
 
 function send(res: http.ServerResponse, code: number, body: unknown, type = "application/json; charset=utf-8", htmlCsp = HTML_CSP): void {
   const data = typeof body === "string" ? body : JSON.stringify(body);
@@ -94,8 +93,8 @@ const UI_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; ba
 /** Cookie 只对这些只读 GET 路由有效(白名单,而不是"任何 GET");其余路由只认 Bearer */
 export const COOKIE_GET_ROUTES: readonly RegExp[] = [/^\/ui$/, /^\/ui\/runs\/[^/]+$/, /^\/runs$/, /^\/runs\/[^/]+\/(viewer|report|status)$/];
 
-/** `max` 只对明确需要大体积的路由放宽(导入要带 base64 文件);其余一律用默认 256KB */
-function readBody(req: http.IncomingMessage, max = MAX_BODY): Promise<Record<string, unknown>> {
+/** `max` 只对明确需要大体积的路由放宽(导入要带 base64 文件;视图写动作按各自的上限,见 viewBodyMax);其余一律用默认 256KB */
+function readBody(req: http.IncomingMessage, max = VIEW_BODY_DEFAULT): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
     // 🔴 按**字节**计,不按字符计。原来 `buf += c` 先把 chunk 解码成字符串,再拿 `buf.length`
     //    (UTF-16 码元数)跟字节上限比 —— 一个中文字 3 字节只算 1,256KB 的上限实际能塞进约 768KB。
@@ -204,13 +203,13 @@ export function createApiServer(ctx: ServiceContext, opts: { token: string; cook
       const parts = url.pathname.split("/").filter(Boolean);
       const q = Object.fromEntries(url.searchParams.entries());
       if (req.method === "GET" && url.pathname === "/health") return send(res, 200, { ok: true, version: productVersion() });
-      // 安装级设置(SQLite state.db + schema_migrations,见 persist/db.ts):GET 读全量、PUT 写单键;鉴权同其余路由
-      if (req.method === "GET" && url.pathname === "/settings") return send(res, 200, allSettings(ctx));
+      // 安装级设置(persist/db.ts:默认 SQLite state.db,设了 VRA_PG_URL 切 PostgreSQL;schema_migrations 迁移):GET 读全量、PUT 写单键;鉴权同其余路由
+      if (req.method === "GET" && url.pathname === "/settings") return send(res, 200, await allSettings(ctx));
       const settingKey = /^\/settings\/([a-z][a-z0-9_.-]{0,63})$/.exec(url.pathname);
       if (settingKey && req.method === "PUT") {
         const b = (await readBody(req)) as { value?: unknown };
         if (typeof b.value !== "string" || b.value.length > 4096) return send(res, 400, { error: "value 要是不超过 4096 字的字符串" });
-        setSetting(ctx, settingKey[1]!, b.value);
+        await setSetting(ctx, settingKey[1]!, b.value);
         return send(res, 200, { ok: true });
       }
       // 设置页要看的有效配置。**只读** —— 不提供任何写入密钥的入口(见 service.productInfo)
@@ -405,7 +404,8 @@ export function createApiServer(ctx: ServiceContext, opts: { token: string; cook
         return await withRequestAbort(req, res, async (signal) => send(res, 200, await runView(ctx, parts[1], q, signal)));
       }
       if (req.method === "POST" && parts[0] === "view" && parts[1] && parts.length === 2) {
-        const b = await readBody(req);
+        // 每个视图自己的请求体上限(branding 带 logo:256KB 原图 base64 后 ~342KB,默认 256KB 会 413)
+        const b = await readBody(req, viewBodyMax(parts[1]));
         return await withRequestAbort(req, res, async (signal) => send(res, 200, await runViewAction(ctx, parts[1], b, signal)));
       }
 
