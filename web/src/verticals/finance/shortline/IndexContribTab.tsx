@@ -3,6 +3,7 @@
  * 权重是官网月度收盘口径文件,行情是实时的 —— 贡献点是近似分解,口径写明;失真差得远说明涨跌集中在权重股。
  * 当下 / 收盘口径的读数,不随复盘日期变。拆的是已发生的涨跌,不是排序推荐。
  */
+import { useState } from "react";
 import { Gauge, TrendingDown, TrendingUp } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAiPage } from "../../../core/ai/pageContext";
@@ -121,12 +122,40 @@ export function IndexContribView({ r }: { r: IndexContribResult }) {
   );
 }
 
+/**
+ * 指数选择器:清单由响应的 `indexes` 驱动(后端 CONTRIB_INDEXES),前端不自己编一份。
+ * 没读到清单就说「指数清单这次没读到」,不摆一排点不动的按钮。
+ */
+export function IndexPicker({ indexes, value, onChange, disabled, label = "看哪个指数" }: {
+  indexes: { id: string; label: string }[]; value?: string; onChange: (id: string) => void; disabled?: boolean; label?: string;
+}) {
+  const list = safeArray<{ id: string; label: string }>(indexes);
+  if (!list.length) {
+    return <p className="text-[11px] text-muted-foreground">指数清单这次没读到,下面是默认指数的读数。</p>;
+  }
+  return (
+    <div role="group" aria-label={label} className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-border/60 p-0.5 text-xs">
+      {list.map((x) => (
+        <button key={x.id} type="button" aria-pressed={value === x.id} onClick={() => onChange(x.id)} disabled={disabled}
+          className={cn("rounded-md px-2 py-0.5 disabled:opacity-50", value === x.id ? "bg-primary/15 font-medium text-primary" : "text-muted-foreground hover:text-foreground")}>
+          {x.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** 换指数的成本说明:权重文件按天缓存,行情批每次现取;成分多的指数(上证综指 2239 只)要跑十几秒 */
+export const INDEX_PICKER_HINT = "换指数会重取:权重文件按天缓存,行情批每次现取;成分多的指数(上证综指 2000 多只)要跑十几秒";
+
 export function IndexContribTab({ day, refreshNonce, onBusy }: ViewTabProps) {
-  const [st] = useShortlineView<IndexContribResult>("index_contrib", day, undefined, refreshNonce, onBusy);
+  // 选中指数(undefined = 后端的默认指数);进 useShortlineView 的 extra → 进依赖数组,换了必须重取
+  const [index, setIndex] = useState<string | undefined>(undefined);
+  const [st] = useShortlineView<IndexContribResult>("index_contrib", day, undefined, refreshNonce, onBusy, { index });
   const r = st.state === "done" ? st.data : null;
   useAiPage(r ? {
-    key: `shortline:index-contrib:${day}`,
-    title: `指数贡献 ${day}`,
+    key: `shortline:index-contrib:${day}:${index ?? r.index.id}`,
+    title: `指数贡献 ${day} · ${r.index.label}`,
     context: indexContribSummary(r),
     suggestions: [
       "今天指数的涨跌是权重股拉着的,还是普涨普跌?按失真和涨跌家数读",
@@ -135,6 +164,12 @@ export function IndexContribTab({ day, refreshNonce, onBusy }: ViewTabProps) {
     ],
   } : null);
   return (
-    <ViewSlot st={st} label="指数贡献">{(d) => <IndexContribView r={d} />}</ViewSlot>
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <IndexPicker indexes={r?.indexes ?? []} value={index ?? r?.index.id} onChange={setIndex} />
+        <span className="text-[11px] text-muted-foreground">{INDEX_PICKER_HINT}</span>
+      </div>
+      <ViewSlot st={st} label="指数贡献">{(d) => <IndexContribView r={d} />}</ViewSlot>
+    </div>
   );
 }

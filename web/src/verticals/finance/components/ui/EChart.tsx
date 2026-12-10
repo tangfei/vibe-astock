@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import * as echarts from "echarts/core";
-import { LineChart, BarChart, HeatmapChart, CandlestickChart } from "echarts/charts";
+import { LineChart, BarChart, HeatmapChart, CandlestickChart, TreemapChart } from "echarts/charts";
 import {
   GridComponent, TooltipComponent, LegendComponent, MarkLineComponent,
   VisualMapContinuousComponent, DataZoomInsideComponent, DataZoomSliderComponent,
 } from "echarts/components";
 import { CanvasRenderer } from "echarts/renderers";
 
-// 按需注册：全量 echarts 约 1MB，这里只打包用到的折线 / 柱状 / 热力图 / K 线与基础组件。
+// 按需注册：全量 echarts 约 1MB，这里只打包用到的折线 / 柱状 / 热力图 / K 线 / 树图与基础组件。
 // 热力图要配连续型 visualMap；长序列（回测净值、K 线）要配缩放条。
+// 树图(市场云图)的面包屑、下钻、分组标题都是 treemap series 自己的选项，不用另注册组件。
 echarts.use([
-  LineChart, BarChart, HeatmapChart, CandlestickChart, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent,
+  LineChart, BarChart, HeatmapChart, CandlestickChart, TreemapChart, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent,
   VisualMapContinuousComponent, DataZoomInsideComponent, DataZoomSliderComponent, CanvasRenderer,
 ]);
 

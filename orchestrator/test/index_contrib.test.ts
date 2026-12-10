@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 
 import "../src/finance/register.ts";
 import "../src/finance/register_tasks.ts";
+import { UNIVERSES } from "../src/finance/candidates.ts";
 import { CONTRIB_INDEXES, contributions, indexContrib } from "../src/finance/index_contrib.ts";
 import { detectPython } from "../src/init.ts";
 import { ServiceError, type ServiceContext } from "../src/service.ts";
@@ -18,14 +19,14 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".
 const PY = process.env.VRA_PYTHON ?? detectPython(REPO) ?? detectPython(path.join(REPO, "..")) ?? "python3";
 const NOW = new Date("2026-10-10T08:00:00Z");
 const sig = () => new AbortController().signal;
-type Call = { ep: string; args: Record<string, unknown> };
+type Call = { ep: string; args: Record<string, unknown>; symbol?: string };
 
 // ── 假取数器:权重文件落 raw 全表 + 证据前 30;腾讯批量行情按 cfg 给指数 / 成分两本账 ──
 const FAKE = String.raw`import json,sys,os
 a=sys.argv; ep=a[a.index('--endpoint')+1]; out=a[a.index('--out-dir')+1]
 args=json.loads(a[a.index('--args')+1]) if '--args' in a else {}
 cfg=json.load(open('cfg.json'))
-open('calls.log','a').write(json.dumps({'ep':ep,'args':args})+'\n')
+open('calls.log','a').write(json.dumps({'ep':ep,'args':args,'symbol':(a[a.index('--symbol')+1] if '--symbol' in a else '')})+'\n')
 os.makedirs(os.path.join(out,'raw'),exist_ok=True)
 def done(env,code=0): print(json.dumps(env,ensure_ascii=False)); sys.exit(code)
 def fin(evs,extra=None): done({'status':'ok','extra':extra or {},'evidence':evs})
@@ -263,5 +264,64 @@ test("指数贡献:源失败写缺口不填 0 —— 权重没取到整榜不算
     assert.equal(r3.equal_avg, 2.0);
     assert.equal(r3.distortion!.gap_pp, -0.5, "指数 +1.50% vs 等权 +2.00%");
     assert.ok(r3.distortion!.reading.includes("权重股拖住了指数"));
+  } finally { cleanup(ctx); }
+});
+
+test("指数贡献:10 个可选指数(三个分板块的只进贡献、不进候选池);bad_query 提示列全;响应带 indexes 列表", async () => {
+  assert.equal(CONTRIB_INDEXES.length, 10, "原 7 个 + 上证综指 / 深证成指 / 北证50");
+  for (const [id, label, code, provider, quote] of [
+    ["shcomp", "上证综指", "000001", "csi", "sh000001"],
+    ["szcomp", "深证成指", "399001", "cni", "sz399001"],
+    ["bj50", "北证50", "899050", "csi", "bj899050"],
+  ] as const) {
+    const u = CONTRIB_INDEXES.find((x) => x.id === id);
+    assert.ok(u, `${id} 在支持列表里`);
+    assert.deepEqual([u!.label, u!.code, u!.provider, u!.quote_code], [label, code, provider, quote]);
+  }
+  assert.ok(!UNIVERSES.some((u) => ["shcomp", "szcomp", "bj50"].includes(u.id)), "三个分板块指数不进候选池(候选池本波不动)");
+
+  const ctx = fakeCtx();
+  try {
+    // bad_query 提示把 10 个都列出来(前端选择器 / 用户改查询时照着认)
+    await assert.rejects(indexContrib(ctx, { index: "nope" }, sig(), NOW), (e: unknown) => {
+      const msg = e instanceof Error ? e.message : "";
+      return e instanceof ServiceError && e.code === "bad_query" &&
+        ["沪深300(hs300)", "中证A500(a500)", "中证500(zz500)", "中证1000(zz1000)", "上证50(sz50)", "科创50(kc50)", "创业板指(cyb)",
+          "上证综指(shcomp)", "深证成指(szcomp)", "北证50(bj50)"].every((s) => msg.includes(s));
+    });
+    // 响应带 indexes 列表(选择器由它驱动,页面不自编一份)
+    ctx.setCfg({ weights: WEIGHTS, quotes: QUOTES });
+    const r = await indexContrib(ctx, { index: "hs300" }, sig(), NOW);
+    assert.equal(r.indexes.length, 10);
+    assert.deepEqual(r.indexes[0], { id: "hs300", label: "沪深300" });
+    assert.ok(r.indexes.some((u) => u.id === "shcomp" && u.label === "上证综指"));
+    assert.ok(r.indexes.some((u) => u.id === "szcomp" && u.label === "深证成指"));
+    assert.ok(r.indexes.some((u) => u.id === "bj50" && u.label === "北证50"));
+    // 口径里写明:权重文件按指数来;大指数一次刷新要跑几十批行情
+    assert.ok(r.note.includes("页面会显示进行中"));
+    assert.ok(r.timeliness.includes("页面会显示进行中"));
+  } finally { cleanup(ctx); }
+});
+
+test("指数贡献:上证综指 —— 权重按 000001(csi)取,指数行情按 sh000001(腾讯裸码 000001 会路由成平安银行)", async () => {
+  const ctx = fakeCtx();
+  try {
+    ctx.setCfg({
+      weights: WEIGHTS,
+      quotes: {
+        index: { sh000001: { change_pct: 0.49, price: 3652.71, quote_time: "15:00:03", name: "上证指数" } },
+        stocks: { "600001": { change_pct: 2.0, name: "甲" }, "600002": { change_pct: -1.0, name: "乙" } },
+      },
+    });
+    const r = await indexContrib(ctx, { index: "shcomp" }, sig(), NOW);
+    assert.ok(r.available);
+    assert.deepEqual([r.index.id, r.index.label, r.index.code, r.index.provider, r.index.quote_code], ["shcomp", "上证综指", "000001", "csi", "sh000001"]);
+    assert.equal(r.index_change_pct, 0.49, "指数行情按 sh000001 读到,不是裸码 000001(平安银行)");
+    const w = ctx.calls().find((c) => c.ep === "index_weights")!;
+    assert.deepEqual([w.symbol, w.args["provider"]], ["000001", "csi"]);
+    const idxCall = ctx.calls().find((c) => c.ep === "tx_quotes_batch" && ((c.args["codes"] as string[]) ?? []).includes("sh000001"));
+    assert.ok(idxCall, "指数行情按 sh000001 取");
+    assert.ok(!ctx.calls().some((c) => c.ep === "tx_quotes_batch" && ((c.args["codes"] as string[]) ?? []).includes("000001")), "不用裸码 000001 取行情");
+    assert.ok(r.summary.includes("上证综指 +0.49%"));
   } finally { cleanup(ctx); }
 });

@@ -1,5 +1,6 @@
 /**
- * 盯盘 · 行业资金流一段:今日榜流入前十 / 流出前十,和它的快照时效。
+ * 盯盘 · 资金流向 / 行业资金流一段:今日榜流入前十 / 流出前十,和它的快照时效。
+ * 整段住在「资金流向」分页的板块子视图里(原来挂在实时动态那一段,搬走了 —— 那边不再取这份数)。
  * 🔴 时效接线是这个段的正事:段头写快照时刻(北京时间)· 已过的分钟数 · 这次是复用快照还是现取,
  * 源自带的分钟级延迟与 15 分钟复用上限写在声明里 —— 拿旧数据不说是旧的等于骗人。
  * 只读板块级资金流(和持仓、自选无关),AI 页面上下文也只给这层事实;缺的记「缺」不填 0。
@@ -12,13 +13,14 @@ import type { ViewState } from "./useView";
 import type { BoardFlowResult, BoardFlowRow } from "./viewTypes";
 import { GapsAndSource } from "./ViewBits";
 
-/** 静默重读间隔:不带 refresh 重读一次(15 分钟内的快照直接复用,不打上游) */
+/** 静默重读间隔:不带 refresh 重读一次(15 分钟内的快照直接复用,不打上游);资金流向分页用,页面在后台就停 */
 export const FLOW_RELOAD_MS = 5 * 60_000;
 
-function RefreshButton({ onRefresh, label }: { onRefresh: () => void; label: string }) {
+/** 段头的小刷新按钮:资金流各段、云图共用一个形状;取数中(disabled)点不动,免得连打上游 */
+export function RefreshButton({ onRefresh, label, disabled }: { onRefresh: () => void; label: string; disabled?: boolean }) {
   return (
-    <button type="button" onClick={onRefresh}
-      className="inline-flex items-center gap-1 rounded-md border border-border/60 px-2 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
+    <button type="button" onClick={onRefresh} disabled={disabled}
+      className="inline-flex items-center gap-1 rounded-md border border-border/60 px-2 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50">
       <RefreshCw className="h-3 w-3" />{label}
     </button>
   );
@@ -54,11 +56,14 @@ function FlowTable({ rows, label }: { rows: BoardFlowRow[]; label: string }) {
   );
 }
 
-/** 快照时效一行:时刻是测出来的,复用还是现取照实说 */
-export function snapshotLine(snap: BoardFlowResult["snapshot"]): string {
+/**
+ * 快照时效一行:时刻是测出来的,复用还是现取照实说。
+ * `reuse` 写的是「多久以内复用」—— 板块资金流是 15 分钟,个股资金流是 5 分钟,云图是 60 秒,照实说别混。
+ */
+export function snapshotLine(snap: BoardFlowResult["snapshot"], reuse = "复用 15 分钟内快照"): string {
   if (!snap.clock) return "快照时刻没读到";
   const age = snap.age_minutes !== null ? `已过 ${snap.age_minutes} 分钟` : "过了几分钟没算出";
-  return `快照 北京时间 ${snap.clock} · ${age} · ${snap.cached ? "复用 15 分钟内快照" : "现取"}`;
+  return `快照 北京时间 ${snap.clock} · ${age} · ${snap.cached ? reuse : "现取"}`;
 }
 
 /**

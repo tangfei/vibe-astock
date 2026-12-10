@@ -9,7 +9,7 @@
 ## 1. 这是什么
 
 本地运行的 A 股工作台:浏览器页面 + 本机服务 + 六阶段研究编排器 + Python 取数层 + 确定性计算库(`calc/`)。
-短线功能在三个一级栏目:盯盘(实时动态、竞价与盘中)、复盘(情绪复盘、每日复盘)、交易日志;其余栏目(个股深挖、回测、产业资讯、
+短线功能在三个一级栏目:盯盘(实时动态、竞价与盘中;页内另有资金流向、市场云图两个分页,不进侧栏)、复盘(情绪复盘、每日复盘)、交易日志;其余栏目(个股深挖、回测、产业资讯、
 产业研究、资料库、系统配置(品牌与 AI 接入)、远程访问、免安装包)与 [Vibe Research](https://github.com/simonlin1212/Vibe-Research) 是同一套底座。
 v1.x 是另一套 Python 程序,v2.0.0 起换成现在的代码(本 fork 移除了「从旧版导入」,旧版数据要迁就自己写脚本)。
 
@@ -95,6 +95,8 @@ scripts/start --remote --no-open --public-url https://<平台给页面端口(默
 | 想知道 | 去读 |
 |--------|------|
 | 短线读数怎么算(情绪、晋级率、连板天梯、封板质量、题材树、题材轮动、盘中快照) | `datasources/` 里 `cn_shortline_*` 端点,目录见 [`datasources/CATALOG.md`](datasources/CATALOG.md) |
+| 资金流向 / 板块热度 / 指数贡献 / 大盘云图(页面名「市场云图」)怎么算 | `orchestrator/src/finance/shortline/` 的 `board_flow.ts`、`sector_heat.ts`、`stock_flow.ts`、`market_treemap.ts` 与 `orchestrator/src/finance/index_contrib.ts`;端点目录见 [`datasources/CATALOG.md`](datasources/CATALOG.md) |
+| 安装级设置存哪、怎么加迁移 | `orchestrator/src/persist/db.ts`(`MIGRATIONS` 数组 + `schema_migrations` 表;默认 SQLite,设 `VRA_PG_URL` 切 PostgreSQL),[`docs/docker-deployment.md`](docs/docker-deployment.md)「数据库(PostgreSQL)」 |
 | 盯盘、情绪复盘、交易日志的页面与服务;定时提醒(盘前提醒、收盘摘要等) | `web/src/verticals/finance/shortline/`、`web/src/verticals/finance/journal/`、`orchestrator/src/finance/`(定时任务在 `schedule.ts`) |
 | 整体架构、编排器、命令行跑一次研究 | [`orchestrator/README.md`](orchestrator/README.md) |
 | 让你自己的 Agent 直接调取数与研究(MCP 8 个工具、本机 HTTP API) | [`orchestrator/README.md`](orchestrator/README.md)「服务层与接口」 |
@@ -116,6 +118,7 @@ cd .. && python -m pytest calc/tests backtest/tests .agents/skills/data-access/s
 Python 用安装时建的虚拟环境；mypy 的安装与约定见 [`docs/development-validation.md`](docs/development-validation.md)。
 
 - 新写的界面测试用 `web/test/helpers/render.ts` 把组件渲染出来，断言用户看得到的内容；不要再新增比对源码文字的断言（「绝不能出现」类规则除外）。写法见同一份文档。
+- 加设置项 / 迁移 = 往 `orchestrator/src/persist/db.ts` 的 `MIGRATIONS` 数组追加一条版本，SQL 写两边通用（占位符 SQLite `?` / PG `$1`），老库重开自动补跑没见过的版本；pg 侧用 `VRA_PG_TEST_URL` 指向真库的门控测试（`orchestrator/test/settings_db.test.ts`）验，「没跑」不等于「过了」。
 - `orchestrator/src/` 里除 `src/finance/` 外是垂类无关的 Core:不许出现行业词(注释也算),纯净度测试会拦。
 - 大脑只能通过受控工具做事:不要给研究线程加 Shell、网络或任意文件访问,也不要为某一种大脑单独开后门。
 - 研究宪法和 SOP 改了,要连带检查 `calc/`、validator 与测试是否还对得上。

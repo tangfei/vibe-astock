@@ -1,7 +1,10 @@
 // 指数贡献分页:用夹具渲染 IndexContribView,断言用户看得到什么 —— 失真读数、贡献榜两头、停牌与缺记「缺」不填 0。
+// 另钉两件事:指数选择器的清单由响应驱动(前端不自己编一份),换指数 → 第二次请求带 index=。
 // 字段照 web/src/verticals/finance/shortline/viewTypes.ts(与后端 index_contrib.ts 同构)。
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createElement } from "react";
+import { backend } from "../src/verticals/finance/lib/backend.ts";
 import { textOf, withRenderer } from "./helpers/render.ts";
 
 const DIR = "/src/verticals/finance/shortline";
@@ -98,4 +101,64 @@ test("指数贡献:整榜没算出来写原因;榜画空态;权重全表没读�
     const s2 = indexContribSummary(partial);
     assert.match(s2, /合计 65%\(\全表没读到,只用了证据里的部分\)/);
   });
+});
+
+/** 后端 CONTRIB_INDEXES 的十只(INDEX_UNIVERSES 里有核验过行情代码的七只 + CONTRIB_EXTRA 三只;选择器的清单由响应驱动,前端不自己编一份) */
+const INDEXES = [
+  { id: "hs300", label: "沪深300" }, { id: "a500", label: "中证A500" }, { id: "zz500", label: "中证500" },
+  { id: "zz1000", label: "中证1000" }, { id: "sz50", label: "上证50" }, { id: "kc50", label: "科创50" },
+  { id: "cyb", label: "创业板指" }, { id: "shcomp", label: "上证综指" }, { id: "szcomp", label: "深证成指" },
+  { id: "bj50", label: "北证50" },
+];
+
+test("指数选择器:清单由响应驱动,选中的那项标出来;清单没读到就写清楚,不摆一排点不动的按钮", async () => {
+  await withRenderer(async (r) => {
+    const { IndexPicker, INDEX_PICKER_HINT, IndexContribTab } = await r.load(`${DIR}/IndexContribTab.tsx`);
+    const html = r.html(IndexPicker, { indexes: INDEXES, value: "hs300", onChange: () => {} });
+    const t = textOf(html);
+    assert.match(html, /role="group" aria-label="看哪个指数"/);
+    assert.equal((html.match(/<button/g) ?? []).length, 10, "十只指数一个不少");
+    for (const x of INDEXES) assert.ok(t.includes(x.label), `${x.label} 没画出来`);
+    assert.equal((html.match(/aria-pressed="true"/g) ?? []).length, 1, "只有选中的沪深300 标着 pressed");
+    assert.match(html, /aria-pressed="false"/);
+    // 清单没读到:说清楚,并且不画按钮(点不动的按钮比没有更糟)
+    const empty = textOf(r.html(IndexPicker, { indexes: [], value: undefined, onChange: () => {} }));
+    assert.match(empty, /指数清单这次没读到,下面是默认指数的读数/);
+    assert.doesNotMatch(empty, /<button/);
+    // 分页首屏:换指数的成本写在旁边(成分多的指数要跑十几秒)
+    const { AiPageProvider } = await r.load("/src/core/ai/pageContext.tsx");
+    const Page = () => createElement(AiPageProvider, null, createElement(IndexContribTab, { day: "2026-10-10", refreshNonce: 0, onBusy: () => {} }));
+    const tab = textOf(r.html(Page, {}));
+    assert.match(tab, /指数清单这次没读到,下面是默认指数的读数/, "还在取数时清单是空的,照实说");
+    assert.match(tab, /换指数会重取:权重文件按天缓存,行情批每次现取;成分多的指数\(上证综指 2000 多只\)要跑十几秒/);
+    assert.match(tab, /指数贡献加载中…/);
+    assert.ok(INDEX_PICKER_HINT.includes("十几秒"));
+  });
+});
+
+test("请求契约:换指数 → 第二次请求带 index=(第一次不带);刷新带 refresh=1;当下口径不发 date、云图带 metric", async () => {
+  // SSR 首屏跑不了 effect,所以钉在请求构造这一层:useShortlineView / useNowView 把 index、metric 原样交给 backend
+  const urls: string[] = [];
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    urls.push(String(input));
+    return new Response(JSON.stringify(R), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  try {
+    await backend.shortlineView("index_contrib", { date: "2026-10-10" });
+    await backend.shortlineView("index_contrib", { date: "2026-10-10", index: "shcomp" });
+    await backend.shortlineView("index_contrib", { date: "2026-10-10", index: "shcomp", refresh: true });
+    await backend.shortlineView("shortline_history", { date: "2026-10-10", days: 5 });
+    await backend.shortlineView("market_treemap", { metric: "amount" });
+    await backend.shortlineView("shortline_stock_flow", {});
+  } finally { globalThis.fetch = oldFetch; }
+  assert.equal(urls.length, 6);
+  assert.match(urls[0]!, /^\/api\/view\/index_contrib\?date=2026-10-10$/, "第一次不带 index(用后端的默认指数)");
+  assert.match(urls[1]!, /^\/api\/view\/index_contrib\?date=2026-10-10&index=shcomp$/, "换了指数,第二次带 index=");
+  assert.match(urls[2]!, /refresh=1/, "段头刷新带 refresh=1 现取");
+  assert.match(urls[2]!, /index=shcomp/, "换了指数,刷新那一次照样带 index=");
+  assert.match(urls[3]!, /days=5/);
+  assert.match(urls[4]!, /^\/api\/view\/market_treemap\?metric=amount$/, "云图的面积口径进查询参数");
+  assert.doesNotMatch(urls[4]!, /date=/, "当下口径不发 date(后端本就忽略它)");
+  assert.match(urls[5]!, /^\/api\/view\/shortline_stock_flow\?$/, "资金流分页两个参数都不带");
 });

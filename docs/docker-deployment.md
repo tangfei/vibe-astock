@@ -79,6 +79,7 @@ POSTGRES_IMAGE=docker.m.daocloud.io/library/postgres:17-alpine
 - 库名 / 用户 / 密码在 `.env` 里改:`VRA_PG_USER` / `VRA_PG_PASSWORD` / `VRA_PG_DB`(默认 `vra` 是本机容器的投喂值,**真对外暴露前换强的**)。
 - 想指自己的库:`.env` 里设完整的 `VRA_PG_URL`(优先于拼出来的地址),再把 compose 里的 `db` 服务与 `depends_on` 删掉。
 - 迁移走 `schema_migrations` 表,两边同一套 SQL;**切后端不搬数据** —— 两边的 settings 各自独立(切过去等于安装级默认从头记,页面功能不受影响)。
+- **怎么加一条新迁移**:往 `orchestrator/src/persist/db.ts` 的 `MIGRATIONS` 数组追加一条 `{version, sql}`;SQL 写成两种后端通用(占位符 SQLite `?` / PG `$1`,分后端由 `db.ts` 换);老库重开时自动补跑没见过的版本(记进 `schema_migrations`,幂等)。改完把 `VRA_PG_TEST_URL` 指向一个真库跑门控测试(`orchestrator/test/settings_db.test.ts`,断言版本逐条对上、重开不重复插)——没设变量时 pg 侧跳过,「没跑」不等于「过了」。
 - systemd / 免安装包 / 本机开发路径不设 `VRA_PG_URL`,继续用 SQLite,不需要装任何数据库。
 
 ## 升级

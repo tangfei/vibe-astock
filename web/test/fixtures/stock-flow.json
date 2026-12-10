@@ -1,0 +1,26 @@
+{
+  "_note": "个股资金流视图的夹具(note / timeliness / source / summary 逐字照 orchestrator/src/finance/shortline/stock_flow.ts 的真实输出;行是假数据)。主力净额 = 超大单 + 大单净流入(元),东财盘中口径;停牌 / 无报价的涨跌幅是 null,行业没读到的是 null,成交额 / 总市值没读到也是 null —— 都不填 0。没读到主力净额的票不进榜。",
+  "available": true,
+  "reason": null,
+  "listed_in": 100,
+  "listed_out": 100,
+  "top_in": [
+    { "rank": 1, "code": "600519", "name": "贵州茅台", "industry": "白酒Ⅱ", "main_net": 820000000, "main_pct": 3.1, "change_pct": 1.2, "price": 1480.5, "amount": 2600000000, "mcap": 1860000000000 },
+    { "rank": 2, "code": "300750", "name": "宁德时代", "industry": "电池", "main_net": 540000000, "main_pct": 2.2, "change_pct": -0.8, "price": 210.3, "amount": 2400000000, "mcap": 830000000000 },
+    { "rank": 3, "code": "601899", "name": "紫金矿业", "industry": "工业金属", "main_net": 310000000, "main_pct": null, "change_pct": 2.4, "price": 18.62, "amount": 1500000000, "mcap": 490000000000 },
+    { "rank": 4, "code": "002594", "name": "比亚迪", "industry": "汽车整车", "main_net": 280000000, "main_pct": 1.4, "change_pct": null, "price": null, "amount": null, "mcap": 560000000000 },
+    { "rank": 5, "code": "688111", "name": "金山办公", "industry": null, "main_net": 190000000, "main_pct": 0.9, "change_pct": 3.6, "price": 288.0, "amount": 900000000, "mcap": 130000000000 }
+  ],
+  "top_out": [
+    { "rank": 1, "code": "601318", "name": "中国平安", "industry": "保险Ⅱ", "main_net": -640000000, "main_pct": -2.6, "change_pct": -1.9, "price": 48.2, "amount": 1800000000, "mcap": 870000000000 },
+    { "rank": 2, "code": "600036", "name": "招商银行", "industry": "银行Ⅱ", "main_net": -420000000, "main_pct": -1.8, "change_pct": -0.6, "price": 36.4, "amount": 1200000000, "mcap": 920000000000 },
+    { "rank": 3, "code": "601012", "name": "隆基绿能", "industry": "光伏设备", "main_net": -260000000, "main_pct": null, "change_pct": -3.2, "price": 15.8, "amount": 700000000, "mcap": 120000000000 }
+  ],
+  "snapshot": { "fetched_at": "2026-12-10T02:06:30.000Z", "clock": "10:06", "age_minutes": 2, "cached": false },
+  "summary": "个股资金流榜:流入榜读到主力净额的个股 100 只,流出榜 100 只,流入居前:贵州茅台 +8.2 亿、宁德时代 +5.4 亿、紫金矿业 +3.1 亿,流出居前:中国平安 -6.4 亿、招商银行 -4.2 亿、隆基绿能 -2.6 亿,缺口 2 项(见缺口清单)。",
+  "note": "主力净额 = 超大单 + 大单净流入(元,东财 f62);净占比 = 主力净额占个股成交额的比例(%);涨跌幅 / 最新价 / 成交额 / 总市值同榜给出,行业为东财 f100 口径。流入前十 / 流出前十各按主力净额排;主力净额没读到的个股不进榜(记「缺」,不填 0)。榜描述已发生的资金流读数,不是预测、不是推荐。",
+  "timeliness": "东财资金流页面本身有分钟级延迟;快照 5 分钟内复用(端点自带 5 分钟缓存上限;页面刷新不强制重取),refresh=1 强制现取。快照时刻(北京时间)与已过的分钟数写在结果里,读数要和时效一起看。这一页是当下口径,不随复盘日期变。",
+  "generated_at": "2026-12-10T02:08:30.000Z",
+  "gaps": ["东财行业名(f100)有 1 只没读到:688111(记「缺」,不填 0)", "比亚迪这一轮没有行情(停牌或无报价):涨跌幅、成交额记「缺」"],
+  "source": "东财个股主力净额榜(em_stock_fund_flow_rank:沪深京 A 股 · 主力净额排序 · 页面自带分钟级延迟)"
+}

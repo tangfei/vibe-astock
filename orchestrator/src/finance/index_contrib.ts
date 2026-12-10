@@ -25,19 +25,39 @@ const QUOTE_CODE: Record<string, string> = {
   hs300: "sh000300", sz50: "sh000016", kc50: "sh000688", zz500: "sh000905",
   zz1000: "sh000852", a500: "sh000510", cyb: "sz399006",
 };
-export const CONTRIB_INDEXES = INDEX_UNIVERSES
-  .filter((u) => QUOTE_CODE[u.id])
-  .map((u) => ({ id: u.id, label: u.label, code: u.code, provider: u.provider, quote_code: QUOTE_CODE[u.id]! }));
+
+export interface ContribIndexDef { id: string; label: string; code: string; provider: string; quote_code: string }
+
+/**
+ * 资金流向 tab 加的三个分板块指数:只进指数贡献(CONTRIB_INDEXES),**不进 candidates.ts 的 INDEX_UNIVERSES**
+ * —— 候选池用 cons 成分文件,000001cons / 899050cons 本波没探针,候选池不动。
+ * 🔴 腾讯裸码 000001 会路由成 sz000001 平安银行(SH_INDEX 白名单不含 000001),quote_code 必须显式带交易所前缀;
+ * 北证50 成分是 920xxx(腾讯 bj 前缀),行情没逐一验证过 —— 真取不到时走现有的 missing_quotes / gaps 诚实写出。
+ */
+export const CONTRIB_EXTRA: ContribIndexDef[] = [
+  { id: "shcomp", label: "上证综指", code: "000001", provider: "csi", quote_code: "sh000001" },
+  { id: "szcomp", label: "深证成指", code: "399001", provider: "cni", quote_code: "sz399001" },
+  { id: "bj50", label: "北证50", code: "899050", provider: "csi", quote_code: "bj899050" },
+];
+
+export const CONTRIB_INDEXES: ContribIndexDef[] = [
+  ...INDEX_UNIVERSES
+    .filter((u) => QUOTE_CODE[u.id])
+    .map((u) => ({ id: u.id, label: u.label, code: u.code, provider: u.provider, quote_code: QUOTE_CODE[u.id]! })),
+  ...CONTRIB_EXTRA,
+];
 
 export const INDEX_CONTRIB_SOURCE = "中证 / 国证官网权重文件(index_weights)+ 腾讯批量行情(tx_quotes_batch:指数与成分实时快照)";
 export const INDEX_CONTRIB_NOTE =
   "贡献点 = 成分权重 × 当日涨跌幅(单位:百分点),用来把指数涨跌拆到个股。" +
   "权重是官网月度收盘口径文件(见 weight_as_of),不是实时权重,贡献点是近似分解;权重合计不一定等于 100%(文件舍入、停牌与新股)。" +
   "失真 = 指数涨跌幅 − 成分等权平均涨跌幅:差得远说明涨跌集中在权重股,或权重股拖住了指数。" +
-  "贡献榜是已发生涨跌的分解,不是排序推荐。";
+  "贡献榜是已发生涨跌的分解,不是排序推荐。" +
+  "权重文件按指数来自中证 / 国证官网月度文件;大指数(上证综指 2000+ 成分)一次刷新要跑几十批行情,页面会显示进行中。";
 export const INDEX_CONTRIB_TIMELINESS =
   "指数与成分行情是腾讯实时快照:盘中为此刻(腾讯行情自带秒级到分钟级延迟),收盘后为收盘口径;端点自带 5 分钟缓存,refresh=1 强制现取。" +
-  "权重文件按天缓存(内容每月调整才变)。这一页是当下 / 收盘口径的读数,不随复盘日期变。";
+  "权重文件按天缓存(内容每月调整才变)。这一页是当下 / 收盘口径的读数,不随复盘日期变。" +
+  "权重文件按指数来自中证 / 国证官网月度文件;大指数(上证综指 2000+ 成分)一次刷新要跑几十批行情,页面会显示进行中。";
 
 export interface ContribRow {
   symbol: string; name: string;
@@ -51,6 +71,8 @@ export interface ContribRow {
 }
 export interface IndexContribResult {
   index: { id: string; label: string; code: string; provider: string; quote_code: string };
+  /** 全部可选指数(由 CONTRIB_INDEXES 派生,驱动前端选择器;页面不自编一份) */
+  indexes: { id: string; label: string }[];
   available: boolean;
   reason: string | null;
   weight_as_of: string | null; weight_count: number | null; weight_full: boolean; weight_sum: number | null;
@@ -283,6 +305,7 @@ export async function indexContrib(ctx: ServiceContext, query: Record<string, st
   const available = st.counted > 0;
   return {
     index: { id: idx.id, label: idx.label, code: idx.code, provider: idx.provider, quote_code: idx.quote_code },
+    indexes: CONTRIB_INDEXES.map((u) => ({ id: u.id, label: u.label })),
     available,
     reason: available ? null : gaps.length ? `贡献点一只都没算出来(权重或行情缺口 ${gaps.length} 项)` : "权重文件是空的,也没有行情可拆",
     weight_as_of: wAsOf, weight_count: wCount, weight_full: wFull, weight_sum: wRows.length ? st.weight_sum : null,

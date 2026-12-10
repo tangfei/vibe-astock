@@ -1,0 +1,43 @@
+{
+  "_note": "市场云图视图的夹具(形状照 orchestrator/src/finance/shortline/market_treemap.ts 的 TreemapResult)。面积单位是元(按 metric 取总市值 f20 或成交额 f6);停牌 / 无报价 pct=null 并记 suspended,不当 0;行业名没读到的归「未分组」并写进 gaps,不静默丢。",
+  "available": true,
+  "reason": null,
+  "metric": "total_mv",
+  "universe": "沪深京A股(含北交所)",
+  "groups": [
+    {
+      "industry": "银行Ⅱ", "board_code": "BK0475",
+      "stocks": [
+        { "code": "601398", "name": "工商银行", "pct": 0.4, "area": 2100000000000, "suspended": false },
+        { "code": "600036", "name": "招商银行", "pct": 1.1, "area": 910000000000, "suspended": false },
+        { "code": "000001", "name": "平安银行", "pct": -0.6, "area": 240000000000, "suspended": false }
+      ]
+    },
+    {
+      "industry": "电子", "board_code": "BK1201",
+      "stocks": [
+        { "code": "688981", "name": "中芯国际", "pct": -1.4, "area": 580000000000, "suspended": false },
+        { "code": "601138", "name": "工业富联", "pct": 3.2, "area": 310000000000, "suspended": false },
+        { "code": "603501", "name": "韦尔股份", "pct": 6.8, "area": 92000000000, "suspended": false },
+        { "code": "002371", "name": "北方华创", "pct": 0, "area": 74000000000, "suspended": false },
+        { "code": "300782", "name": "卓胜微", "pct": null, "area": 22000000000, "suspended": true },
+        { "code": "688036", "name": "传音控股", "pct": 2.0, "area": null, "suspended": false }
+      ]
+    },
+    {
+      "industry": "未分组", "board_code": null,
+      "stocks": [
+        { "code": "920002", "name": "北交所样本", "pct": 2.5, "area": 5000000000, "suspended": false }
+      ]
+    }
+  ],
+  "uncategorized": 1,
+  "totals": { "up": 6, "down": 2, "flat": 1, "suspended": 1, "count": 10 },
+  "snapshot": { "fetched_at": "2026-12-10T02:05:00.000Z", "clock": "10:05", "age_minutes": 3, "cached": true },
+  "summary": "市场云图:10 只里涨 6 · 跌 2 · 平 1 · 停牌 / 无报价 1;面积居前 银行Ⅱ(3 只,合计 32,500 亿)。",
+  "note": "面积 = 总市值(f20);颜色 = 当日涨跌幅(f3),红涨绿跌,幅度越深越大,±7% 顶格;停牌 / 无报价灰显并单独计数,不当 0。行业是东财行业(f100),不冒充申万。",
+  "timeliness": "全市场一趟约 60 页(东财串行锁,首趟约 1-2 分钟),服务端 60 秒缓存;行情值随缓存老化,refresh=1 重取。",
+  "generated_at": "2026-12-10T02:08:00.000Z",
+  "gaps": ["行业名没读到 1 只,归在「未分组」里", "传音控股的总市值这一轮没读到:面积记「缺」,不当 0"],
+  "source": "东财全市场 clist(f100 行业分组)+ 东财行业板块清单对名"
+}

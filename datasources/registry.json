@@ -332,6 +332,49 @@
       "cache_max_age_sec": 900
     },
     {
+      "market": [
+        "CN"
+      ],
+      "source": "eastmoney",
+      "compliance": "cn-public",
+      "module": "eastmoney",
+      "symbol_kind": "none",
+      "stages": {},
+      "enabled": true,
+      "id": "em_stock_fund_flow_rank",
+      "title": "个股主力净额榜(沪深京 A 股,流入 / 流出)",
+      "layer": "3 信号",
+      "function": "stock_fund_flow_rank",
+      "mapper": "em_stock_fund_flow_rank",
+      "endpoint_label": "push2/clist 个股主力净额",
+      "args": {
+        "direction": "in",
+        "top_n": 100
+      },
+      "cache_max_age_sec": 300,
+      "notes": "盘中口径;主力净额=超大单+大单净流入(元);direction=in/out;f100 是东财自有行业分类(申万式二/三级);pz=200 上游只回 100;ETF 不覆盖;客观公开榜单,非推荐、非预测"
+    },
+    {
+      "market": [
+        "CN"
+      ],
+      "source": "eastmoney",
+      "compliance": "cn-public",
+      "module": "eastmoney",
+      "symbol_kind": "none",
+      "stages": {},
+      "enabled": true,
+      "id": "em_stock_industry_map",
+      "title": "全市场行业分组(云图:沪深京 A 股 × 东财行业)",
+      "layer": "3 信号",
+      "function": "stock_industry_map",
+      "mapper": "em_stock_industry_map",
+      "endpoint_label": "push2/clist 全市场行业分组",
+      "args": {},
+      "cache_max_age_sec": 1800,
+      "notes": "全市场一趟约 60 页(东财跨进程串行锁下首趟约 60-100 秒);行业名=东财 f100(申万式二/三级),按名字对板块代码;行情值随缓存老化,refresh 重取;停牌记 suspended 不填 0;f100 为空归「未分组」"
+    },
+    {
       "id": "sina_board_flow",
       "title": "板块资金流·新浪(行业 / 概念,当日;东财板块资金流的备源)",
       "layer": "3 信号",

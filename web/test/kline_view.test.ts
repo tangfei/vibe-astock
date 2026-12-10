@@ -143,5 +143,6 @@ test("研究页接上走势卡：走 K 线工具、要序列、切换时丢掉�
   assert.match(card, /aShareCode \? \{ symbol, period, adjust, charts: true \} : \{ symbol, period, charts: true \}/);
   assert.match(card, /backend\.runTool<unknown>\("kline", body, ctl\.signal\)/);
   assert.match(card, /return \(\) => ctl\.abort\(\)/);
-  assert.match(chart, /CandlestickChart, GridComponent/, "K 线图要按需注册，否则画出来是空白");
+  // 同一次 echarts.use([...]) 里注册:市场云图加了 TreemapChart,中间隔着它也算按需注册
+  assert.match(chart, /echarts\.use\(\[[\s\S]*?CandlestickChart[\s\S]*?GridComponent/, "K 线图要按需注册，否则画出来是空白");
 });

@@ -302,6 +302,76 @@ def em_board_fund_flow(result: dict, ctx: dict) -> dict:
     return out(evs, extra=extra)
 
 
+def em_stock_fund_flow_rank(result: dict, ctx: dict) -> dict:
+    """个股主力净额榜(in / out):每股一条证据(record_key = 代码,note = 行业 + 名次)。
+
+    源没给的字段进 missing,**不写 0**(审计第三轮 B3:0 元 / 0% 看着像真数);
+    行数少于 expected(分页中途断)标 partial —— 榜只取了半份就说出来,不冒充全榜。
+    ⚠️ 客观公开榜单,证据只写已发生的读数(主力净额、名次),不荐股、不预测。
+    """
+    rows = (result or {}).get("rows") or []
+    if not rows:
+        return empty("个股资金流榜为空(上游一页都没回)")
+    direction = str(result.get("direction") or ctx["args"].get("direction") or "in")
+    label = "净流入榜" if direction == "in" else "净流出榜"
+    day = today_str()
+    total = result.get("total") or 0
+    mctx = {**ctx, "symbol": "MARKET", "market": "CN"}
+    specs = [("main_net", "main_net", "元"), ("main_pct", "main_pct", "%"), ("change_pct", "change_pct", "%"),
+             ("price", "price", "元"), ("amount", "amount", "元"), ("mcap", "mcap", "元"), ("industry", "industry", "text")]
+    evs = rows_fields(mctx, rows, specs, period_of=lambda r: day, key_of=lambda r: str(r.get("code")),
+                      note_of=lambda r: f"{r.get('name')}({r.get('code')});{'行业=' + str(r['industry']) if r.get('industry') else '行业没取到'};"
+                                        f"{label}第 {r.get('rank')} 名(全市场 {total} 只)")
+    missing: list[dict] = []
+    for r in rows:
+        for key, field, what in (("main_net", "main_net", "主力净额没取到"), ("main_pct", "main_pct", "主力净占比没取到"),
+                                 ("change_pct", "change_pct", "涨跌幅没取到"), ("price", "price", "价格没取到"),
+                                 ("amount", "amount", "成交额没取到"), ("mcap", "mcap", "总市值没取到")):
+            if to_float(r.get(key)) is None:
+                missing.append({"field": field, "period": day, "reason": f"第 {r.get('rank')} 名 {r.get('code')}:{what}"})
+        if not str(r.get("industry") or "").strip():
+            missing.append({"field": "industry", "period": day, "reason": f"第 {r.get('rank')} 名 {r.get('code')}:行业(f100)没取到"})
+    want = result.get("expected")
+    if isinstance(want, int) and len(rows) < want:
+        missing.append({"field": "main_net", "period": day, "reason": f"上游共 {total} 只,应取 {want} 名,分页中途断了,只拿到 {len(rows)} 名"})
+    return out(evs, extra={"direction": direction, "total": total, "expected": want, "returned": len(rows)},
+               missing=missing, status="partial" if missing else None)
+
+
+def em_stock_industry_map(result: dict, ctx: dict) -> dict:
+    """全市场行业分组(云图):整份分组与合计放 extra.groups / extra.totals(视图从这里取);
+    证据 = 总只数 + 涨跌停家数 + 每组一条(record_key = 板块代码或对不上的行业名)。
+
+    停牌 / 无报价 → pct=None 记 suspended,不填 0、不进 up / down / flat;
+    f100 为空归「未分组」组,在 totals.uncategorized 里可数;板块清单没取到写明原因,不冒充对上了。
+    """
+    groups = (result or {}).get("groups") or []
+    totals = (result or {}).get("totals") or {}
+    count = totals.get("count")
+    if not groups or not count:
+        return empty("行业云图为空(全市场列表一只都没回)")
+    day = today_str()
+    mctx = {**ctx, "symbol": "MARKET", "market": "CN"}
+    evs = [ev(mctx, "industry_map_count", count, "只", day, currency="n/a", note="沪深京 A 股全市场(含北交所)")]
+    for g in groups:
+        stocks = g.get("stocks") or []
+        evs.append(ev(mctx, "industry_map_group", str(g.get("industry") or ""), "text", day, currency="n/a",
+                      record_key=str(g.get("board_code") or g.get("industry")), note=f"板块代码={g.get('board_code') or '没对上'};{len(stocks)} 只"))
+    for key, field in (("up", "industry_map_up_count"), ("down", "industry_map_down_count"),
+                       ("flat", "industry_map_flat_count"), ("suspended", "industry_map_suspended_count")):
+        v = totals.get(key)
+        if v is not None:
+            evs.append(ev(mctx, field, v, "只", day, currency="n/a"))
+    missing: list[dict] = []
+    if (result or {}).get("status") == "partial":
+        missing.append({"field": "industry_map_count", "period": day, "reason": f"全市场分页没取完:上游共 {result.get('total')} 只,只拿到 {count} 只"})
+    if (result or {}).get("board_note"):
+        missing.append({"field": "industry_map_group", "period": day, "reason": str(result["board_note"])})
+    return out(evs, extra={"groups": groups, "totals": totals, "total": count, "board_count": (result or {}).get("board_count"),
+                           "board_note": (result or {}).get("board_note")},
+               missing=missing, status="partial" if missing else None)
+
+
 def em_daily_dragon_tiger(result: dict, ctx: dict) -> dict:
     stocks = (result or {}).get("stocks") or []
     day = (result or {}).get("date") or today_str()

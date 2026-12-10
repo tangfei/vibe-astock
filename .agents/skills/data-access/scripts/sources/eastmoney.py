@@ -803,6 +803,115 @@ def market_turnover_rank(top_n: int = 20) -> dict:
     return {"total": max(total, len(items)), "returned": len(rows), "expected": min(top_n, total) if total else None, "rows": rows}
 
 
+# ---------- 个股主力净额榜 / 全市场行业分组(盯盘:资金流向 / 市场云图) ----------
+def _clist_paged(base: dict, top_n: int) -> tuple[list, int, Optional[int]]:
+    """clist 分页取数,纪律逐字照 board_fund_flow:页大小以**第一页实际回了多少**为准
+    (实测请求 pz=200、上游每页只回 100),空页 / 短页停,不假设上游认我们请求的 pz。
+
+    返回 (items[:top_n], total, expected);expected = min(top_n, total),行数少于它就是半份(调用方 / 映射层标 partial)。
+    """
+    def page(pn: int):
+        d = _push2_json("/api/qt/clist/get", params={**base, "pn": str(pn)}, headers={"User-Agent": UA}, timeout=15).get("data") or {}
+        return (d.get("diff") or []), int(d.get("total") or 0)
+
+    items, total = page(1)
+    page_size = len(items) or 1
+    pn = 2
+    while len(items) < top_n and not (total and len(items) >= total):
+        more, _ = page(pn)
+        if not more:
+            break
+        items += more
+        pn += 1
+        if len(more) < page_size:   # 不满一页 = 最后一页
+            break
+    expected = min(top_n, total) if total else None
+    total = max(total, len(items))
+    return items[:top_n], total, expected
+
+
+def stock_fund_flow_rank(direction: str = "in", top_n: int = 100) -> dict:
+    """个股主力净额榜(沪深京 A 股,东财行情中心同款口径):direction=in 净流入榜 / out 净流出榜,按主力净额(f62)排序。
+
+    主力净额 = 超大单 + 大单净流入(元);f184 = 主力净占比(%)= f62 / f6 × 100;四档净额(超大 / 大 / 中 / 小)一并带回。
+    盘中口径,ETF 不覆盖。⚠️ 客观公开榜单,只做客观展示 —— 非推荐、非预测、不评分。
+    🔴 分页纪律照 board_fund_flow:行数少于 min(top_n, total) 就是半份 → status=partial(映射层记缺口,不冒充取全)。
+    """
+    if direction not in ("in", "out"):
+        raise ValueError(f"direction 须为 in / out,收到 {direction!r}")
+    top_n = max(1, int(top_n))
+    base = {"pz": "200", "po": "1" if direction == "in" else "0", "np": "1", "fltt": "2", "invt": "2", "fid": "f62",
+            "fs": _A_SHARE_FS, "fields": "f12,f14,f2,f3,f6,f20,f62,f184,f66,f72,f78,f84,f100"}
+    items, total, expected = _clist_paged(base, top_n)
+    rows = [{"rank": i + 1, "code": str(it.get("f12") or ""), "name": it.get("f14") or "", "industry": it.get("f100") or "",
+             "price": it.get("f2"), "change_pct": it.get("f3"), "amount": it.get("f6"), "mcap": it.get("f20"),
+             "main_net": it.get("f62"), "main_pct": it.get("f184"),
+             "super_large_net": it.get("f66"), "large_net": it.get("f72"), "medium_net": it.get("f78"), "small_net": it.get("f84")}
+            for i, it in enumerate(items)]
+    short = expected is not None and len(rows) < expected
+    return {"direction": direction, "top_n": top_n, "total": total, "expected": expected, "rows": rows, "status": "partial" if short else "ok"}
+
+
+#: 全市场一趟的翻页上限:现沪深京 A 约 6 千只(2026-12-10 探针 total=5935),留一倍余量;
+#: 真到上限被截断时,取到的只数 < 上游 total 会看出来(标 partial),不会静默冒充全量。
+_MARKET_FULL_LIMIT = 12_000
+#: f100 行业名为空的股票归这组:可数、不静默丢
+_UNCATEGORIZED = "未分组"
+#: 行业板块清单的 fs(东财自有行业分类,2026-12-10 探针 total=496;不是 ~86 —— 含多级)
+_BOARD_LIST_FS = "m:90+t:2"
+
+
+def stock_industry_map() -> dict:
+    """全市场行业分组(云图用):沪深京 A 全市场 clist 一趟(约 60 页 × 100,东财跨进程串行锁下首趟约 60-100 秒)
+    按 f100 行业名分组;再取一次行业板块清单(m:90+t:2,约 496 个)把组名对到板块代码,对不上 = None。
+
+    🔴 停牌 / 无报价:涨跌幅读不到 → pct=None + 记 suspended,**不填 0、不进 up / down / flat**。
+    f100 为空的归「未分组」组,在 totals.uncategorized 里可数,不静默丢。
+    行业名是东财自有分类(申万式二 / 三级,带「Ⅱ」),对板块清单按名字匹配,不冒充申万。
+    """
+    base = {"pz": "200", "po": "1", "np": "1", "fltt": "2", "invt": "2", "fid": "f62", "fs": _A_SHARE_FS,
+            "fields": "f12,f14,f2,f3,f6,f20,f62,f100"}
+    items, total, expected = _clist_paged(base, _MARKET_FULL_LIMIT)
+    boards: list = []
+    board_note: Optional[str] = None
+    try:
+        boards, _bt, bexpected = _clist_paged({**base, "fid": "f3", "fs": _BOARD_LIST_FS, "fields": "f12,f14"}, _MARKET_FULL_LIMIT)
+        if bexpected is not None and len(boards) < bexpected:
+            board_note = f"板块清单分页中途断了(应取 {bexpected} 个,只拿到 {len(boards)} 个),部分组对不上板块代码"
+    except Exception as e:  # noqa: BLE001  板块清单没取到不拖垮全市场分组:板块代码留空,写明原因
+        board_note = f"行业板块清单没取到({type(e).__name__}),板块代码留空"
+    name_to_code: dict[str, str] = {}
+    for b in boards:
+        code, name = str(b.get("f12") or ""), str(b.get("f14") or "")
+        if code and name:
+            name_to_code.setdefault(name, code)
+    groups: dict[str, list] = {}
+    up = down = flat = suspended = 0
+    for it in items:
+        pct = _num_or_none(it.get("f3"))
+        stock = {"code": str(it.get("f12") or ""), "name": it.get("f14") or "", "pct": pct,
+                 "mcap": _num_or_none(it.get("f20")), "amount": _num_or_none(it.get("f6")), "main_net": _num_or_none(it.get("f62")),
+                 "suspended": pct is None}
+        if pct is None:
+            suspended += 1
+        elif pct > 0:
+            up += 1
+        elif pct < 0:
+            down += 1
+        else:
+            flat += 1
+        groups.setdefault(str(it.get("f100") or "").strip() or _UNCATEGORIZED, []).append(stock)
+    out_groups: list[dict] = [{"industry": ind, "board_code": name_to_code.get(ind), "stocks": stocks} for ind, stocks in groups.items()]
+    # 组按合计市值降序(云图的面积口径),同市值按只数、再按名字 —— 顺序稳定,前端可再排
+    out_groups.sort(key=lambda g: (-sum(s["mcap"] or 0 for s in g["stocks"]), -len(g["stocks"]), g["industry"]))
+    totals = {"up": up, "down": down, "flat": flat, "suspended": suspended, "count": len(items),
+              "uncategorized": len(groups.get(_UNCATEGORIZED, []))}
+    short = (expected is not None and len(items) < expected) or bool(total and len(items) < total)
+    # total = 上游声称的只数;fetched = 实际拿到的。分页断了两个数对不上,映射层据此标 partial
+    return {"groups": out_groups, "totals": totals, "total": total, "fetched": len(items), "board_count": len(boards),
+            "board_note": board_note, "expected": expected, "status": "partial" if short else "ok"}
+
+
 # ---------- 复盘:全市场涨跌分布 / 三所家数与成交额 / 主要指数中长线 / 全市场两融 ----------
 def _zdfb_label(k: int) -> str:
     """东财涨跌分布的档位 → 中文。

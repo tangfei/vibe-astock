@@ -19,8 +19,11 @@ export const router = createBrowserRouter([
     children: [
       { path: "/", element: <Home /> },
       { path: "/watch", lazy: async () => ({ Component: (await import("@/pages/Watch")).Watch }) },
-      // 竞价与盘中在侧栏里是单独一项,地址写死(不用 :tab),侧栏和首页目录都认得出它
+      // 竞价与盘中在侧栏、README 栏目表、首页目录里都是单独一项,地址写死(静态路由,侧栏和首页目录都认得出它)。
+      // 资金流向 / 市场云图是页面里的分页,不占侧栏(nav.ts 的规矩:页面里的小分类只在页面里切),
+      // 所以走 /watch/:tab —— 和 /shortline/:tab、/journal/:tab、/intel/:tab 同款,不必跟着进侧栏和 README 栏目表。
       { path: "/watch/intraday", lazy: async () => ({ Component: (await import("@/pages/Watch")).Watch }) },
+      { path: "/watch/:tab", lazy: async () => ({ Component: (await import("@/pages/Watch")).Watch }) },
       { path: "/shortline", lazy: async () => ({ Component: (await import("@/pages/Shortline")).Shortline }) },
       { path: "/shortline/:tab", lazy: async () => ({ Component: (await import("@/pages/Shortline")).Shortline }) },
       { path: "/journal", lazy: async () => ({ Component: (await import("@/pages/Journal")).Journal }) },

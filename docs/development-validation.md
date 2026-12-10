@@ -29,6 +29,11 @@ npm run build --prefix web
 
 逐项检查退出码，不能把最后一项成功当作前面全部成功。平台跳过项、构建警告单独记载。
 
+动了数据源或数据库以后，还有两条容易漏掉的门槛：
+
+- 改了 `datasources/registry.json` 要重跑 `python datasources/gen_catalog.py`（虚拟环境里）重生成 `datasources/CATALOG.md`——它是生成物，不手改。`orchestrator/test/registry.test.ts` 把 CATALOG 与注册表**逐 id 比对**（不只核标题里的数字），`orchestrator/test/readme_numbers.test.ts` 还钉着 README 的端点数与层数——端点数一变，注册表、CATALOG、README 三处要一起改。
+- PostgreSQL 后端的测试要 `VRA_PG_TEST_URL` 指向一个真库才跑（`orchestrator/test/settings_db.test.ts`），没设时 pg 侧整个跳过——「没跑」不等于「过了」。改了 `orchestrator/src/persist/db.ts` 的 `MIGRATIONS` 之后，指一个一次性的库跑一遍再说验过。
+
 `python -m mypy` 是 Python 类型检查，配置在仓库根目录 `mypy.ini`。mypy 不随产品安装，开发机装一次：
 `python -m pip install mypy==2.4.0`（与 CI 同版本）。
 

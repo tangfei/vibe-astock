@@ -250,6 +250,8 @@ export interface IndexContribRow {
 }
 export interface IndexContribResult {
   index: { id: string; label: string; code: string; provider: string; quote_code: string };
+  /** 可选的指数清单(后端 CONTRIB_INDEXES 派生),驱动指数选择器;没给就不画选择器,不自己编一份 */
+  indexes?: { id: string; label: string }[];
   available: boolean;
   reason: string | null;
   weight_as_of: string | null; weight_count: number | null; weight_full: boolean; weight_sum: number | null;
@@ -296,6 +298,85 @@ export interface BoardFlowResult {
   listed: number;
   top_in: BoardFlowRow[];
   top_out: BoardFlowRow[];
+  snapshot: BoardFlowSnapshot;
+  summary: string; note: string; timeliness: string;
+  generated_at: string; gaps: string[]; source: string;
+}
+
+// ---------------------------------------------------------------- 个股资金流 · 主力净额榜(orchestrator/src/finance/shortline/stock_flow.ts)
+export interface StockFlowRow {
+  rank: number;
+  code: string;
+  name: string;
+  /** 东财行业名(f100,申万式二 / 三级);没读到是 null,不编一个 */
+  industry: string | null;
+  /** 主力净额(元)= 超大单 + 大单净流入;进榜的都是读到了的 */
+  main_net: number;
+  /** 主力净占比(%);没读到是 null */
+  main_pct: number | null;
+  /** 当日涨跌幅(%);停牌无报价是 null */
+  change_pct: number | null;
+  /** 现价(元);没读到是 null */
+  price: number | null;
+  /** 成交额(元);没读到是 null */
+  amount: number | null;
+  /** 总市值(元);没读到是 null */
+  mcap: number | null;
+}
+export interface StockFlowResult {
+  available: boolean;
+  reason: string | null;
+  /** 读到主力净额的只数:流入榜 / 流出榜各多少(一头失败另一头仍显示) */
+  listed_in: number;
+  listed_out: number;
+  top_in: StockFlowRow[];
+  top_out: StockFlowRow[];
+  /** 快照时效:和板块资金流同一套字段(时刻 · 已过几分钟 · 复用还是现取) */
+  snapshot: BoardFlowSnapshot;
+  summary: string; note: string; timeliness: string;
+  generated_at: string; gaps: string[]; source: string;
+}
+
+// ---------------------------------------------------------------- 市场云图(orchestrator/src/finance/shortline/market_treemap.ts)
+/** 云图的面积口径:总市值(f20)或成交额(f6);单位都是元 */
+export type TreemapMetric = "total_mv" | "amount";
+export interface TreemapStock {
+  code: string;
+  name: string;
+  /** 当日涨跌幅(%);停牌 / 无报价是 null —— 灰显 + 单独计数,不当 0 */
+  pct: number | null;
+  /** 面积(元):按 metric 取总市值或成交额;没读到是 null */
+  area: number | null;
+  /** 停牌 / 没有报价 */
+  suspended: boolean;
+}
+export interface TreemapGroup {
+  /** 东财行业名(f100);行业名没读到的归进「未分组」 */
+  industry: string;
+  /** 对上板块清单里的东财板块代码(BKxxxx);没对上或行业是「未分组」时是 null */
+  board_code: string | null;
+  stocks: TreemapStock[];
+}
+export interface TreemapTotals {
+  up: number | null;
+  down: number | null;
+  flat: number | null;
+  /** 停牌 / 无报价的只数(和 up / down / flat 分开计,不混进平盘);一只都没读到时是 null,不写 0 */
+  suspended: number | null;
+  /** 读到只数合计;没读到是 null */
+  count: number | null;
+}
+export interface TreemapResult {
+  available: boolean;
+  reason: string | null;
+  /** 这次用的是哪个面积口径 */
+  metric: TreemapMetric;
+  /** 口径范围,照实写在页面上(沪深京 A 股,含北交所) */
+  universe: string;
+  groups: TreemapGroup[];
+  /** 行业名没读到的只数;后端没给这一项时页面不提,缺口照旧写在 gaps 里 */
+  uncategorized?: number | null;
+  totals: TreemapTotals;
   snapshot: BoardFlowSnapshot;
   summary: string; note: string; timeliness: string;
   generated_at: string; gaps: string[]; source: string;
