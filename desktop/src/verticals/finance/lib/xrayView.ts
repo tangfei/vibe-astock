@@ -280,7 +280,7 @@ export function correlationOption(g: XrayGroup, p: ChartPalette): Obj | null {
     visualMap: {
       type: "continuous", min: -1, max: 1, calculable: false, orient: "horizontal", left: "center", bottom: 0,
       itemHeight: 140, itemWidth: 10, text: ["1", "-1"], textStyle: { color: p.text, fontSize: 11 },
-      inRange: { color: ["#3b82f6", p.neutral, p.primary] },
+      inRange: { color: [p.benchmark, p.neutral, p.primary] },
     },
     series: [{
       type: "heatmap", data, itemStyle: { borderColor: p.grid, borderWidth: 1 },

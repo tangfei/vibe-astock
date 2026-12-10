@@ -297,7 +297,7 @@ export function appendixMarkdown(v: BacktestView): string {
 
 export interface ChartPalette {
   text: string; grid: string; axis: string; strong: string;
-  primary: string; benchmark: string; rise: string; fall: string; neutral: string;
+  primary: string; primarySoft: string; benchmark: string; rise: string; fall: string; neutral: string;
   tooltipBg: string; tooltipText: string;
 }
 

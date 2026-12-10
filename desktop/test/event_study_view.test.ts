@@ -6,7 +6,7 @@ import type { ChartPalette } from "../src/verticals/finance/lib/backtestView.ts"
 import { EVENT_BENCHMARK, eventContextText, eventDateLabel, eventFlags, eventKindsFor, eventOption, parseEvents, summaryRows, type EventView } from "../src/verticals/finance/lib/eventStudyView.ts";
 
 const P: ChartPalette = {
-  text: "T", grid: "G", axis: "A", strong: "S", primary: "P", benchmark: "B",
+  text: "T", grid: "G", axis: "A", strong: "S", primary: "P", primarySoft: "PS", benchmark: "B",
   rise: "RED", fall: "GREEN", neutral: "N", tooltipBg: "TB", tooltipText: "TT",
 };
 type Obj = Record<string, any>;

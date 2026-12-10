@@ -6,7 +6,7 @@ import type { ChartPalette } from "../src/verticals/finance/lib/backtestView.ts"
 import { parsePerf, pctSigned, perfContextText, perfOption } from "../src/verticals/finance/lib/perfView.ts";
 
 const P: ChartPalette = {
-  text: "T", grid: "G", axis: "A", strong: "S", primary: "P", benchmark: "B",
+  text: "T", grid: "G", axis: "A", strong: "S", primary: "P", primarySoft: "PS", benchmark: "B",
   rise: "RED", fall: "GREEN", neutral: "N", tooltipBg: "TB", tooltipText: "TT",
 };
 type Obj = Record<string, any>;

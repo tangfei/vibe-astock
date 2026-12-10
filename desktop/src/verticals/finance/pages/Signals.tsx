@@ -8,6 +8,7 @@ import { useAiPage } from "../../../core/ai/pageContext";
 import { useArchiveThenRefresh } from "../../../core/data/useArchiveThenRefresh";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { EChart } from "@/components/ui/EChart";
+import { tooltipStyle, usePalette } from "@/components/ui/chartPalette";
 import { api, type GpuRentData, type GpuSpot, type ForwardMonth } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -16,15 +17,10 @@ const TABS = [
   { key: "gpu-rent", label: "GPU租金", icon: Thermometer, desc: "近一年走势 + 现货中位价 + 远期资金预期" },
 ];
 
-// 各型号折线颜色（主题橙留给旗舰 B200；中性灰文字两种主题下都可读）
+// 各型号折线颜色是分类色（旗舰 B200 固定橙，型号之间要分得开），不随主题变；
+// 轴、网格、tooltip、当前项一律走 usePalette() 的主题令牌，换主题图跟着换。
 const GPU_COLORS: Record<string, string> = {
   "B200": "#f97316", "H100 SXM": "#0ea5e9", "A100 SXM4": "#a78bfa",
-};
-const AXIS_COLOR = "#78716c";
-const SPLIT_COLOR = "rgba(120,113,108,.18)";
-const TOOLTIP_STYLE = {
-  backgroundColor: "rgba(28,25,23,.92)", borderColor: "rgba(120,113,108,.3)",
-  textStyle: { color: "#e7e5e4", fontSize: 12 },
 };
 
 // 数据是旧值回填（本轮抓取失败）时的提示徽标
@@ -92,6 +88,7 @@ function SpotCard({ g }: { g: GpuSpot }) {
 
 // 远期单月：一句话总结 + 概率分布柱图
 function ForwardMonthPanel({ m }: { m: ForwardMonth }) {
+  const p = usePalette();
   const im = m.implied_median;
   const impliedText = !im ? null
     : im.bound === "exact" ? `$${im.value.toFixed(2)}`
@@ -102,29 +99,29 @@ function ForwardMonthPanel({ m }: { m: ForwardMonth }) {
   const option = useMemo(() => ({
     grid: { left: 44, right: 16, top: 24, bottom: 44 },
     tooltip: {
-      trigger: "axis" as const, ...TOOLTIP_STYLE,
+      trigger: "axis" as const, ...tooltipStyle(p),
       valueFormatter: (v: unknown) => `${v}%`,
     },
     xAxis: {
       type: "category" as const,
       data: m.distribution.map((b) => b.label),
-      axisLabel: { color: AXIS_COLOR, fontSize: 10, rotate: 32 },
-      axisLine: { lineStyle: { color: SPLIT_COLOR } },
+      axisLabel: { color: p.text, fontSize: 10, rotate: 32 },
+      axisLine: { lineStyle: { color: p.grid } },
       axisTick: { show: false },
     },
     yAxis: {
       type: "value" as const,
-      axisLabel: { color: AXIS_COLOR, fontSize: 10, formatter: "{value}%" },
-      splitLine: { lineStyle: { color: SPLIT_COLOR } },
+      axisLabel: { color: p.text, fontSize: 10, formatter: "{value}%" },
+      splitLine: { lineStyle: { color: p.grid } },
     },
     series: [{
       name: "概率", type: "bar" as const, barMaxWidth: 34,
       data: m.distribution.map((b, i) => ({
         value: +(b.p * 100).toFixed(1),
-        itemStyle: { color: i === mlIndex ? "#f97316" : "rgba(249,115,22,.32)", borderRadius: [4, 4, 0, 0] },
+        itemStyle: { color: i === mlIndex ? p.primary : p.primarySoft, borderRadius: [4, 4, 0, 0] },
       })),
     }],
-  }), [m, mlIndex]);
+  }), [m, mlIndex, p]);
 
   return (
     <div>
@@ -148,6 +145,7 @@ function ForwardMonthPanel({ m }: { m: ForwardMonth }) {
 
 function GpuRentPanel() {
   const [activeMonth, setActiveMonth] = useState(0);
+  const p = usePalette();
 
   // 打开先给存档、后台再刷（见 core/data/useArchiveThenRefresh）：
   // 这一页要拉一年曲线 + 三张卡的挂单数 + 十几个远期合约，干等好几十秒没有必要。
@@ -174,24 +172,24 @@ function GpuRentPanel() {
       }));
     return {
       grid: { left: 44, right: 20, top: 40, bottom: 28 },
-      legend: { top: 4, textStyle: { color: AXIS_COLOR, fontSize: 11 }, itemWidth: 16 },
+      legend: { top: 4, textStyle: { color: p.text, fontSize: 11 }, itemWidth: 16 },
       tooltip: {
-        trigger: "axis" as const, ...TOOLTIP_STYLE,
+        trigger: "axis" as const, ...tooltipStyle(p),
         valueFormatter: (v: unknown) => (typeof v === "number" ? `$${v.toFixed(2)}` : `${v}`),
       },
       xAxis: {
         type: "time" as const,
-        axisLabel: { color: AXIS_COLOR, fontSize: 10 },
-        axisLine: { lineStyle: { color: SPLIT_COLOR } },
+        axisLabel: { color: p.text, fontSize: 10 },
+        axisLine: { lineStyle: { color: p.grid } },
       },
       yAxis: {
         type: "value" as const,
-        axisLabel: { color: AXIS_COLOR, fontSize: 10, formatter: "${value}" },
-        splitLine: { lineStyle: { color: SPLIT_COLOR } },
+        axisLabel: { color: p.text, fontSize: 10, formatter: "${value}" },
+        splitLine: { lineStyle: { color: p.grid } },
       },
       series,
     };
-  }, [histGpus]);
+  }, [histGpus, p]);
 
   const settledText = (fw?.settled || [])
     .map((s) => `${s.month} 实际落在 ${s.lo != null && s.hi != null ? `$${s.lo}~${s.hi}` : s.lo != null ? `≥$${s.lo}` : `<$${s.hi}`} 档`)
@@ -220,36 +218,36 @@ function GpuRentPanel() {
     });
     return {
       grid: { left: 44, right: 20, top: 34, bottom: 28 },
-      legend: { top: 2, textStyle: { color: AXIS_COLOR, fontSize: 11 }, itemWidth: 16 },
+      legend: { top: 2, textStyle: { color: p.text, fontSize: 11 }, itemWidth: 16 },
       tooltip: {
-        trigger: "axis" as const, ...TOOLTIP_STYLE,
+        trigger: "axis" as const, ...tooltipStyle(p),
         valueFormatter: (v: unknown) => (typeof v === "number" ? `$${v.toFixed(2)}` : "—"),
       },
       xAxis: {
         type: "category" as const, data: cats,
-        axisLabel: { color: AXIS_COLOR, fontSize: 10, rotate: 28 },
-        axisLine: { lineStyle: { color: SPLIT_COLOR } },
+        axisLabel: { color: p.text, fontSize: 10, rotate: 28 },
+        axisLine: { lineStyle: { color: p.grid } },
         axisTick: { show: false },
       },
       yAxis: {
         type: "value" as const, scale: true,
-        axisLabel: { color: AXIS_COLOR, fontSize: 10, formatter: "${value}" },
-        splitLine: { lineStyle: { color: SPLIT_COLOR } },
+        axisLabel: { color: p.text, fontSize: 10, formatter: "${value}" },
+        splitLine: { lineStyle: { color: p.grid } },
       },
       series: [
         {
           name: "已结算月实际（区间中点）", type: "line" as const, data: actualData,
           symbol: "circle", symbolSize: 7, lineStyle: { width: 2 },
-          itemStyle: { color: "#8095b5" }, connectNulls: false,
+          itemStyle: { color: p.benchmark }, connectNulls: false,
         },
         {
           name: "市场预期中位", type: "line" as const, data: expectedData,
           symbol: "circle", symbolSize: 5, lineStyle: { width: 2, type: "dashed" as const },
-          itemStyle: { color: "#f97316" }, connectNulls: false,
+          itemStyle: { color: p.primary }, connectNulls: false,
         },
       ],
     };
-  }, [fw, months]);
+  }, [fw, months, p]);
   const hasCurve = months.some((m) => m.implied_median?.bound === "exact");
 
   return (

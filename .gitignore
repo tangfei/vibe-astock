@@ -25,3 +25,6 @@ dist/
 .DS_Store
 *.log
 .runtime/
+
+# finesse 构建记录（本机记忆，不是项目资产；坐标戳在 index.css 首行）
+.finesse/

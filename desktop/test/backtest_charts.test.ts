@@ -10,7 +10,7 @@ import {
 } from "../src/verticals/finance/lib/backtestView.ts";
 
 const P: ChartPalette = {
-  text: "T", grid: "G", axis: "A", strong: "S", primary: "P", benchmark: "B",
+  text: "T", grid: "G", axis: "A", strong: "S", primary: "P", primarySoft: "PS", benchmark: "B",
   rise: "RED", fall: "GREEN", neutral: "N", tooltipBg: "TB", tooltipText: "TT",
 };
 

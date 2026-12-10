@@ -19,6 +19,7 @@ export function readPalette(): ChartPalette {
     axis: token(s, "--chart-axis", "rgba(120,113,108,.3)"),
     strong: token(s, "--foreground", "#e7e5e4"),
     primary: token(s, "--primary", "#f97316"),
+    primarySoft: token(s, "--primary", "#f97316", 0.32),
     benchmark: token(s, "--muted-foreground", "#a8a29e"),
     rise: token(s, "--danger", "#ef4444"),
     fall: token(s, "--success", "#22c55e"),
@@ -26,6 +27,11 @@ export function readPalette(): ChartPalette {
     tooltipBg: token(s, "--card", "rgba(28,25,23,.92)", 0.96),
     tooltipText: token(s, "--foreground", "#e7e5e4"),
   };
+}
+
+/** ECharts tooltip 的通用形状（与 backtestView 的 tooltip() 同款）：颜色全部取自调色板，随主题换。 */
+export function tooltipStyle(p: ChartPalette): Record<string, unknown> {
+  return { backgroundColor: p.tooltipBg, borderColor: p.axis, textStyle: { color: p.tooltipText, fontSize: 12 } };
 }
 
 /** 主题切换只改 <html> 的类名；图表配置要跟着重算，否则换了主题图还是旧颜色。 */

@@ -3,6 +3,9 @@ import { useEffect, useRef, useState } from "react";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { backend, type BrandingConfig } from "@/lib/backend";
 import { BRAND_MARK, PRODUCT_TAGLINE } from "@/lib/brand";
+import { THEMES } from "@/lib/themes";
+import { useTheme } from "@/hooks/useTheme";
+import { cn } from "@/lib/utils";
 
 /** 和后端 branding.ts 同口径:png / jpeg / svg+xml,解码前按 base64 估上限 */
 const LOGO_MAX = 256 * 1024;
@@ -21,6 +24,8 @@ export function BrandingCard() {
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  // 主题不走「保存」：点一下立即生效，记在这台浏览器的 localStorage 里
+  const { theme, setTheme } = useTheme();
 
   useEffect(() => {
     backend.branding().then((b) => { setName(b.name); setAccent(b.accent); setTagline(b.tagline); setLogo(b.logo); }).catch(() => {});
@@ -78,6 +83,32 @@ export function BrandingCard() {
         <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/svg+xml" className="hidden" onChange={(e) => pickFile(e.target.files?.[0])} />
         <button type="button" onClick={() => fileRef.current?.click()} className="rounded-lg border border-border/60 px-3 py-1.5 text-xs hover:bg-muted/50">选择 logo(png / jpeg / svg,≤ 256 KB)</button>
         {logo && <button type="button" onClick={() => setLogo(null)} className="inline-flex items-center gap-1 rounded-lg border border-border/60 px-3 py-1.5 text-xs hover:bg-muted/50"><X className="h-3 w-3" />清除</button>}
+      </div>
+      <div className="mt-4">
+        <p className="mb-0.5 text-xs font-medium">主题外观</p>
+        <p className="mb-2 text-[11px] text-muted-foreground">整套配色，点一下立即生效；记在这台浏览器里，不用保存。图表和图表里的字也跟着换。</p>
+        <div role="radiogroup" aria-label="主题外观" className="grid gap-2 sm:grid-cols-2">
+          {THEMES.map((t) => {
+            const active = theme.id === t.id;
+            return (
+              <button key={t.id} type="button" role="radio" aria-checked={active} onClick={() => setTheme(t.id)}
+                className={cn("flex items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors",
+                  active ? "border-primary bg-primary/10" : "border-border/60 hover:bg-muted/50")}>
+                <span className="flex shrink-0 overflow-hidden rounded border border-border/60" aria-hidden="true">
+                  <span className="h-6 w-3.5" style={{ background: t.swatch.bg }} />
+                  <span className="h-6 w-3.5" style={{ background: t.swatch.card }} />
+                  <span className="h-6 w-3.5" style={{ background: t.swatch.accent }} />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-xs font-medium">{t.label}
+                    <span className="ml-1.5 font-normal text-muted-foreground">{t.kind === "dark" ? "深色" : "浅色"}</span>
+                  </span>
+                  <span className="block truncate text-[11px] text-muted-foreground">{t.blurb}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <button type="button" disabled={busy} onClick={() => void save()}

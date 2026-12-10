@@ -1,3 +1,4 @@
+/* finesse · register=product · shell=sidebar+topbar+panel-grid · themes=moye|dailan|xuanzhi|qingci · SOUL=5 SPECTACLE=2 DENSITY=8 */
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -7,10 +8,15 @@
      Vibe-Research · 静默数据台（2026-10 改版方向 B）
      默认 = 暗色：中性石墨底（不带蓝），橙色只做主色和当前项；
      每块数据一个方框面板（底色 + 1px 线框 + 8px 圆角），不用玻璃、光晕、模糊。
-     .light 提供亮色。HSL 变量：background 页面底 / card 面板 / muted 面板内第二层 / border 线。
+     主题 = 四套完整 token（lib/themes.ts 登记）：.theme-moye（= :root 默认）与
+     .theme-dailan 是深色，.theme-xuanzhi（= 原 .light 值）与 .theme-qingci 是浅色。
+     <html> 同时挂「深浅类（dark / light）+ 主题类（theme-<id>）」：前者管
+     color-scheme 和 AI 面板的取色范围，后者管整套配色；图表调色板靠类名变化重算。
+     HSL 变量：background 页面底 / card 面板 / muted 面板内第二层 / border 线。
+     每套主题必须给全下面所有变量——换主题时组件代码一行不改。
      ============================================================ */
   :root {
-    /* ---- 暗色（默认） ---- */
+    /* ---- 深色 · 墨夜（默认） ---- */
     --background: 220 10% 6%;          /* #0E0F11 页面底 */
     --foreground: 220 12% 91%;         /* #E4E6EA */
     --card: 228 11% 9%;                /* #15161A 面板 */
@@ -40,8 +46,37 @@
     --chart-axis: 220 10% 24%;
   }
 
-  .light {
-    --background: 240 6% 97%;          /* #F6F6F7 */
+  /* 深色 · 靛蓝夜：中性底偏蓝、主色走青；语义色保持红涨绿跌的同一档位 */
+  .theme-dailan {
+    --background: 224 16% 8%;          /* #111318 页面底 */
+    --foreground: 220 14% 91%;
+    --card: 224 14% 11%;               /* #181A20 面板 */
+    --card-foreground: 220 14% 91%;
+
+    --primary: 199 89% 48%;            /* #0DA2E7 青：主按钮、当前项、链接 */
+    --primary-foreground: 224 25% 10%; /* 深字压在青底上，对比约 6.7:1 */
+    --accent: 190 90% 50%;
+    --accent-foreground: 224 25% 10%;
+
+    --muted: 224 12% 15%;
+    --muted-foreground: 220 8% 66%;
+    --destructive: 359 87% 62%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 224 10% 21%;
+
+    --success: 151 71% 42%;            /* 跌 */
+    --danger: 359 87% 62%;             /* 涨 */
+    --warning: 42 93% 46%;
+    --info: 199 89% 48%;
+
+    --chart-grid: 224 10% 14%;
+    --chart-text: 220 8% 60%;
+    --chart-axis: 224 10% 24%;
+  }
+
+  /* 浅色 · 宣纸（= 原 .light 的整套值，只是改了名）：暖白底 + 深橙 */
+  .theme-xuanzhi {
+    --background: 240 6% 97%;          /* #F7F7F8 */
     --foreground: 225 8% 9%;           /* #16171A */
     --card: 0 0% 100%;
     --card-foreground: 225 8% 9%;
@@ -65,6 +100,34 @@
     --chart-grid: 228 9% 92%;
     --chart-text: 223 7% 40%;
     --chart-axis: 228 9% 80%;
+  }
+
+  /* 浅色 · 青瓷：青调白底 + 青瓷主色；红涨绿跌与其余主题同档 */
+  .theme-qingci {
+    --background: 180 12% 96%;          /* #F4F6F6 页面底 */
+    --foreground: 195 18% 14%;
+    --card: 180 15% 99%;                /* #FCFDFD 面板 */
+    --card-foreground: 195 18% 14%;
+
+    --primary: 184 58% 30%;             /* #207379 青瓷：主按钮、当前项、链接 */
+    --primary-foreground: 0 0% 100%;    /* 白字压在青瓷底上，对比约 5.6:1 */
+    --accent: 174 55% 28%;
+    --accent-foreground: 0 0% 100%;
+
+    --muted: 180 10% 92%;
+    --muted-foreground: 195 8% 36%;
+    --destructive: 4 74% 45%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 180 9% 84%;
+
+    --success: 155 90% 24%;             /* 跌 */
+    --danger: 4 74% 45%;                /* 涨 */
+    --warning: 34 100% 30%;
+    --info: 184 58% 30%;
+
+    --chart-grid: 180 8% 90%;
+    --chart-text: 195 7% 40%;
+    --chart-axis: 180 8% 78%;
   }
 
   * { @apply border-border; }
@@ -99,6 +162,8 @@
 
 /* Keep post-release layout, reading and keyboard support; visual baseline is v1.0.4. */
 @layer base {
+  /* 深浅类（<html> 上的 dark / light）只管 color-scheme 与 .ai-surface 的取色范围；
+     整套配色由主题类（theme-<id>）决定，两套类同时挂、互不替代。 */
   :root {
     color-scheme: dark;
     --workspace-display-font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;

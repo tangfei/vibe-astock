@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import { PhoenixTreeLogo } from "@/components/ui/PhoenixTreeLogo";
 import { AiPageProvider } from "../../../../core/ai/pageContext";
 import { FinanceAiDock } from "@/components/ui/FinanceAiDock";
-import { useDarkMode } from "@/hooks/useDarkMode";
+import { useTheme } from "@/hooks/useTheme";
 import { usePrivacyMode } from "@/hooks/usePrivacyMode";
 import { storageGet, storageSet } from "@/lib/storage";
 import { useAiRuntime } from "@/hooks/useAiRuntime";
@@ -47,7 +47,7 @@ export function Layout() {
   const { pathname } = useLocation();
   const navigation = useNavigation();
   const aiRuntime = useAiRuntime();
-  const { dark, toggle } = useDarkMode();
+  const { theme, dark, toggle } = useTheme();
   const privacy = usePrivacyMode();
   const navRef = useRef<HTMLElement | null>(null);
   const sidebarRef = useRef<HTMLElement | null>(null);
@@ -316,7 +316,8 @@ export function Layout() {
                 className={cn("rounded p-1.5 hover:bg-muted", privacy.on ? "text-primary" : "text-muted-foreground hover:text-foreground")}>
                 {privacy.on ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
-              <button onClick={toggle} className="rounded p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label={dark ? "切换为浅色" : "切换为深色"}>
+              <button onClick={toggle} className="rounded p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                aria-label={dark ? "切换为浅色主题" : "切换为深色主题"} title={`主题：${theme.label} · 点一下切换深浅（整套主题在系统配置里选）`}>
                 {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
               </button>
             </div>
