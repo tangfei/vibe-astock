@@ -236,3 +236,31 @@ export interface SectorHeatResult {
   gaps: string[];
   source: string;
 }
+
+// ---------------------------------------------------------------- 指数贡献与失真(orchestrator/src/finance/index_contrib.ts)
+export interface IndexContribRow {
+  symbol: string; name: string;
+  /** 权重文件里的权重(%);月度收盘口径 */
+  weight_pct: number | null;
+  /** 当日涨跌幅(%);没取到行情或停牌无报价是 null */
+  change_pct: number | null;
+  /** 贡献点 = 权重 / 100 × 涨跌幅(百分点);两头缺一就是 null */
+  contrib_pp: number | null;
+  halted: boolean;
+}
+export interface IndexContribResult {
+  index: { id: string; label: string; code: string; provider: string; quote_code: string };
+  available: boolean;
+  reason: string | null;
+  weight_as_of: string | null; weight_count: number | null; weight_full: boolean; weight_sum: number | null;
+  index_change_pct: number | null; index_price: number | null; quote_time: string | null;
+  counted: number; missing_quotes: number; halted: number;
+  up: number | null; down: number | null; flat: number | null;
+  equal_avg: number | null; equal_median: number | null;
+  sum_contrib_pp: number | null; counted_weight: number | null;
+  top5_share: number | null;
+  top: IndexContribRow[]; bottom: IndexContribRow[];
+  distortion: { gap_pp: number | null; reading: string } | null;
+  summary: string; note: string; timeliness: string;
+  generated_at: string; gaps: string[]; source: string;
+}
