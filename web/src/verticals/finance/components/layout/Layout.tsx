@@ -99,6 +99,11 @@ export function Layout() {
   const brandName = branding?.name?.trim() || BRAND_MARK.join("");
   const brandAccent = branding?.accent?.trim() || "";
   const brandTagline = branding?.tagline?.trim() || PRODUCT_TAGLINE;
+  // 浏览器标签页标题跟着品牌字标走:main.tsx 先写默认名(首帧不留空标题),
+  // 拉到 branding.json 或系统配置页保存后(vr-branding-changed 广播)改写成配置的名字。
+  useEffect(() => {
+    document.title = brandName;
+  }, [brandName]);
 
   // 品牌区、「系统配置」和底部链接固定，导航本身会滚动。窗口偏矮、二级栏目又展开时，
   // 当前页可能刚好落在可视区外 —— 路由变化后把当前项拉回视野。
