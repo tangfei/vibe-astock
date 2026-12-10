@@ -73,7 +73,7 @@ export function BrandingCard() {
         </label>
         <label className="block text-xs text-muted-foreground md:col-span-2">
           标语小字(字标下面那行)
-          <input className={INPUT} value={tagline} maxLength={60} onChange={(e) => setTagline(e.target.value)} />
+          <input className={INPUT} value={tagline} maxLength={60} onChange={(e) => setTagline(e.target.value)} placeholder="留空 = 侧栏不显示这行小字" />
         </label>
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-3">

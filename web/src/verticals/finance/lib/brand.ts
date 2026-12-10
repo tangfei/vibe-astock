@@ -5,8 +5,8 @@
 export const PRODUCT_NAME = "Vibe AStock";
 /** 侧栏左上角的字标:前半段常规色、后半段主题色(与 orchestrator/src/brand.ts 同值;后端品牌配置的默认值) */
 export const BRAND_MARK = ["短线", "罗盘"] as const;
-/** 侧栏字标下面那行小字(与 orchestrator/src/brand.ts 同值) */
-export const PRODUCT_TAGLINE = "短线复盘与跟踪工作台";
+/** 侧栏字标下面那行小字:默认空 = 不显示那行小字;系统配置页可自填标语(与 orchestrator/src/brand.ts 同值) */
+export const PRODUCT_TAGLINE = "";
 export const REPO_SLUG = "simonlin1212/vibe-astock";
 export const REPO_URL = `https://github.com/${REPO_SLUG}`;
 /**

@@ -226,7 +226,7 @@ test("全局 AI 来源在品牌区、对话面板与模型页三处口径一致�
 
   // 侧栏小字从 brand.ts 取(VA 与上游 VR 只在 brand.ts 不同)
   assert.match(layoutSrc, /\{brandTagline\}/);
-  assert.match(fs.readFileSync(path.join(FINANCE, "lib", "brand.ts"), "utf8"), /PRODUCT_TAGLINE = "短线复盘与跟踪工作台"/);
+  assert.match(fs.readFileSync(path.join(FINANCE, "lib", "brand.ts"), "utf8"), /PRODUCT_TAGLINE = ""/);
   assert.match(layoutSrc, /aiConnectionLabel\(aiRuntime\)/);
   const connectionSrc = fs.readFileSync(path.join(FINANCE, "lib", "aiConnection.ts"), "utf8");
   assert.match(connectionSrc, /Claude订阅/);
