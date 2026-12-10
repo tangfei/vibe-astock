@@ -5,20 +5,55 @@
 #   docker compose logs vibe-astock        # ⚠️ 日志里有「发给使用者的链接」,链接本身即访问口令,别外传
 #
 # 端口:页面 5940 是唯一对外端口;API 8770 故意不映射(容器内只听回环,页面把 /api 代理给它)。
+# 数据库:产品默认持久化后端是 SQLite(.local/state.db,零依赖);容器路径自带 PostgreSQL
+#   db 服务,应用经 VRA_PG_URL 指过去(orchestrator/src/persist/db.ts:设变量即切后端,迁移契约两边同一套)。
+#   想指自己的库:在 .env 里设完整的 VRA_PG_URL,再把 db 服务与 depends_on 删掉。
+# 镜像加速:docker.io / npm / PyPI / Debian 源直连慢的网络,构建参数与 daemon 加速见
+#   docs/docker-deployment.md「镜像加速」;下面四个 build args 不设就走官方默认源。
 services:
+  db:
+    # postgres 镜像也可换镜像站地址:.env 里设 POSTGRES_IMAGE(如 docker.m.daocloud.io/library/postgres:17-alpine)
+    image: ${POSTGRES_IMAGE:-postgres:17-alpine}
+    container_name: vibe-astock-db
+    environment:
+      POSTGRES_USER: ${VRA_PG_USER:-vra}
+      # 本机容器的投喂默认口令:真对外暴露前在 .env 里换强的(VRA_PG_PASSWORD)
+      POSTGRES_PASSWORD: ${VRA_PG_PASSWORD:-vra}
+      POSTGRES_DB: ${VRA_PG_DB:-vra}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
   vibe-astock:
-    build: .
+    build:
+      context: .
+      args:
+        NODE_IMAGE: ${NODE_IMAGE:-node:22-bookworm-slim}
+        NPM_REGISTRY: ${NPM_REGISTRY:-}
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-}
+        APT_MIRROR: ${APT_MIRROR:-}
     image: vibe-astock:local
     container_name: vibe-astock
     ports:
       - "5940:5940"
     volumes:
       - ./.local:/app/.local   # 全部私有数据:配置、运行产物、台账、访问口令(宿主侧已被 git 忽略)
+    environment:
+      # 默认指向自带的 db 服务;.env 里设完整的 VRA_PG_URL 可改指自己的库
+      VRA_PG_URL: ${VRA_PG_URL:-postgres://${VRA_PG_USER:-vra}:${VRA_PG_PASSWORD:-vra}@db:5432/${VRA_PG_DB:-vra}}
+      # 可选环境变量(在 .env 里设值,取消下面两行的注释;只取消一行也行):
+      #   VRA_ACCESS_TOKEN  自己管访问口令(≥32 位,字母、数字、- 和 _);不设则首次生成,存 .local/access.token,重启沿用
+      #   VRA_PUBLIC_URL    平台 / 反代给的公网 https 根地址,用来拼「发给使用者的链接」并让访问 cookie 带上 Secure
+      # 注意:.env 里没设值前别取消注释 —— 传了空字符串会被当成「设了但不合格」直接报错。
+      # VRA_ACCESS_TOKEN: ${VRA_ACCESS_TOKEN}
+      # VRA_PUBLIC_URL: ${VRA_PUBLIC_URL}
+    depends_on:
+      db:
+        condition: service_healthy
     restart: unless-stopped
-    # 可选环境变量(在本文件同目录建 .env 再取消下面的注释;只取消一行也行):
-    #   VRA_ACCESS_TOKEN  自己管访问口令(≥32 位,字母、数字、- 和 _);不设则首次生成,存 .local/access.token,重启沿用
-    #   VRA_PUBLIC_URL    平台 / 反代给的公网 https 根地址,用来拼「发给使用者的链接」并让访问 cookie 带上 Secure
-    # 注意:取消注释前先在 .env 里把值设好 —— 传了空字符串会被当成「设了但不合格」直接报错。
-    # environment:
-    #   VRA_ACCESS_TOKEN: ${VRA_ACCESS_TOKEN}
-    #   VRA_PUBLIC_URL: ${VRA_PUBLIC_URL}
+volumes:
+  pgdata:
