@@ -1,15 +1,16 @@
 // 策略筛选的界面层:查询串与表单核对(与后端 parseStrategyRules 同范围);结果区用夹具渲染,
 // 断言用户看得到什么 —— 措辞(不是买卖建议)、门槛三态、每个维度的算式、缺分归一、口径、复核清单、风险、ETF 说明、缺口。
 // 持仓范围的名单与逐只结果按产品规则不发 AI(PERSONAL_TRADES_TO_AI)。
+// 策略文档导入:提取回来的规则换回表单(单位换算方向与查询串相反)、文档原文随 POST 交给当前接入的 AI。
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createElement } from "react";
-import { backend } from "../src/verticals/finance/lib/backend.ts";
+import { ApiError, backend } from "../src/verticals/finance/lib/backend.ts";
 import { HOME_FEATURE_GROUPS } from "../src/verticals/finance/lib/homeFeatures.ts";
 import { NAV_SECTIONS } from "../src/verticals/finance/lib/nav.ts";
 import {
-  DIMS, defaultForm, formError, parseStoredForm, strategyQuery,
-  type CheckState, type StrategyForm, type StrategyGate, type StrategyRow, type StrategyScreenResult,
+  DIMS, defaultForm, formError, parseStoredForm, rulesToForm, strategyQuery,
+  type CheckState, type StrategyForm, type StrategyGate, type StrategyRow, type StrategyRules, type StrategyScreenResult,
 } from "../src/verticals/finance/lib/strategy.ts";
 import { textOf, withRenderer } from "./helpers/render.ts";
 
@@ -38,6 +39,41 @@ test("查询串:默认规则与后端 DEFAULT_RULES 同值;百分数换成小数
   assert.equal(rules2.gates.debt_max, 0.6, "60% → 0.6");
   assert.equal(rules2.gates.payout_min, 0.35);
   assert.equal(strategyQuery(f, true).endsWith("&refresh=1"), true);
+});
+
+test("提取回来的规则 → 表单:与查询串互为反方向;往返一致;门关着的取消勾选", () => {
+  const rules = JSON.parse(new URLSearchParams(strategyQuery(defaultForm())).get("rules")!) as StrategyRules;
+  const f = rulesToForm(rules);
+  assert.equal(f.universe, "watch");
+  assert.equal(f.pe_gate, true);
+  assert.equal(f.pe_max, "15");
+  assert.equal(f.debt_gate, false, "后端发 null 的门在表单上是关着的");
+  assert.equal(f.div_yield_min, "4");
+  assert.equal(f.spread_min_pp, "1.5");
+  assert.equal(f.payout_min_pct, "30", "0.3 → 30%");
+  assert.deepEqual(f.regions, ["京津冀", "长三角", "珠三角"]);
+  assert.equal(f.exclude_st, true);
+  assert.equal(f.controller_state, true);
+  assert.equal(f.weights.spread, "25");
+  assert.equal(f.dividend_tax_pct, "10");
+  assert.equal(f.top_n, "15");
+  assert.equal(f.deep_cap, "60");
+  // 往返:填回去再发出去,与原来同一份查询串,提交前也核得过
+  assert.equal(strategyQuery(f), strategyQuery(defaultForm()));
+  assert.equal(formError(f), "");
+
+  // 关着的门保留一个还在用的数字;小数按百分数换算
+  const off = rulesToForm(
+    { ...rules, gates: { ...rules.gates, pe_max: null, debt_max: 0.8333, payout_min: 0.8333, regions: ["长三角"] } },
+    { ...defaultForm(), universe: "hs300", pe_max: "12" },
+  );
+  assert.equal(off.pe_gate, false);
+  assert.equal(off.pe_max, "12", "门关着也留着原来在用的数字,重新勾上不是空框");
+  assert.equal(off.debt_gate, true);
+  assert.equal(off.debt_max_pct, "83.33");
+  assert.equal(off.payout_min_pct, "83.33");
+  assert.deepEqual(off.regions, ["长三角"]);
+  assert.equal(off.universe, "hs300", "范围是页面自己的选择,规则里不带");
 });
 
 test("提交前核对:范围与后端钳制一致;权重全 0、区域全不勾都拦下", () => {
@@ -88,6 +124,55 @@ test("前端调用:GET /view/strategy_screen,查询串原样带上", async () =>
   } finally { globalThis.fetch = prev; }
   assert.equal(urls.length, 1);
   assert.ok(urls[0]!.startsWith("/api/view/strategy_screen?universe=watch&rules="), urls[0]!);
+});
+
+test("前端调用:策略文档 POST /view/strategy_screen,文档原文与当前接入的 AI 一起交给后端", async () => {
+  const prevFetch = globalThis.fetch;
+  const prevStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: { getItem: () => JSON.stringify({ schemaVersion: 2, source: { provider: "openai-api", baseURL: "", apiKey: "sk-test-api-key-0123456789", model: "test-model" } }) },
+  });
+  const seen: { url: string; method: string; body: Record<string, unknown> | null }[] = [];
+  globalThis.fetch = (async (input, init) => {
+    seen.push({ url: String(input), method: String(init?.method ?? "GET"), body: init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : null });
+    return new Response(JSON.stringify({
+      rules: { gates: { pe_max: 12, div_yield_min: 5, spread_min_pp: 2, div_years_min: 4, payout_min: 0.4, cfo_years_min: 3, cfo_np_min: 0.9, debt_max: null, amount_min_yi: 1, regions: ["京津冀", "长三角"], exclude_st: true, controller_state: true }, scoring: { weights: { spread: 30, valuation: 25, dividend: 20, cashflow: 15, reform: 5, region_liquidity: 5 }, dividend_tax_pct: 10 }, top_n: 10, deep_cap: 40 },
+      warnings: ["市盈率(TTM)上限 300 超出 0.5–200,按上限钳到 200"],
+      extracted_at: "2026-12-10T06:00:00.000Z",
+    }), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  try {
+    const r = await backend.strategyScreenImport("# 我的选股框架\n市盈率不超过 12 倍");
+    assert.equal(r.rules.gates.pe_max, 12);
+    assert.equal(r.warnings.length, 1);
+    assert.equal(seen.length, 1, "自填 / 模板端点不必先探本机订阅的登录态");
+    assert.ok(seen[0]!.url.startsWith("/api/view/strategy_screen"), seen[0]!.url);
+    assert.equal(seen[0]!.method, "POST");
+    assert.equal(seen[0]!.body?.md, "# 我的选股框架\n市盈率不超过 12 倍");
+    assert.equal(seen[0]!.body?.executionMode, "agent");
+    assert.equal((seen[0]!.body?.llm as { provider?: string })?.provider, "openai-api");
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevStorage) Object.defineProperty(globalThis, "localStorage", prevStorage);
+    else Reflect.deleteProperty(globalThis, "localStorage");
+  }
+});
+
+test("没接入 AI:提取前先拦住,给出可行动的中文原因", async () => {
+  const prevFetch = globalThis.fetch;
+  const prevStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: () => null } });
+  let calls = 0;
+  globalThis.fetch = (async () => { calls++; return new Response("{}", { status: 200 }); }) as typeof fetch;
+  try {
+    await assert.rejects(backend.strategyScreenImport("# 框架"), (e) => e instanceof ApiError && e.code === "ai_not_configured" && /接入 AI/.test(e.message));
+    assert.equal(calls, 0, "没接入就不该发请求");
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevStorage) Object.defineProperty(globalThis, "localStorage", prevStorage);
+    else Reflect.deleteProperty(globalThis, "localStorage");
+  }
 });
 
 // ────────────────────────── 结果区渲染(夹具) ──────────────────────────
@@ -290,5 +375,22 @@ test("页面:表单字段、权重、区域、措辞都在;规则只存本机偏
     assert.match(t, /改革与市值管理催化\(没有数据源,恒缺分\)|改革与市值管理催化/);
     assert.match(t, /开始筛选/);
     assert.match(t, /没取到的写原因、记「缺数据」,不显示成 0/);
+  });
+});
+
+test("页面:「从策略文档导入」这一块看得见 —— 粘贴框、提取按钮、隐私与确认口径都在", async () => {
+  await withRenderer(async (r) => {
+    const mod = await r.load(PAGE);
+    const { MemoryRouter } = await r.load("react-router-dom");
+    const { AiPageProvider } = await r.load("/src/core/ai/pageContext.tsx");
+    const t = textOf(r.html(() => createElement(MemoryRouter, null, createElement(AiPageProvider, null, createElement(mod.StrategyScreen, null))), {}));
+    assert.match(t, /从策略文档导入/);
+    assert.match(t, /提取规则/);
+    assert.match(t, /策略文档\(Markdown 或纯文本,最多 20 万字符\)/);
+    // 口径:交给谁解析、要经确认才进表单、私人数据不粘
+    assert.match(t, /文档原文交给当前接入的 AI 解析,只提取门槛与权重/);
+    assert.match(t, /不是买卖建议,不含目标价与择时/);
+    assert.match(t, /要经你点「填入表单」才进下方表单,不会自动保存、也不会自动开始筛选/);
+    assert.match(t, /不要粘持仓、成交等私人数据/);
   });
 });

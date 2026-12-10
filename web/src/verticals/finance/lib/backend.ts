@@ -17,7 +17,7 @@ import type { ImportResult } from "./importPositions.ts";
 import type { NotifyOverview } from "./notify.ts";
 import type { CalendarResult } from "./calendar.ts";
 import type { CandidateResult } from "./candidates.ts";
-import type { StrategyScreenResult } from "./strategy.ts";
+import type { StrategyRulesImport, StrategyScreenResult } from "./strategy.ts";
 import type { AbnormalResult } from "./abnormal.ts";
 import type { ReviewTiersResult } from "./reviewTiers.ts";
 import type { EarningsBriefResult } from "./earningsBrief.ts";
@@ -406,6 +406,19 @@ export const backend = {
   candidates: (query: string) => call<CandidateResult>(`/view/candidates?${query}`),
   /** 策略筛选:查询串由 strategyQuery 拼好(范围 + 规则 JSON + 是否重新取) */
   strategyScreen: (query: string) => call<StrategyScreenResult>(`/view/strategy_screen?${query}`),
+  /**
+   * 策略文档 → 规则 JSON:文档原文交给**当前接入的 AI** 提取,走一次性结构化问答(与标题翻译同一条路,
+   * 不借会记上下文的自由对话)。🔴 交回来的只是草稿:用户点「填入表单」才进表单,不会自动筛选。
+   * key 只在这一次请求里流转(随请求交给本机后端),不落盘、不进日志。
+   */
+  strategyScreenImport: async (md: string, signal?: AbortSignal, llm?: unknown) => {
+    const runtime = requestRuntime(llm);
+    await ensureSelectedLocalAgentReady(runtime.llm, signal);
+    return await call<StrategyRulesImport>("/view/strategy_screen", {
+      method: "POST", signal,
+      body: JSON.stringify({ md, executionMode: runtime.executionMode, llm: runtime.llm }),
+    });
+  },
   /** 判据回看:到期没判的(带写下以来的公告)、校准表、最近判过的 */
   verdicts: (opts: { refresh?: boolean } = {}) => call<VerdictResult>(`/view/verdicts${opts.refresh ? "?refresh=1" : ""}`),
   /** 异动接近度:后端读台账里的自选,按交易所规则推算;refresh=true 不用缓存 */

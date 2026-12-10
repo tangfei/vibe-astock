@@ -207,6 +207,53 @@ export function parseStoredForm(raw: string | null): StrategyForm {
   return out;
 }
 
+// ────────────────────────── 从策略文档导入 ──────────────────────────
+
+/** 后端 POST /view/strategy_screen 提取回来的规则(orchestrator/src/finance/strategy_import.ts) */
+export interface StrategyRulesImport {
+  rules: StrategyRules;
+  /** 被钳制改过值、退回默认、丢掉未知区域的逐条中文说明;空数组 = 每一项都从文档里提出来了 */
+  warnings: string[];
+  extracted_at: string;
+}
+
+/** 规则里的数字 → 表单字符串:整数原样,小数最多留 4 位 */
+const numText = (v: number): string => (Number.isInteger(v) ? String(v) : String(Number(v.toFixed(4))));
+/** 后端的小数 → 表单的百分数(0.3 → "30";0.8333 → "83.33") */
+const pctText = (v: number): string => String(Number((v * 100).toFixed(2)));
+
+/**
+ * 提取回来的规则 → 表单(字段与 defaultForm 一一对应,方向与 strategyQuery 相反)。
+ * 范围(universe)是页面自己的选择、规则里不带,沿用 base;两道可关的门关着时界面上不显示也不提交,
+ * 这里尽量留一个能用的数字,免得重新勾上时是个空框。
+ */
+export function rulesToForm(rules: StrategyRules, base: StrategyForm = defaultForm()): StrategyForm {
+  const d = defaultForm();
+  /** 门关着时保留一个还在用的数字;空的或读不懂的就回默认 */
+  const keep = (cur: string, fallback: string) => (cur.trim() !== "" && Number.isFinite(Number(cur)) ? cur : fallback);
+  return {
+    ...base,
+    pe_gate: rules.gates.pe_max !== null,
+    pe_max: rules.gates.pe_max === null ? keep(base.pe_max, d.pe_max) : numText(rules.gates.pe_max),
+    debt_gate: rules.gates.debt_max !== null,
+    debt_max_pct: rules.gates.debt_max === null ? keep(base.debt_max_pct, d.debt_max_pct) : pctText(rules.gates.debt_max),
+    div_yield_min: numText(rules.gates.div_yield_min),
+    spread_min_pp: numText(rules.gates.spread_min_pp),
+    div_years_min: numText(rules.gates.div_years_min),
+    payout_min_pct: pctText(rules.gates.payout_min),
+    cfo_years_min: numText(rules.gates.cfo_years_min),
+    cfo_np_min: numText(rules.gates.cfo_np_min),
+    amount_min_yi: numText(rules.gates.amount_min_yi),
+    regions: rules.gates.regions.length ? [...rules.gates.regions] : [...d.regions],
+    exclude_st: rules.gates.exclude_st,
+    controller_state: rules.gates.controller_state,
+    weights: Object.fromEntries(DIMS.map((x) => [x.id, numText(rules.scoring.weights[x.id])])) as Record<ScoreDimId, string>,
+    dividend_tax_pct: numText(rules.scoring.dividend_tax_pct),
+    top_n: numText(rules.top_n),
+    deep_cap: numText(rules.deep_cap),
+  };
+}
+
 /** 表单 → 查询串:范围 + 规则 JSON(百分数换算成后端的小数;勾掉的门发 null) */
 export function strategyQuery(f: StrategyForm, refresh = false): string {
   const n = (s: string) => Number(s.trim());

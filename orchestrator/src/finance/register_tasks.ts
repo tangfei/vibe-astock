@@ -16,6 +16,7 @@ import { eventCalendar } from "./events.ts";
 import { verdictReview } from "./verdicts.ts";
 import { candidatePool } from "./candidates.ts";
 import { strategyScreen } from "./strategy_screen.ts";
+import { extractRulesAct, STRATEGY_IMPORT_BODY_MAX } from "./strategy_import.ts";
 import { indexContrib } from "./index_contrib.ts";
 import { abnormalWatch } from "./abnormal.ts";
 import { reviewTiers } from "./review_tiers.ts";
@@ -31,7 +32,8 @@ registerSchedule(FINANCE_SCHEDULE);
 registerView({ id: "calendar", label: "事件日历", run: eventCalendar });
 registerView({ id: "verdicts", label: "判据回看", run: verdictReview });
 registerView({ id: "candidates", label: "候选池", run: candidatePool });
-registerView({ id: "strategy_screen", label: "策略筛选", run: strategyScreen });
+// 策略筛选多一个写动作:把粘进来的策略文档交给当前接入的 AI 提取成规则 JSON(body 上限按 20 万字符的文档放宽)
+registerView({ id: "strategy_screen", label: "策略筛选", run: strategyScreen, act: extractRulesAct, bodyMax: STRATEGY_IMPORT_BODY_MAX });
 registerView({ id: "index_contrib", label: "指数贡献与失真", run: indexContrib });
 registerView({ id: "abnormal", label: "异动接近度", run: abnormalWatch });
 registerView({ id: "review_tiers", label: "涨停分档", run: reviewTiers });

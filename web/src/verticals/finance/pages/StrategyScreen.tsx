@@ -1,13 +1,13 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Check, Filter, ListChecks, Minus, RefreshCw, SearchX, X } from "lucide-react";
+import { Check, FileText, Filter, ListChecks, Minus, RefreshCw, SearchX, X } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { backend, ApiError } from "@/lib/backend";
 import { PAGE_SIZE, UNIVERSES, type UniverseId } from "@/lib/candidates";
 import {
-  DIMS, REGIONS, STATE_META, VERDICT_TABS, formError, parseStoredForm, rowsOfTab, strategyQuery,
-  type CheckState, type StrategyForm, type StrategyRow, type StrategyScreenResult,
+  DIMS, REGIONS, STATE_META, VERDICT_TABS, formError, parseStoredForm, rowsOfTab, rulesToForm, strategyQuery,
+  type CheckState, type StrategyForm, type StrategyRow, type StrategyRules, type StrategyRulesImport, type StrategyScreenResult,
 } from "@/lib/strategy";
 import { shortTime } from "@/lib/chatSources";
 import { storageGet, storageSet } from "@/lib/storage";
@@ -217,6 +217,97 @@ export function StrategyResultsView({ data }: { data: StrategyScreenResult }) {
   </div>;
 }
 
+/** 提取结果的一段摘要:关键门槛与权重一眼看完,不必展开下方表单逐项核 */
+function RulesSummary({ rules }: { rules: StrategyRules }) {
+  const g = rules.gates;
+  const gates = [
+    `市盈率(TTM)${g.pe_max === null ? " 不设门" : ` ≤ ${num(g.pe_max)}`}`,
+    `税前股息率 ≥ ${num(g.div_yield_min)}%`,
+    `税后利差 ≥ ${num(g.spread_min_pp)} 个百分点`,
+    `连续分红 ≥ ${g.div_years_min} 年`,
+    `分红率 ≥ ${num(g.payout_min * 100, 1)}%`,
+    `经营现金流为正 ≥ ${g.cfo_years_min} 年`,
+    `现金流 / 净利润 ≥ ${num(g.cfo_np_min)}`,
+    `资产负债率${g.debt_max === null ? " 不设门" : ` ≤ ${num(g.debt_max * 100, 1)}%`}`,
+    `当天成交额 ≥ ${num(g.amount_min_yi)} 亿元`,
+    `区域 ${g.regions.join(" / ")}`,
+    `排除 ST ${g.exclude_st ? "是" : "否"}`,
+    `实控人国有 ${g.controller_state ? "是" : "否"}`,
+  ];
+  return <div className="mt-3 border-t border-border/40 pt-2">
+    <p className="text-[11px] text-muted-foreground">硬门槛</p>
+    <p className="mt-0.5 leading-5">{gates.join(" · ")}</p>
+    <p className="mt-2 text-[11px] text-muted-foreground">打分权重(合计不必是 100;缺分维度按其余权重归一)</p>
+    <p className="mt-0.5 leading-5">{DIMS.map((d) => `${d.label} ${rules.scoring.weights[d.id]}`).join(" · ")}</p>
+    <p className="mt-2 leading-5">取前 {rules.top_n} 只 · 深筛上限 {rules.deep_cap} 只 · 假定税率 {num(rules.scoring.dividend_tax_pct)}%</p>
+  </div>;
+}
+
+/**
+ * 「从策略文档导入」:文档原文交给当前接入的 AI 提取成规则 JSON。
+ * 🔴 机器做体力活、人审例外 —— 提取结果只是草稿,用户点「填入表单」才进表单;不自动保存、不自动筛选。
+ * 🔴 只交这份策略文档本身;持仓、成交等私人数据不粘进来(AGENTS.md §6.2)。
+ */
+function RulesImport({ current, onFill }: { current: StrategyForm; onFill: (f: StrategyForm) => void }) {
+  const [md, setMd] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<StrategyRulesImport | null>(null);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const active = useRef<AbortController | null>(null);
+  useEffect(() => () => { active.current?.abort(); active.current = null; }, []);
+
+  const extract = async () => {
+    if (active.current || !md.trim()) return;
+    const ac = new AbortController();
+    active.current = ac;
+    setBusy(true); setError(""); setResult(null); setNotice("");
+    try {
+      const next = await backend.strategyScreenImport(md, ac.signal);
+      if (active.current === ac && !ac.signal.aborted) setResult(next);
+    } catch (e) {
+      // 后端的中文原因原样显示(没接入 AI / 文档超限 / 提取失败都在里面),不吞成「连接失败」
+      if (active.current === ac && !ac.signal.aborted) setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (active.current === ac) { active.current = null; setBusy(false); }
+    }
+  };
+
+  const fill = () => {
+    if (!result) return;
+    onFill(rulesToForm(result.rules, current));
+    setError("");
+    setNotice("规则已带入下方表单,并按既有偏好记住了这份设置;还没有开始筛选 —— 点「开始筛选」才会按它取数。请对照原文核一遍,尤其是下面列出的被改过或按默认填的项。");
+  };
+
+  return <details>
+    <summary className="cursor-pointer text-sm font-semibold">从策略文档导入</summary>
+    <p className="mt-2 text-xs leading-5 text-muted-foreground">
+      文档原文交给当前接入的 AI 解析,只提取门槛与权重(不是买卖建议,不含目标价与择时);提取结果要经你点「填入表单」才进下方表单,不会自动保存、也不会自动开始筛选。不要粘持仓、成交等私人数据。
+    </p>
+    <label className="mt-3 block text-xs text-muted-foreground" htmlFor="strategy-doc">策略文档(Markdown 或纯文本,最多 20 万字符)</label>
+    <textarea id="strategy-doc" rows={8} value={md} disabled={busy}
+      onChange={(e) => setMd(e.target.value)} placeholder="例:只要市盈率不超过 15 倍、税前股息率 4% 以上的;连续分红 3 年;分红率不低于 30%……"
+      className="mt-1 w-full rounded-lg border border-border bg-background/60 px-2.5 py-2 text-xs leading-5" />
+    <div className="mt-2 flex flex-wrap items-center gap-2">
+      <button type="button" onClick={() => void extract()} disabled={busy || !md.trim()} className={BTN}>
+        <FileText className="h-3.5 w-3.5" />{busy ? "AI 正在提取…" : "提取规则"}
+      </button>
+      {busy && <button type="button" onClick={() => { active.current?.abort(); active.current = null; setBusy(false); }} className={BTN}>停止等待</button>}
+      {result && <button type="button" onClick={fill} className={BTN}>填入表单(尚不筛选)</button>}
+    </div>
+    {error && <p role="alert" className="mt-2 rounded-lg border border-destructive/30 bg-destructive/[0.06] px-3 py-2 text-xs text-destructive">{error}</p>}
+    {notice && <p role="status" className="mt-2 text-xs text-muted-foreground">{notice}</p>}
+    {result && <div aria-live="polite" className="mt-3 rounded-lg border border-border/40 bg-background/40 p-3 text-xs">
+      <p className="text-muted-foreground">提取于 {shortTime(result.extracted_at)}(北京时间)。下面逐条列出被改过或按默认填的项,请对照原文核一遍。</p>
+      {result.warnings.length
+        ? <ul className="mt-1.5 space-y-1 text-muted-foreground">{result.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
+        : <p className="mt-1.5 text-muted-foreground">没有要提醒的:每一项都从文档里提出来了。</p>}
+      <RulesSummary rules={result.rules} />
+    </div>}
+  </details>;
+}
+
 export function StrategyScreen() {
   const [form, setForm] = useState<StrategyForm>(() => parseStoredForm(storageGet(FORM_KEY)));
   const [data, setData] = useState<StrategyScreenResult | null>(null);
@@ -255,6 +346,10 @@ export function StrategyScreen() {
     <PageHeader title="策略筛选"
       subtitle="在自选、持仓或某个指数的成分股里,按你设定的策略框架逐只筛选:硬门槛逐条判定,打分维度逐项给算式,总分归一到 100。结果是门槛判定、得分与关键指标,供逐项复核 —— 不是买卖建议,不含目标价与择时。"
       actions={data ? <button type="button" onClick={() => void run(true)} disabled={loading} className={BTN}><RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />{loading ? "取数中…" : "重新取数"}</button> : undefined} />
+
+    <GlassCard className="mb-5">
+      <RulesImport current={form} onFill={update} />
+    </GlassCard>
 
     <GlassCard className="mb-5">
       <form onSubmit={(e) => { e.preventDefault(); if (!loading) void run(false); }} className="space-y-4">
