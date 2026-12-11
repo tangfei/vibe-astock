@@ -516,11 +516,19 @@ def _stock_news_request(digits: str, page_size: int, *, browser_profile: bool) -
 
 
 def eastmoney_global_news(page_size: int = 50) -> list[dict]:
-    """东财全球财经资讯(7x24 滚动):[{title, summary, time}]"""
+    """东财全球财经资讯(7x24 滚动):[{title, summary, time, url(原文页;没有数字 code 时为空串)}]
+
+    url 用 finance.eastmoney.com/a/<code>.html:12-11 在 spark 实测 200 直达;
+    code 缺失或非数字 → 空串,页面渲染成纯文字,不假装有链接(口径同财联社 detail/<id>)。"""
     import uuid
     params = {"client": "web", "biz": "web_724", "fastColumn": "102", "sortEnd": "", "pageSize": str(page_size), "req_trace": str(uuid.uuid4())}
     d = em_json("https://np-weblist.eastmoney.com/comm/web/getFastNewsList", params=params, headers={"User-Agent": UA, "Referer": "https://kuaixun.eastmoney.com/"}, timeout=10)
-    return [{"title": it.get("title", ""), "summary": (it.get("summary", "") or "")[:200], "time": it.get("showTime", "")} for it in (d.get("data") or {}).get("fastNewsList") or []]
+    rows = []
+    for it in (d.get("data") or {}).get("fastNewsList") or []:
+        code = str(it.get("code", "") or "")
+        rows.append({"title": it.get("title", ""), "summary": (it.get("summary", "") or "")[:200], "time": it.get("showTime", ""),
+                     "url": f"https://finance.eastmoney.com/a/{code}.html" if code.isdigit() else ""})
+    return rows
 
 
 # ---------- 6.3 个股基本面 ----------
