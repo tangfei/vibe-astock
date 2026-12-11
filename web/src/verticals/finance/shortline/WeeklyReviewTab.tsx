@@ -11,6 +11,7 @@ import { hasLlm } from "@/lib/llm";
 import { moneySigned, tone, type JournalRow, type JournalView } from "@/lib/journal";
 import { hideIf } from "@/lib/privacy";
 import { cn } from "@/lib/utils";
+import { BTN_GHOST } from "@/components/ui/btnStyles";
 import { usePrivacyMode } from "@/hooks/usePrivacyMode";
 import { useAiPage } from "../../../core/ai/pageContext";
 import { cleanReason } from "./api";
@@ -86,7 +87,7 @@ export function MyWeekCard({ view, from, to, hide }: { view: JournalView | null;
           {w.opened > 0 && <li className="text-muted-foreground">这一周新开 {w.opened} 笔(含还没卖完的)</li>}
         </ul>
       )}
-      <Link to="/journal" className="mt-2 inline-block text-[12px] text-primary">去交易日志看明细 →</Link>
+      <Link to="/journal" className={cn(BTN_GHOST, "mt-2")}>去交易日志看明细 →</Link>
     </div>
   );
 }

@@ -410,7 +410,7 @@ export function BoardSystemSection({ bb }: { bb?: ByBoard }) {
 
   return (
     <div className="glass px-4 py-3">
-      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full flex-wrap items-center gap-1.5 text-left">
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full flex-wrap items-center gap-1.5 rounded text-left hover:bg-muted/30">
         {open ? <ChevronDown className="h-4 w-4 text-primary" /> : <ChevronRight className="h-4 w-4 text-primary" />}
         <span className="text-sm font-semibold">分涨跌幅制度</span>
         <span className="text-[11px] text-muted-foreground">有涨停的 {keys.length} 类 · 10cm / 20cm / 北交所 / ST 的晋级生态不同,混算对不上任何一种打法</span>

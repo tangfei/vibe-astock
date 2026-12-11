@@ -7,6 +7,7 @@ import { useState } from "react";
 import { Database, Landmark, Shuffle, Trash2 } from "lucide-react";
 import { backend } from "@/lib/backend";
 import { cn } from "@/lib/utils";
+import { BTN_GHOST, BTN_GHOST_DANGER, ICON_BTN_DESTRUCTIVE } from "@/components/ui/btnStyles";
 import { useAiPage } from "../../../core/ai/pageContext";
 import { cleanReason } from "./api";
 import { Section } from "./FactsPanels";
@@ -139,12 +140,12 @@ function RegimeView({ r, onChanged }: { r: StructureResult; onChanged: () => voi
               </span>
               {confirming === e.id ? (
                 <span className="flex shrink-0 items-center gap-1 text-[11px]">
-                  <button type="button" onClick={() => remove(e.id)} disabled={busy} className="rounded bg-destructive/15 px-1.5 py-0.5 text-destructive hover:bg-destructive/25">确认删除</button>
-                  <button type="button" onClick={() => setConfirming(null)} className="rounded px-1.5 py-0.5 text-muted-foreground hover:text-foreground">取消</button>
+                  <button type="button" onClick={() => remove(e.id)} disabled={busy} className={cn(BTN_GHOST_DANGER, "text-[11px]")}>确认删除</button>
+                  <button type="button" onClick={() => setConfirming(null)} className={cn(BTN_GHOST, "text-[11px]")}>取消</button>
                 </span>
               ) : (
                 <button type="button" aria-label={`删除制度事件:${e.title}`} onClick={() => setConfirming(e.id)} disabled={busy}
-                  className="shrink-0 rounded p-1 text-muted-foreground/60 hover:text-foreground"><Trash2 className="h-3.5 w-3.5" /></button>
+                  className={cn(ICON_BTN_DESTRUCTIVE, "shrink-0")}><Trash2 className="h-3.5 w-3.5" /></button>
               )}
             </li>
           ))}

@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { ClipboardCheck, History, PenLine, Plus, X } from "lucide-react";
 import { backend } from "@/lib/backend";
 import { cn } from "@/lib/utils";
+import { ICON_BTN } from "@/components/ui/btnStyles";
 import { useAiPage } from "../../../core/ai/pageContext";
 import { cleanReason } from "./api";
 import { Section } from "./FactsPanels";
@@ -150,7 +151,7 @@ export function PlanEditor({ r, onSaved }: { r: VerifyResult; onSaved: () => voi
                   onChange={(e) => put(i, { reason: e.target.value })}
                   className="min-w-[12rem] flex-1 rounded border border-border bg-card px-2 py-1 text-[12px]" />
                 <button type="button" aria-label={`删掉第 ${i + 1} 条`} onClick={() => setItems(items.filter((_, j) => j !== i))}
-                  className="rounded p-1 text-muted-foreground/60 hover:text-foreground"><X className="h-3.5 w-3.5" /></button>
+                  className={ICON_BTN}><X className="h-3.5 w-3.5" /></button>
               </div>
               {m && (
                 <p className="mt-1 text-[11px] text-muted-foreground">

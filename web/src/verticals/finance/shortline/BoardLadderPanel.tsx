@@ -6,6 +6,7 @@
 import { useState } from "react";
 import { AlertCircle, Layers } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { BTN_GHOST } from "@/components/ui/btnStyles";
 import { Caliber } from "./Caliber";
 import { DOWN_TEXT, finite, hhmm, pctColor, rate, safeArray, signed, yi } from "./format";
 import type { BoardLadderResult, LadderFell, LadderLevel, LadderStock } from "./types";
@@ -101,8 +102,7 @@ function LevelRow({ lv, prevAvailable }: { lv: LadderLevel; prevAvailable: boole
             <span className="text-[11px] text-muted-foreground">{fellSummary(fell)}:</span>
             <ul className="contents">{shownFell.map((f) => <FellChip key={f.code} f={f} />)}</ul>
             {fell.length > FELL_SHOWN && (
-              <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open}
-                className="text-[11px] text-primary underline-offset-2 hover:underline">
+              <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className={cn(BTN_GHOST, "text-[11px]")}>
                 {open ? "收起" : `展开其余 ${fell.length - FELL_SHOWN} 只`}
               </button>
             )}
