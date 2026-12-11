@@ -376,6 +376,8 @@ export interface TreemapResult {
   groups: TreemapGroup[];
   /** 行业名没读到的只数;后端没给这一项时页面不提,缺口照旧写在 gaps 里 */
   uncategorized?: number | null;
+  /** 行业分组口径标:主通道 = 东财行业(f100);经腾讯备源 = 腾讯二级行业(hy2)。图例照它标;后端没给退回东财行业(f100) */
+  industry_caliber?: string | null;
   totals: TreemapTotals;
   snapshot: BoardFlowSnapshot;
   summary: string; note: string; timeliness: string;

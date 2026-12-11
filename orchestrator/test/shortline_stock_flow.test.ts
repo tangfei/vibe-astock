@@ -48,6 +48,22 @@ if ep=='em_stock_fund_flow_rank':
   if cfg.get('partial_'+d): st='partial'; miss=[{'field':'main_net','reason':cfg['partial_'+d]}]
   print(json.dumps({'status':st,'extra':{'direction':d,'total':total,'expected':args.get('top_n'),'returned':len(f)},'evidence':evs,'missing':miss},ensure_ascii=False))
   sys.exit(2 if st=='partial' else 0)
+if ep=='tx_stock_fund_flow_rank':
+  d=args.get('direction')
+  f=cfg.get('tx_'+d)
+  if f is None:
+    print(json.dumps({'status':'failed','reason':cfg.get('tx_err_'+d) or '腾讯备源榜为空','evidence':[]},ensure_ascii=False)); sys.exit(3)
+  label='净流入榜' if d=='in' else '净流出榜'
+  total=cfg.get('total',len(f))
+  evs=[]; miss=[]
+  for b in f:
+    rk=str(b['code'])
+    note='%s(%s);行业没取到;%s第 %s 名(全市场 %s 只)'%(b.get('name') or b['code'],rk,label,b.get('rank','?'),total)
+    for src in ('main_net','main_pct','change_pct','price','amount','mcap'):
+      if b.get(src) is not None: evs.append({'field':src,'value':b[src],'record_key':rk,'note':note})
+    miss.append({'field':'industry','reason':'第 %s 名 %s:行业(f100)没取到'%(b.get('rank','?'),rk)})
+  print(json.dumps({'status':'partial','extra':{'direction':d,'total':total,'expected':args.get('top_n'),'returned':len(f)},'evidence':evs,'missing':miss},ensure_ascii=False))
+  sys.exit(2)
 print(json.dumps({'status':'failed','reason':'没认识的端点 '+ep,'evidence':[]},ensure_ascii=False)); sys.exit(3)
 `;
 
@@ -98,6 +114,17 @@ const OUT = [
   { code: "601088", name: "中国神华", industry: "煤炭开采", main_net: -50_000_000, main_pct: -1.2, change_pct: -0.5, price: 38.0, amount: 4_100_000_000, mcap: 755_000_000_000, rank: 10 },
   { code: "600028", name: "中国石化", industry: "炼化及贸易", main_net: -30_000_000, main_pct: -0.9, change_pct: -0.3, price: 6.0, amount: 3_300_000_000, mcap: 484_000_000_000, rank: 11 },
   { code: "601988", name: "中国银行", industry: "银行Ⅱ", main_net: -10_000_000, main_pct: -0.4, change_pct: -0.1, price: 5.0, amount: 2_500_000_000, mcap: 1_640_000_000_000, rank: 12 },
+];
+// 腾讯备源行:主力净额 = zljlr(源层已 万元 × 1e4 → 元,与东财 f62 实测近乎一致但非同源);
+// 腾讯没有 f100 → 行业逐行缺(mapper 记 missing、信封 partial,页面打「缺行业」badge)
+const TX_IN = [
+  { code: "600839", name: "四川长虹", main_net: 1_800_000_000, main_pct: 20.0, change_pct: 4.1, price: 8.9, amount: 8_900_000_000, mcap: 64_000_000_000, rank: 1 },
+  { code: "002371", name: "北方华创", main_net: 1_190_000_000, main_pct: 12.4, change_pct: 3.0, price: 408.0, amount: 9_500_000_000, mcap: 208_000_000_000, rank: 2 },
+  { code: "600519", name: "贵州茅台", main_net: 890_000_000, main_pct: 7.9, change_pct: 1.0, price: 1498.0, amount: 11_100_000_000, mcap: 1_870_000_000_000, rank: 3 },
+];
+const TX_OUT = [
+  { code: "000158", name: "常山北明", main_net: -965_000_000, main_pct: -8.9, change_pct: -4.2, price: 12.0, amount: 10_600_000_000, mcap: 15_000_000_000, rank: 1 },
+  { code: "002460", name: "赣锋锂业", main_net: -795_000_000, main_pct: -7.4, change_pct: -3.0, price: 32.0, amount: 10_500_000_000, mcap: 64_000_000_000, rank: 2 },
 ];
 
 test("个股资金流:视图已登记;refresh 不对不取数;date / days 忽略(当下口径);两头各要 top_n=100", async () => {
@@ -196,12 +223,91 @@ test("一头失败另一头仍显示;缺口写原因不填 0;没取全也写;两
     assert.equal(r3.listed_out, 0);
     assert.ok(r3.gaps.some((g) => g.includes("主力净额一条都没读到")));
 
-    // 两头都失败:available=false,原因写缺口数
+    // 两头都失败:available=false,原因写缺口数(每头主 + 备各一条)
     ctx.setCfg({ in: null, err_in: "东财超时", out: null, err_out: "东财超时" });
     const r4 = await stockFlow(ctx, { refresh: "1" }, sig());
     assert.equal(r4.available, false);
     assert.ok(r4.reason?.includes("缺口"));
     assert.deepEqual([r4.top_in, r4.top_out, r4.listed_in, r4.listed_out], [[], [], 0, 0]);
-    assert.equal(r4.gaps.length, 2);
+    assert.equal(r4.gaps.length, 4, "两头 ×(主 + 腾讯备源)各写一条");
+    assert.ok(r4.source.includes("em_stock_fund_flow_rank") && !r4.source.includes("腾讯"), "都没成功:source 维持主路径原文");
+  } finally { cleanup(ctx); }
+});
+
+test("一头主一头备:流入榜经腾讯备源(direction / top_n 同传),流出榜照走主通道;口径标注只写那一头", async () => {
+  const ctx = fakeCtx();
+  try {
+    ctx.setCfg({ in: null, err_in: "东财 clist 挂了", tx_in: TX_IN, out: OUT });
+    const r = await stockFlow(ctx, {}, sig());
+    assert.ok(r.available);
+    assert.deepEqual(ctx.calls().map((c) => c.ep), ["em_stock_fund_flow_rank", "tx_stock_fund_flow_rank", "em_stock_fund_flow_rank"], "只有失败的那头打备源");
+    assert.deepEqual(ctx.calls()[1]!.args, { direction: "in", top_n: STOCK_FLOW_TOP_N }, "direction / top_n 与主端点同传");
+    assert.equal(r.listed_in, 3);
+    assert.deepEqual(r.top_in.map((x) => x.name), ["四川长虹", "北方华创", "贵州茅台"]);
+    assert.equal(r.top_in[0]!.industry, null, "腾讯没有 f100 → 行业没读到是 null(页面打「缺行业」badge,不编一个)");
+    assert.equal(r.listed_out, 12, "另一头照走主通道");
+    // 缺口:主通道原因照写;备源信封 partial(行业逐行缺)也写
+    assert.ok(r.gaps.some((g) => g.includes("个股资金流流入榜没取到") && g.includes("东财 clist 挂了")));
+    assert.ok(r.gaps.some((g) => g.includes("个股资金流流入榜没取全") && g.includes("行业(f100)没取到")));
+    // 标注只写经备源的那头(一头主一头备照实说)
+    assert.ok(r.source.includes("本次 流入榜 经腾讯备源") && r.source.includes("tx_stock_fund_flow_rank"));
+    assert.ok(r.note.includes("本次 流入榜 经腾讯备源") && r.note.includes("zljlr") && r.note.includes("缺行业"));
+    assert.ok(r.timeliness.includes("本次 流入榜 经腾讯备源") && r.timeliness.includes("不落快照"));
+    assert.ok(!r.source.includes("流出榜 经腾讯备源"), "没走备源的那头不标注");
+  } finally { cleanup(ctx); }
+});
+
+test("两头都走腾讯备源:标注写清两头;行业照实是「缺」;快照时刻用备源那次", async () => {
+  const ctx = fakeCtx();
+  try {
+    ctx.setCfg({ in: null, err_in: "东财 clist 挂了", tx_in: TX_IN, out: null, err_out: "东财超时", tx_out: TX_OUT });
+    const r = await stockFlow(ctx, {}, sig());
+    assert.ok(r.available);
+    assert.deepEqual(ctx.calls().map((c) => c.ep), ["em_stock_fund_flow_rank", "tx_stock_fund_flow_rank", "em_stock_fund_flow_rank", "tx_stock_fund_flow_rank"]);
+    assert.equal(r.listed_in, 3);
+    assert.equal(r.listed_out, 2);
+    assert.deepEqual([r.top_in[0]!.name, r.top_out[0]!.name], ["四川长虹", "常山北明"]);
+    // 缺口:两头主通道原因照写;备源信封 partial(行业逐行缺)两头也写
+    assert.ok(r.gaps.some((g) => g.includes("个股资金流流入榜没取到") && g.includes("东财 clist 挂了")));
+    assert.ok(r.gaps.some((g) => g.includes("个股资金流流出榜没取到") && g.includes("东财超时")));
+    assert.ok(r.gaps.some((g) => g.includes("个股资金流流入榜没取全") && g.includes("行业(f100)没取到")));
+    assert.ok(r.gaps.some((g) => g.includes("个股资金流流出榜没取全")));
+    assert.ok(!r.gaps.some((g) => g.includes("腾讯备源也没取到")), "备源成功了就不写备源缺口");
+    assert.ok(r.source.includes("本次 流入榜 / 流出榜 经腾讯备源"), "两头都备时照实写两头");
+    assert.ok(r.note.includes("流入榜 / 流出榜"));
+    assert.ok(r.timeliness.includes("流入榜 / 流出榜"));
+    assert.ok(r.snapshot.fetched_at);
+  } finally { cleanup(ctx); }
+});
+
+test("腾讯备源不落快照:连续两次调用,第二次照实现取 —— 时效声明如实说,不吹「复用窗口不变」", async () => {
+  const ctx = fakeCtx();
+  try {
+    ctx.setCfg({ in: null, err_in: "东财 clist 挂了", tx_in: TX_IN, out: null, err_out: "东财超时", tx_out: TX_OUT });
+    await stockFlow(ctx, {}, sig());
+    await stockFlow(ctx, {}, sig());
+    assert.deepEqual(ctx.calls().map((c) => c.ep), [
+      "em_stock_fund_flow_rank", "tx_stock_fund_flow_rank", "em_stock_fund_flow_rank", "tx_stock_fund_flow_rank",
+      "em_stock_fund_flow_rank", "tx_stock_fund_flow_rank", "em_stock_fund_flow_rank", "tx_stock_fund_flow_rank",
+    ], "备源信封必为 partial(行业逐行缺)→ 不落快照 → 第二次调用仍现取;主通道失败那头同理");
+  } finally { cleanup(ctx); }
+});
+
+test("两头都失败:缺口逐条写原因(每头主 + 备各一条)不填 0;三个声明维持主路径原文", async () => {
+  const ctx = fakeCtx();
+  try {
+    ctx.setCfg({ in: null, err_in: "东财超时", tx_in: null, tx_err_in: "腾讯也超时", out: null, err_out: "东财超时", tx_out: null, tx_err_out: "腾讯也超时" });
+    const r = await stockFlow(ctx, { refresh: "1" }, sig());
+    assert.equal(r.available, false);
+    assert.deepEqual(ctx.calls().map((c) => c.ep), ["em_stock_fund_flow_rank", "tx_stock_fund_flow_rank", "em_stock_fund_flow_rank", "tx_stock_fund_flow_rank"]);
+    assert.equal(r.gaps.length, 4, "两头 ×(主 + 备)各写一条");
+    assert.ok(r.gaps.some((g) => g.includes("个股资金流流入榜没取到") && g.includes("东财超时")));
+    assert.ok(r.gaps.some((g) => g.includes("个股资金流流入榜腾讯备源也没取到") && g.includes("腾讯也超时")));
+    assert.ok(r.gaps.some((g) => g.includes("个股资金流流出榜没取到")));
+    assert.ok(r.gaps.some((g) => g.includes("个股资金流流出榜腾讯备源也没取到")));
+    assert.deepEqual([r.top_in, r.top_out, r.listed_in, r.listed_out], [[], [], 0, 0]);
+    assert.ok(r.source.includes("em_stock_fund_flow_rank") && !r.source.includes("腾讯"));
+    assert.ok(!r.note.includes("腾讯备源"));
+    assert.ok(!r.timeliness.includes("腾讯备源"));
   } finally { cleanup(ctx); }
 });

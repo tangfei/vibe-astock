@@ -193,6 +193,9 @@ export function consistencyFor(d: string, oldest: string, fresh: boolean) {
 
 export const noteOf = (e: unknown) => e instanceof ServiceError && e.code === "no_snapshot" ? "超过东财保留期,当时也没缓存" : e instanceof Error ? e.message.slice(0, 60) : "没取到";
 
+/** 取数 / 快照结果的 fetched_at:不是字符串或空 → null,不编时刻(板块资金流 / 个股资金流 / 市场云图三个时效视图共用) */
+export const timeOf = (r: { fetched_at?: string }): string | null => (typeof r.fetched_at === "string" && r.fetched_at ? r.fetched_at : null);
+
 /**
  * 那天和它之前 days−1 个交易日(升序)。交易日 = 上证A股指数日 K 里早于那天的日子 + 那天本身
  * (那天是不是交易日由各端点判,不是就取不到并说明)。日 K 取不到时只有那天,gap 说明。

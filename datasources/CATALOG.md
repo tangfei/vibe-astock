@@ -1,4 +1,4 @@
-# 数据源端点目录(registry v1.0.0,共 184 个)
+# 数据源端点目录(registry v1.0.0,共 187 个)
 
 由 `datasources/gen_catalog.py` 从 `registry.json` 生成,勿手改。调用方式:`.venv/bin/python .agents/skills/data-access/scripts/fetch_endpoint.py --endpoint <id> --symbol <代码> [--args '<JSON>'] --out-dir <运行目录>`;legacy 端点为 Phase 0 的独立脚本。合规级:cn-public = 国内公开网页接口;S = 官方政府数据;B = 非官方 / 个人研究;C = 仅个人研究(CBOE 条款);rss-public = 公开 RSS。
 symbol_kind:cn6 = A 股 6 位码;us = 美股 ticker;hk = 港股 5 位;global = 美股 / 港股自动判别;raw = 原样透传(指数 / 关键词 / 期权标的);none = 不需要标的。
@@ -56,7 +56,7 @@ symbol_kind:cn6 = A 股 6 位码;us = 美股 ticker;hk = 港股 5 位;global = �
 | `cninfo_announcements` | 巨潮公告(全文检索,动态 orgId) | CN | cninfo | cn-public | cn6 | risk:optional |  |
 | `exchange_announcements` | 公告备源(深市深交所 / 沪市北交所东财 np-anotice,带 PDF 直链) | CN | szse+eastmoney | cn-public | cn6 | - |  |
 
-## 3 信号(13)
+## 3 信号(16)
 
 | id | 标题 | 市场 | 源 | 合规 | symbol_kind | 阶段 | 鉴权 / 备注 |
 |---|---|---|---|---|---|---|---|
@@ -66,8 +66,11 @@ symbol_kind:cn6 = A 股 6 位码;us = 美股 ticker;hk = 港股 5 位;global = �
 | `em_lockup_expiry` | 限售解禁(历史 + 未来 90 天) | CN | eastmoney | cn-public | cn6 | risk:optional |  |
 | `em_industry_comparison` | 行业板块涨跌排名 | CN | eastmoney | cn-public | none | - |  |
 | `em_board_fund_flow` | 板块资金流向(行业 / 概念 / 地域 × 今日 / 5 日 / 10 日) | CN | eastmoney | cn-public | none | - |  |
+| `em_board_fund_flow_bkzj` | 板块资金流榜·getbkzj(行业 / 概念 / 地域 × 今日 / 5 日 / 10 日;em_board_fund_flow 的备源) | CN | eastmoney | cn-public | none | - | 东财自家板块资金流数据接口(dataapi/bkzj),独立于 push2/clist 通道,clist 故障期间实测存活;主力净额与 em_board_fund_flow 同口径(f62=超大单+大单,元;实测电子 104.4 亿与 clist 同日读数一致);一次请求全回约 496 个板块、按净额降序;days=1/5/10 → 今日/5 日/10 日(key=f62/f164/f174);此接口不给板块涨跌% 与净占比(留空不填 0);UA 即可、无 cookie。两边都失败时维持缺口,不填 0 |
 | `em_stock_fund_flow_rank` | 个股主力净额榜(沪深京 A 股,流入 / 流出) | CN | eastmoney | cn-public | none | - | 盘中口径;主力净额=超大单+大单净流入(元);direction=in/out;f100 是东财自有行业分类(申万式二/三级);pz=200 上游只回 100;ETF 不覆盖;客观公开榜单,非推荐、非预测 |
+| `tx_stock_fund_flow_rank` | 个股主力净额榜·腾讯(沪深京 A 股,流入 / 流出;em_stock_fund_flow_rank 的备源) | CN | tencent | cn-public | none | - | 腾讯排行接口(零鉴权,UA+Referer);主力净额 zljlr=超大单+大单(万元×1e4→元),逐笔口径:单笔≥20万元或≥6万股判为主力;与东财 f62 实测近乎一致但非同源;行业=腾讯没有 f100 → 留空(视图打「缺行业」badge);北交所 zljlr=0 照实;count 上限 200/页(>200 才翻页);direction=in 流入榜(direct=down)/ out 流出榜(direct=up);分钟级延迟;客观公开榜单,非推荐、非预测;腾讯行逐条缺行业 → 信封必为 partial → 不落快照、视图侧每次现取(cache_max_age_sec 只约束主通道快照) |
 | `em_stock_industry_map` | 全市场行业分组(云图:沪深京 A 股 × 东财行业) | CN | eastmoney | cn-public | none | - | 全市场一趟约 60 页(东财跨进程串行锁下首趟约 60-100 秒);行业名=东财 f100(申万式二/三级),按名字对板块代码;行情值随缓存老化,refresh 重取;停牌记 suspended 不填 0;f100 为空归「未分组」 |
+| `tx_industry_map` | 全市场行业分组·腾讯 hy2(云图:沪深京 A 股 × 腾讯二级行业;em_stock_industry_map 的备源) | CN | tencent | cn-public | none | - | 腾讯 pt/getRank hy2(二级行业约 124 板)+ 逐板 getBoardRankList 成分(3 并发+0.2s 间隔,首趟约 1-3 分钟)+ aStock 全市场扫一遍(~28 页,声明 totals.count、join 出未分组);行业=腾讯 hy2 二级分类(≠东财 f100 申万式、≠新浪,不互相比);board_code=pt 代码;停牌(zxj=0.00)→ pct 留空记 suspended 不填 0;单板块成分没取到、或成分页中途断了(没到上游声明总数)→ board_note 写明,缺的成分会被算进未分组;北交所等无行业板块 → 未分组 |
 | `sina_board_flow` | 板块资金流·新浪(行业 / 概念,当日;东财板块资金流的备源) | CN | sina | cn-public | none | - | 口径是新浪的「流入 − 流出」、板块是新浪自己的分类(行业约 48 个),和东财「主力净额」不能互相比较或接起来画趋势;只有当日。 |
 | `em_daily_dragon_tiger` | 全市场龙虎榜 | CN | eastmoney | cn-public | none | - |  |
 | `ths_hot_reason` | 同花顺当日强势股 + 题材归因 | CN | ths | cn-public | none | - | --args {"date":"YYYY-MM-DD"} |

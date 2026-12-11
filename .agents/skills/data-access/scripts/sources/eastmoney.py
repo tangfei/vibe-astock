@@ -283,6 +283,60 @@ def board_fund_flow(board_type: str = "industry", period: str = "today", top_n: 
     return {"board_type": board_type, "period": period, "total": total, "expected": expected, "rows": rows[:top_n]}
 
 
+# ---------- 板块资金流榜 · getbkzj(em_board_fund_flow 的备源) ----------
+#: getbkzj 是东财自家维护的板块资金流数据接口(data.eastmoney.com/dataapi/bkzj):push2/clist 通道成片故障时
+#: (实测 2026-12-11 起 6.5+ 小时)它独立存活;只要 UA、不要 cookie,496 个板块一次全回(无需翻页纪律)。
+#: days → 请求 key → 响应字段名就是 key 本身(f62 今日 / f164 5 日 / f174 10 日);板块 fs 与 clist 同构(m:90+t:N+f:!50)。
+_BKZJ_URL = "https://data.eastmoney.com/dataapi/bkzj/getbkzj"
+_BKZJ_DAYS = {"1": ("f62", "today"), "5": ("f164", "5d"), "10": ("f174", "10d")}
+_BKZJ_BOARD = {"industry": "m:90+t:2+f:!50", "concept": "m:90+t:3+f:!50", "region": "m:90+t:1+f:!50"}
+
+
+def _bkzj_json(params: dict, retries: int = 2) -> dict:
+    """getbkzj 请求:UA 即可(timeout 15);失败重试 retries 次(em_get 自带代理→直连→IPv4 回退),
+    全失败抛最后一个异常 —— 失败理由由取数器写进信封 errors / reason,不静默。rc != 0 同样当失败。"""
+    import requests
+    last: Optional[Exception] = None
+    for _ in range(retries + 1):
+        try:
+            r = em(_BKZJ_URL, params=params, headers={"User-Agent": UA}, timeout=15)
+            r.raise_for_status()
+            d = r.json()
+            if d.get("rc") != 0:
+                raise RuntimeError(f"getbkzj rc={d.get('rc')}(上游没回 0,数据不作数)")
+            return d.get("data") or {}
+        except (requests.exceptions.RequestException, ValueError, RuntimeError) as e:
+            last = e
+    raise last if last else RuntimeError("getbkzj 请求失败")
+
+
+def board_fund_flow_bkzj(days: str = "1", board_type: str = "industry", top_n: int = 500) -> dict:
+    """板块资金流向榜(东财 getbkzj 数据接口;em_board_fund_flow 的**备源**,主力净额同口径)。
+
+    days = 1 / 5 / 10 → 今日 / 5 日 / 10 日(key = f62 / f164 / f174);board_type = industry / concept / region。
+    一次请求全回、上游按净额降序;这个接口**不给**板块涨跌% 与净占比 → 行里留 None,不填 0。
+    实测(2026-12-11,clist 通道故障期间):电子 f62=104.4 亿与 clist 通道同日读数一致 —— 同口径、不同接口。
+    🔴 行形状镜像 board_fund_flow(rank / name / code / main_net / …),mapper 复用 em_board_fund_flow,
+       视图(board_flow.ts)复用同一套行映射;行数少于 expected = 半份 → 映射层标 partial。
+    ⚠️ 榜描述已发生的资金流读数,不是预测、不是推荐。
+    """
+    days = str(days)
+    if days not in _BKZJ_DAYS:
+        raise ValueError(f"days 须为 1 / 5 / 10,收到 {days!r}")
+    if board_type not in _BKZJ_BOARD:
+        raise ValueError(f"board_type 须为 {list(_BKZJ_BOARD)}")
+    key, period = _BKZJ_DAYS[days]
+    data = _bkzj_json({"key": key, "code": _BKZJ_BOARD[board_type]})
+    diff = data.get("diff") or []
+    total = int(data.get("total") or 0)
+    top = max(1, int(top_n))
+    expected = min(top, total) if total else None
+    rows = [{"rank": i + 1, "name": it.get("f14", ""), "code": str(it.get("f12", "")),
+             "change_pct": None, "main_net": _num_or_none(it.get(key)), "main_pct": None, "leader": ""}
+            for i, it in enumerate(diff[:top])]
+    return {"board_type": board_type, "period": period, "total": max(total, len(diff)), "expected": expected, "rows": rows}
+
+
 DRAGON_PAGE_SIZE = 500
 DRAGON_MAX_PAGES = 6
 

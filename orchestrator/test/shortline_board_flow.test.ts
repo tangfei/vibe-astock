@@ -38,6 +38,16 @@ if ep=='em_board_fund_flow':
   if cfg.get('fund_partial'): st='partial'; miss=[{'field':'board_main_net_today','reason':cfg['fund_partial']}]
   print(json.dumps({'status':st,'extra':{'board_type':'industry','period':'today','total':cfg.get('fund_total',len(f))},'evidence':evs,'missing':miss},ensure_ascii=False))
   sys.exit(2 if st=='partial' else 0)
+if ep=='em_board_fund_flow_bkzj':
+  f=cfg.get('bkzj')
+  if f is None:
+    print(json.dumps({'status':'failed','reason':cfg.get('bkzj_err') or 'getbkzj 也打不开','evidence':[]},ensure_ascii=False)); sys.exit(3)
+  evs=[]
+  for b in f:
+    rk='industry|'+str(b['code']); note='%s 排名 %s'%(b['name'],b.get('rank','?'))
+    if b.get('main_net') is not None: evs.append({'field':'board_main_net_today','value':b['main_net'],'record_key':rk,'note':note})
+  print(json.dumps({'status':'ok','extra':{'board_type':'industry','period':'today','total':len(f)},'evidence':evs,'missing':[]},ensure_ascii=False))
+  sys.exit(0)
 print(json.dumps({'status':'failed','reason':'没认识的端点 '+ep,'evidence':[]},ensure_ascii=False)); sys.exit(3)
 `;
 
@@ -75,6 +85,15 @@ const FUND = [
   { code: "BK0473", name: "钢铁", main_net: -320_000_000, main_pct: -1.1, change_pct: -1.8, rank: 200 },
 ];
 const NO_NET = { code: "BK0499", name: "综合", main_pct: 0.3, change_pct: 0.7, rank: 99 };
+// getbkzj 备源行:f62 同口径,但该接口不给板块涨跌% 与净占比 → 只有 main_net(其余留空,不填 0)
+const BKZJ_FUND = [
+  { code: "BK1036", name: "半导体", main_net: 1_180_000_000, rank: 1 },
+  { code: "BK0475", name: "银行", main_net: 790_000_000, rank: 2 },
+  { code: "BK0448", name: "证券", main_net: 340_000_000, rank: 3 },
+  { code: "BK0477", name: "煤炭", main_net: 900_000, rank: 4 },
+  { code: "BK0421", name: "地产", main_net: -140_000_000, rank: 100 },
+  { code: "BK0473", name: "钢铁", main_net: -310_000_000, rank: 200 },
+];
 
 test("行业资金流:视图已登记;refresh 不对不取数;date / days 忽略(当下口径)", async () => {
   assert.ok(listViews().some((v) => v.id === "shortline_board_flow" && v.label === "行业资金流"));
@@ -153,5 +172,47 @@ test("源失败写缺口不填 0;没取全也写;榜上有板块但净额全缺�
     assert.equal(r3.available, false);
     assert.equal(r3.listed, 0);
     assert.ok(r3.gaps.some((g) => g.includes("主力净额一条都没读到")));
+  } finally { cleanup(ctx); }
+});
+
+test("主通道失败 → getbkzj 备源成功:榜照出、缺口照写主通道原因;备源标注在 source / note / timeliness 可见", async () => {
+  const ctx = fakeCtx();
+  try {
+    ctx.setCfg({ fund: null, fund_err: "东财 clist 通道挂了", bkzj: BKZJ_FUND });
+    const r = await boardFlow(ctx, {}, sig());
+    assert.ok(r.available);
+    assert.deepEqual(ctx.calls().map((c) => c.ep), ["em_board_fund_flow", "em_board_fund_flow_bkzj"], "主失败才打备源");
+    assert.deepEqual(ctx.calls()[1]!.args, { days: "1" }, "备源只传注册表声明的 days(其余走端点默认)");
+    assert.equal(r.listed, 6);
+    assert.deepEqual(r.top_in.map((x) => x.name), ["半导体", "银行", "证券", "煤炭", "地产", "钢铁"], "流入榜按主力净额降序(备源 6 个都进前十)");
+    assert.deepEqual(r.top_out.map((x) => x.name), ["钢铁", "地产", "煤炭", "证券", "银行", "半导体"], "流出榜按主力净额升序");
+    // getbkzj 不给板块涨跌% 与净占比 → 留空,不填 0
+    assert.equal(r.top_in[0]!.main_pct, null);
+    assert.equal(r.top_in[0]!.change_pct, null);
+    // 缺口照写主通道原因(备源成功,就不写备源缺口)
+    assert.ok(r.gaps.some((g) => g.includes("行业资金流今日榜没取到") && g.includes("东财 clist 通道挂了")));
+    assert.ok(!r.gaps.some((g) => g.includes("备源也没取到")));
+    // 备源标注可见:source / note / timeliness 如实写经 getbkzj、口径与复用窗口收窄
+    assert.ok(r.source.includes("经 getbkzj 备源") && r.source.includes("data.eastmoney.com/dataapi/bkzj"));
+    assert.ok(r.note.includes("本次经 getbkzj 备源") && r.note.includes("不给板块涨跌% 与净占比") && r.note.includes("留空,不填 0"));
+    assert.ok(r.timeliness.includes("收窄到 5 分钟") && r.timeliness.includes("300 秒"), "备源端点缓存 5 分钟 → 复用窗口收窄要写明");
+    assert.ok(r.snapshot.fetched_at, "备源那次的取数时刻也写进快照");
+  } finally { cleanup(ctx); }
+});
+
+test("两边都失败:缺口逐条写原因不填 0;三个声明维持主路径原文(不拿备源冒充)", async () => {
+  const ctx = fakeCtx();
+  try {
+    ctx.setCfg({ fund: null, fund_err: "东财 clist 挂了", bkzj: null, bkzj_err: "getbkzj 也超时" });
+    const r = await boardFlow(ctx, {}, sig());
+    assert.equal(r.available, false);
+    assert.deepEqual(ctx.calls().map((c) => c.ep), ["em_board_fund_flow", "em_board_fund_flow_bkzj"]);
+    assert.equal(r.gaps.length, 2, "主 + 备各写一条");
+    assert.ok(r.gaps.some((g) => g.includes("行业资金流今日榜没取到") && g.includes("东财 clist 挂了")));
+    assert.ok(r.gaps.some((g) => g.includes("getbkzj 备源也没取到") && g.includes("getbkzj 也超时")));
+    assert.deepEqual([r.top_in, r.top_out, r.listed, r.board_count], [[], [], 0, null]);
+    assert.ok(r.source.includes("em_board_fund_flow") && !r.source.includes("getbkzj"), "都没成功:source 维持主路径原文");
+    assert.ok(!r.note.includes("getbkzj"));
+    assert.ok(!r.timeliness.includes("getbkzj"));
   } finally { cleanup(ctx); }
 });

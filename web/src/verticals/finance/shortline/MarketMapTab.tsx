@@ -2,7 +2,7 @@
  * 盯盘 · 市场云图:全市场按行业分组的矩形树图 —— 谁大谁小看面积,今天什么颜色看涨跌幅。
  * 面积口径可切(总市值 / 成交额);颜色红涨绿跌、幅度越深越大,停牌 / 无报价中性灰并单独计数(不当 0)。
  * 🔴 画布之外永远留一份文字榜(行业聚合表):手机上标签必糊,窄屏和降级都靠它读数,别让手机是一整片空画布。
- * 行业口径是东财行业(f100,和「行业资金流」那一段同源),不冒充申万;缺口逐条写在下面,取不到的写明原因。
+ * 行业口径照后端 industry_caliber 标(主通道 = 东财行业 f100;经腾讯 hy2 备源时是「腾讯二级行业」,不互相比),不冒充申万;缺口逐条写在下面,取不到的写明原因。
  * 刷新节奏 15 秒静默重读(页面在后台就停),服务端 60 秒缓存兜底;首趟要翻全市场,慢是慢在取数不在画。
  * 描述已发生的读数,不是预测、不是推荐。
  */
@@ -122,7 +122,7 @@ export function MarketMapView({ r, metric, onRefresh, busy, stale }: { r: Treema
           </p>
           <MarketTreemap r={r} metric={metric} height={460} />
           <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-            红涨绿跌 · 面积 = {areaLabel} · 行业口径:东财行业(f100) · 停牌灰显(记「缺」,不当 0)
+            红涨绿跌 · 面积 = {areaLabel} · 行业口径:{r.industry_caliber || "东财行业(f100)"} · 停牌灰显(记「缺」,不当 0)
             {unc !== null && unc > 0 ? ` · 行业名没读到的 ${unc} 只归在「未分组」` : ""}
           </p>
           <p className="text-[11px] leading-relaxed text-muted-foreground/80">

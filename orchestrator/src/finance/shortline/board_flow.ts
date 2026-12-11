@@ -1,6 +1,11 @@
 /**
  * 行业资金流 · 今日榜(盯盘页的资金流一段):东财板块资金流今日榜,流入前十 / 流出前十。
  *
+ * 🔴 备源接线(2026-12-11 push2/clist 成片故障):主端点 em_board_fund_flow 失败(抛错或信封 failed)
+ *    → 换东财自家 getbkzj 备源(em_board_fund_flow_bkzj,days=1 → 今日,f62 同口径,行形状镜像主端点);
+ *    成功时 source / note / timeliness 如实追加「经 getbkzj 备源」与口径差异,缺口照写主通道原因;
+ *    两边都失败 → 维持缺口行为(逐条写原因,不填 0)。主通道成功时三个声明字符串一字不变。
+ *
  * 🔴 时效接线是这个视图的正事:快照是**测出来**的(fetchEndpoint 回 fetched_at / cached),
  *    换算成北京时间时刻与已过的分钟数写进结果;源自带的分钟级延迟和「15 分钟内复用快照、
  *    refresh=1 强制现取」写进 timeliness 声明。拿旧数据不说是旧的等于骗人(service.ts 的
@@ -15,7 +20,7 @@ import { localClock } from "../../notify.ts";
 import type { Consistency } from "../../snapshot.ts";
 import { fetchEndpoint, ServiceError, type ServiceContext } from "../../service.ts";
 import { SCHEDULE_TZ, failedNote } from "../schedule.ts";
-import { noteOf } from "./history.ts";
+import { noteOf, timeOf } from "./history.ts";
 import { boardNameOf, LIVE_MAX_AGE_MS } from "./sector_heat.ts";
 
 /** 流入 / 流出各列几只 */
@@ -31,6 +36,20 @@ export const BOARD_FLOW_NOTE =
 export const BOARD_FLOW_TIMELINESS =
   "东财资金流页面本身有分钟级延迟;快照 15 分钟内复用(页面刷新不强制重取),refresh=1 强制现取。" +
   "快照时刻(北京时间)与已过的分钟数写在结果里,读数要和时效一起看。这一页是当下口径,不随复盘日期变。";
+
+// ── 备源:东财 getbkzj(data.eastmoney.com/dataapi/bkzj,主端点 em_board_fund_flow 的备源) ──
+//: push2/clist 通道故障期间实测存活;主力净额同口径(f62 = 超大单 + 大单,元)。
+//  注册表只声明 days 一个键(board_type / top_n 走端点默认:industry / 500),days=1 → 今日。
+const BOARD_FLOW_BACKUP_ENDPOINT = "em_board_fund_flow_bkzj";
+const BOARD_FLOW_BACKUP_ARGS: Record<string, unknown> = { days: "1" };
+
+const BOARD_FLOW_BACKUP_SOURCE_MARK = ";本次东财 clist 通道不可用,经 getbkzj 备源(data.eastmoney.com/dataapi/bkzj · f62 同口径)";
+const BOARD_FLOW_BACKUP_NOTE =
+  "本次经 getbkzj 备源:东财 clist 通道不可用;getbkzj 是东财自家板块资金流数据接口(独立于 push2/clist)," +
+  "主力净额与主通道同口径(f62 = 超大单 + 大单,元;2026-12-11 实测与 clist 同日读数一致);" +
+  "该接口不给板块涨跌% 与净占比 → 留空,不填 0。";
+const BOARD_FLOW_BACKUP_TIMELINESS =
+  "本次经 getbkzj 备源:端点缓存 5 分钟(300 秒),快照复用窗口随端点缓存收窄到 5 分钟(视图级 15 分钟上限不再起作用)。";
 
 export interface BoardFlowRow {
   rank: number;
@@ -124,27 +143,52 @@ function summarize(listed: number, board_count: number | null, top_in: BoardFlow
   return `${bits.join(",")}。`;
 }
 
+type BoardFetchVia = "primary" | "backup";
+interface BoardFetch { env: Envelope | null; fetchedAt: string | null; cached: boolean; via: BoardFetchVia | null }
+
+/**
+ * 今日榜取数:主通道(em_board_fund_flow)失败(抛错或信封 status=failed)→ getbkzj 备源。
+ * 备源只在主通道**失败**时打(主通道 ok 但榜空 / 净额全缺是既有缺口行为,不换源);
+ * 两边都失败 → 缺口逐条写原因(不填 0);失败那次也记下取数时刻(快照时效行要有东西可算)。
+ */
+async function fetchTodayEnv(ctx: ServiceContext, consistency: Consistency, signal: AbortSignal, gaps: string[]): Promise<BoardFetch> {
+  let fetchedAt: string | null = null;
+  let why: string | null = null;
+  try {
+    const r = await fetchEndpoint(ctx, { endpoint: "em_board_fund_flow", args: { board_type: "industry", period: "today", top_n: BOARD_FLOW_TOP_N }, consistency, signal });
+    fetchedAt = timeOf(r);
+    const env = r.envelope as Envelope;
+    if (env.status !== "failed") return { env, fetchedAt, cached: r.cached, via: "primary" };
+    why = failedNote(env) || "源没给原因";
+  } catch (e) {
+    if (signal.aborted) throw e;
+    why = noteOf(e);
+  }
+  gaps.push(`行业资金流今日榜没取到(${why})`);
+  try {
+    const r = await fetchEndpoint(ctx, { endpoint: BOARD_FLOW_BACKUP_ENDPOINT, args: BOARD_FLOW_BACKUP_ARGS, consistency, signal });
+    fetchedAt = timeOf(r);
+    const env = r.envelope as Envelope;
+    if (env.status !== "failed") return { env, fetchedAt, cached: r.cached, via: "backup" };
+    why = failedNote(env) || "源没给原因";
+  } catch (e) {
+    if (signal.aborted) throw e;
+    why = noteOf(e);
+  }
+  gaps.push(`行业资金流今日榜 getbkzj 备源也没取到(${why})`);
+  return { env: null, fetchedAt, cached: false, via: null };
+}
+
 export async function boardFlow(ctx: ServiceContext, query: Record<string, string>, signal: AbortSignal, now = new Date()): Promise<BoardFlowResult> {
   if (query.refresh !== undefined && query.refresh !== "1") throw new ServiceError("bad_query", "refresh 只能是 1");
   const refresh = query.refresh === "1";
   const consistency: Consistency = refresh ? { mode: "fresh" } : { mode: "prefer_cache", max_age_ms: LIVE_MAX_AGE_MS };
   const gaps: string[] = [];
 
-  // ── 今日榜(全行业;失败 / 没取到逐条写缺口,不填 0) ──
-  let env: Envelope | null = null;
-  let fetchedAt: string | null = null;
-  let cached = false;
-  try {
-    const r = await fetchEndpoint(ctx, { endpoint: "em_board_fund_flow", args: { board_type: "industry", period: "today", top_n: BOARD_FLOW_TOP_N }, consistency, signal });
-    env = r.envelope as Envelope;
-    fetchedAt = typeof r.fetched_at === "string" && r.fetched_at ? r.fetched_at : null;
-    cached = r.cached;
-  } catch (e) {
-    if (signal.aborted) throw e;
-    gaps.push(`行业资金流今日榜没取到(${noteOf(e)})`);
-  }
+  // ── 今日榜(全行业;主通道失败 → getbkzj 备源;失败 / 没取到逐条写缺口,不填 0) ──
+  const got = await fetchTodayEnv(ctx, consistency, signal, gaps);
+  const env = got.env;
   const okEnv = env !== null && env.status !== "failed";
-  if (env && env.status === "failed") gaps.push(`行业资金流今日榜没取到(${failedNote(env) || "源没给原因"})`);
 
   const rows = okEnv ? rowsOfFlow(env) : [];
   if (okEnv && !rows.length) gaps.push("今日榜一条板块都没读到");
@@ -157,14 +201,16 @@ export async function boardFlow(ctx: ServiceContext, query: Record<string, strin
   // ── 快照时效:测出来的(取数时刻) + 声明的(源延迟 / 复用上限) ──
   let clock: string | null = null;
   let ageMinutes: number | null = null;
-  if (fetchedAt) {
-    const t = Date.parse(fetchedAt);
+  if (got.fetchedAt) {
+    const t = Date.parse(got.fetchedAt);
     if (Number.isFinite(t)) {
       clock = localClock(new Date(t), SCHEDULE_TZ).hm;
       ageMinutes = Math.max(0, Math.round((now.getTime() - t) / 60_000));
     }
   }
 
+  // 备源成功才追加标注;两边都没成功时三个声明维持主路径原文(不拿备源冒充,也不提前标注)
+  const viaBackup = got.via === "backup";
   const available = st.listed > 0;
   return {
     available,
@@ -172,9 +218,11 @@ export async function boardFlow(ctx: ServiceContext, query: Record<string, strin
     board_count: okEnv ? extraOf<number>(env, "total") : null,
     listed: st.listed,
     top_in: st.top_in, top_out: st.top_out,
-    snapshot: { fetched_at: fetchedAt, clock, age_minutes: ageMinutes, cached },
+    snapshot: { fetched_at: got.fetchedAt, clock, age_minutes: ageMinutes, cached: got.cached },
     summary: summarize(st.listed, okEnv ? extraOf<number>(env, "total") : null, st.top_in, st.top_out, gaps),
-    note: BOARD_FLOW_NOTE, timeliness: BOARD_FLOW_TIMELINESS,
-    generated_at: now.toISOString(), gaps, source: BOARD_FLOW_SOURCE,
+    note: viaBackup ? `${BOARD_FLOW_NOTE} ${BOARD_FLOW_BACKUP_NOTE}` : BOARD_FLOW_NOTE,
+    timeliness: viaBackup ? `${BOARD_FLOW_TIMELINESS} ${BOARD_FLOW_BACKUP_TIMELINESS}` : BOARD_FLOW_TIMELINESS,
+    generated_at: now.toISOString(), gaps,
+    source: viaBackup ? `${BOARD_FLOW_SOURCE}${BOARD_FLOW_BACKUP_SOURCE_MARK}` : BOARD_FLOW_SOURCE,
   };
 }

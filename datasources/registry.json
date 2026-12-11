@@ -339,6 +339,29 @@
       "compliance": "cn-public",
       "module": "eastmoney",
       "symbol_kind": "none",
+      "symbol_param": "code",
+      "stages": {},
+      "enabled": true,
+      "id": "em_board_fund_flow_bkzj",
+      "title": "板块资金流榜·getbkzj(行业 / 概念 / 地域 × 今日 / 5 日 / 10 日;em_board_fund_flow 的备源)",
+      "layer": "3 信号",
+      "function": "board_fund_flow_bkzj",
+      "mapper": "em_board_fund_flow",
+      "endpoint_label": "data.eastmoney.com/dataapi/bkzj 主力净额",
+      "args": {
+        "days": "1"
+      },
+      "cache_max_age_sec": 300,
+      "notes": "东财自家板块资金流数据接口(dataapi/bkzj),独立于 push2/clist 通道,clist 故障期间实测存活;主力净额与 em_board_fund_flow 同口径(f62=超大单+大单,元;实测电子 104.4 亿与 clist 同日读数一致);一次请求全回约 496 个板块、按净额降序;days=1/5/10 → 今日/5 日/10 日(key=f62/f164/f174);此接口不给板块涨跌% 与净占比(留空不填 0);UA 即可、无 cookie。两边都失败时维持缺口,不填 0"
+    },
+    {
+      "market": [
+        "CN"
+      ],
+      "source": "eastmoney",
+      "compliance": "cn-public",
+      "module": "eastmoney",
+      "symbol_kind": "none",
       "stages": {},
       "enabled": true,
       "id": "em_stock_fund_flow_rank",
@@ -353,6 +376,29 @@
       },
       "cache_max_age_sec": 300,
       "notes": "盘中口径;主力净额=超大单+大单净流入(元);direction=in/out;f100 是东财自有行业分类(申万式二/三级);pz=200 上游只回 100;ETF 不覆盖;客观公开榜单,非推荐、非预测"
+    },
+    {
+      "market": [
+        "CN"
+      ],
+      "source": "tencent",
+      "compliance": "cn-public",
+      "module": "tencent",
+      "symbol_kind": "none",
+      "stages": {},
+      "enabled": true,
+      "id": "tx_stock_fund_flow_rank",
+      "title": "个股主力净额榜·腾讯(沪深京 A 股,流入 / 流出;em_stock_fund_flow_rank 的备源)",
+      "layer": "3 信号",
+      "function": "stock_fund_flow_rank",
+      "mapper": "em_stock_fund_flow_rank",
+      "endpoint_label": "proxy.finance.qq.com getBoardRankList netMainIn",
+      "args": {
+        "direction": "in",
+        "top_n": 100
+      },
+      "cache_max_age_sec": 300,
+      "notes": "腾讯排行接口(零鉴权,UA+Referer);主力净额 zljlr=超大单+大单(万元×1e4→元),逐笔口径:单笔≥20万元或≥6万股判为主力;与东财 f62 实测近乎一致但非同源;行业=腾讯没有 f100 → 留空(视图打「缺行业」badge);北交所 zljlr=0 照实;count 上限 200/页(>200 才翻页);direction=in 流入榜(direct=down)/ out 流出榜(direct=up);分钟级延迟;客观公开榜单,非推荐、非预测;腾讯行逐条缺行业 → 信封必为 partial → 不落快照、视图侧每次现取(cache_max_age_sec 只约束主通道快照)"
     },
     {
       "market": [
@@ -373,6 +419,26 @@
       "args": {},
       "cache_max_age_sec": 1800,
       "notes": "全市场一趟约 60 页(东财跨进程串行锁下首趟约 60-100 秒);行业名=东财 f100(申万式二/三级),按名字对板块代码;行情值随缓存老化,refresh 重取;停牌记 suspended 不填 0;f100 为空归「未分组」"
+    },
+    {
+      "market": [
+        "CN"
+      ],
+      "source": "tencent",
+      "compliance": "cn-public",
+      "module": "tencent",
+      "symbol_kind": "none",
+      "stages": {},
+      "enabled": true,
+      "id": "tx_industry_map",
+      "title": "全市场行业分组·腾讯 hy2(云图:沪深京 A 股 × 腾讯二级行业;em_stock_industry_map 的备源)",
+      "layer": "3 信号",
+      "function": "industry_map",
+      "mapper": "em_stock_industry_map",
+      "endpoint_label": "proxy.finance.qq.com pt/getRank hy2 + getBoardRankList 成分",
+      "args": {},
+      "cache_max_age_sec": 1800,
+      "notes": "腾讯 pt/getRank hy2(二级行业约 124 板)+ 逐板 getBoardRankList 成分(3 并发+0.2s 间隔,首趟约 1-3 分钟)+ aStock 全市场扫一遍(~28 页,声明 totals.count、join 出未分组);行业=腾讯 hy2 二级分类(≠东财 f100 申万式、≠新浪,不互相比);board_code=pt 代码;停牌(zxj=0.00)→ pct 留空记 suspended 不填 0;单板块成分没取到、或成分页中途断了(没到上游声明总数)→ board_note 写明,缺的成分会被算进未分组;北交所等无行业板块 → 未分组"
     },
     {
       "id": "sina_board_flow",

@@ -1,6 +1,12 @@
 /**
  * 个股资金流 · 今日榜(资金流向 tab 的「个股」子视图):东财个股主力净额榜,流入前十 / 流出前十。
  *
+ * 🔴 备源接线(2026-12-11 push2/clist 成片故障):**每头独立**回退 —— 某头的主端点 em_stock_fund_flow_rank
+ *    失败(抛错或信封 failed)→ 换腾讯备源 tx_stock_fund_flow_rank(direction / top_n 同传);
+ *    成功的那头在 source / note / timeliness 如实写腾讯口径(zljlr = 超大 + 大单,逐笔 ≥ 20 万元或 ≥ 6 万股;
+ *    与东财 f62 实测近乎一致但非同源;行业 = 腾讯没有 f100 → 「缺行业」badge),一头主一头备照实说;
+ *    两头都失败 → 维持缺口行为(逐条写原因,不填 0)。主通道成功时三个声明字符串一字不变。
+ *
  * 🔴 时效接线与板块资金流(board_flow.ts)同款:快照是**测出来**的(fetchEndpoint 回 fetched_at / cached),
  *    换算成北京时间时刻与已过的分钟数写进结果;东财页面自带的分钟级延迟和「5 分钟内复用快照、
  *    refresh=1 强制现取」写进 timeliness 声明。拿旧数据不说是旧的等于骗人,所以页面必须把快照时刻显示出来。
@@ -15,7 +21,7 @@ import { localClock } from "../../notify.ts";
 import type { Consistency } from "../../snapshot.ts";
 import { fetchEndpoint, ServiceError, type ServiceContext } from "../../service.ts";
 import { SCHEDULE_TZ, failedNote } from "../schedule.ts";
-import { noteOf } from "./history.ts";
+import { noteOf, timeOf } from "./history.ts";
 import { LIVE_MAX_AGE_MS } from "./sector_heat.ts";
 
 /** 流入 / 流出各列几只 */
@@ -31,6 +37,15 @@ export const STOCK_FLOW_NOTE =
 export const STOCK_FLOW_TIMELINESS =
   "东财资金流页面本身有分钟级延迟;快照 5 分钟内复用(端点自带 5 分钟缓存上限;页面刷新不强制重取),refresh=1 强制现取。" +
   "快照时刻(北京时间)与已过的分钟数写在结果里,读数要和时效一起看。这一页是当下口径,不随复盘日期变。";
+
+// ── 备源:腾讯 getBoardRankList(tx_stock_fund_flow_rank,主端点 em_stock_fund_flow_rank 的备源) ──
+//: 零鉴权;direction / top_n 与主端点同传(≤ 200 单请求)。口径:zljlr = 超大 + 大单(万元 × 1e4 → 元),
+//  逐笔口径:单笔 ≥ 20 万元或 ≥ 6 万股判为主力;与东财 f62 实测近乎一致但**非同源**;行业 = 腾讯没有 f100。
+const STOCK_FLOW_BACKUP_ENDPOINT = "tx_stock_fund_flow_rank";
+
+const STOCK_FLOW_TX_CALIBER =
+  "主力净额 = zljlr(超大单 + 大单;逐笔口径:单笔 ≥ 20 万元或 ≥ 6 万股判为主力),万元 × 1e4 → 元;" +
+  "与东财 f62 实测近乎一致但非同源;行业 = 腾讯没有 f100 → 「缺行业」badge;北交所 zljlr=0 照实;分钟级延迟。";
 
 export interface StockFlowRow {
   rank: number;
@@ -146,32 +161,49 @@ function summarize(listedIn: number, listedOut: number, topIn: StockFlowRow[], t
   return `${bits.join(",")}。`;
 }
 
-interface SideResult { rows: FlowRow[]; fetchedAt: string | null; cached: boolean; ok: boolean }
-/** 一头榜取数:失败 / 没取到逐条写缺口,不填 0;另一头照常取(一头失败另一头仍显示) */
-async function fetchSide(ctx: ServiceContext, direction: "in" | "out", consistency: Consistency, signal: AbortSignal, gaps: string[]): Promise<SideResult> {
-  const label = direction === "in" ? "流入榜" : "流出榜";
-  let fetchedAt: string | null = null;
-  let cached = false;
-  let env: Envelope;
-  try {
-    const r = await fetchEndpoint(ctx, { endpoint: "em_stock_fund_flow_rank", args: { direction, top_n: STOCK_FLOW_TOP_N }, consistency, signal });
-    env = r.envelope as Envelope;
-    fetchedAt = typeof r.fetched_at === "string" && r.fetched_at ? r.fetched_at : null;
-    cached = r.cached;
-  } catch (e) {
-    if (signal.aborted) throw e;
-    gaps.push(`个股资金流${label}没取到(${noteOf(e)})`);
-    return { rows: [], fetchedAt: null, cached: false, ok: false };
-  }
-  if (env.status === "failed") {
-    gaps.push(`个股资金流${label}没取到(${failedNote(env) || "源没给原因"})`);
-    return { rows: [], fetchedAt, cached, ok: false };
-  }
+interface SideResult { rows: FlowRow[]; fetchedAt: string | null; cached: boolean; ok: boolean; via: "primary" | "tx" | null }
+
+/** 取到信封就把行读出来、缺口写清(空榜 / 没取全都逐条记,不填 0);via 记这头的数走的哪个通道 */
+function sideOf(env: Envelope, r: { fetched_at?: string; cached: boolean }, via: "primary" | "tx", label: string, gaps: string[]): SideResult {
   const rows = rowsOfFlow(env);
   if (!rows.length) gaps.push(`个股资金流${label}一条个股都没读到`);
   const partial = Array.isArray(env.missing) ? (env.missing as { reason?: unknown }[]).map((m) => (typeof m.reason === "string" ? m.reason : "")).filter(Boolean)[0] : undefined;
   if (partial) gaps.push(`个股资金流${label}没取全:${partial}`);
-  return { rows, fetchedAt, cached, ok: true };
+  return { rows, fetchedAt: timeOf(r), cached: r.cached, ok: true, via };
+}
+
+/**
+ * 一头榜取数:主通道失败(抛错或信封 failed)→ 腾讯备源(direction / top_n 同传);两头都失败逐条写缺口,不填 0。
+ * 另一头照常各取各的(一头失败另一头仍显示);失败那次也记下取数时刻(快照时效行要有东西可算)。
+ */
+async function fetchSide(ctx: ServiceContext, direction: "in" | "out", consistency: Consistency, signal: AbortSignal, gaps: string[]): Promise<SideResult> {
+  const label = direction === "in" ? "流入榜" : "流出榜";
+  const args: Record<string, unknown> = { direction, top_n: STOCK_FLOW_TOP_N };
+  let fetchedAt: string | null = null;
+  let why: string | null = null;
+  try {
+    const r = await fetchEndpoint(ctx, { endpoint: "em_stock_fund_flow_rank", args, consistency, signal });
+    fetchedAt = timeOf(r);
+    const env = r.envelope as Envelope;
+    if (env.status !== "failed") return sideOf(env, r, "primary", label, gaps);
+    why = failedNote(env) || "源没给原因";
+  } catch (e) {
+    if (signal.aborted) throw e;
+    why = noteOf(e);
+  }
+  gaps.push(`个股资金流${label}没取到(${why})`);
+  try {
+    const r = await fetchEndpoint(ctx, { endpoint: STOCK_FLOW_BACKUP_ENDPOINT, args, consistency, signal });
+    fetchedAt = timeOf(r);
+    const env = r.envelope as Envelope;
+    if (env.status !== "failed") return sideOf(env, r, "tx", label, gaps);
+    why = failedNote(env) || "源没给原因";
+  } catch (e) {
+    if (signal.aborted) throw e;
+    why = noteOf(e);
+  }
+  gaps.push(`个股资金流${label}腾讯备源也没取到(${why})`);
+  return { rows: [], fetchedAt, cached: false, ok: false, via: null };
 }
 
 export async function stockFlow(ctx: ServiceContext, query: Record<string, string>, signal: AbortSignal, now = new Date()): Promise<StockFlowResult> {
@@ -208,6 +240,10 @@ export async function stockFlow(ctx: ServiceContext, query: Record<string, strin
   }
 
   const available = inRank.listed > 0 || outRank.listed > 0;
+  // 备源成功的那几头才追加标注(一头主一头备照实说是哪头);都没成功时三个声明维持主路径原文
+  const txSides = [inSide.via === "tx" ? "流入榜" : null, outSide.via === "tx" ? "流出榜" : null].filter((x): x is string => x !== null);
+  const viaTx = txSides.length > 0;
+  const which = txSides.join(" / ");
   return {
     available,
     reason: available ? null : gaps.length ? `个股资金流榜没取到或榜是空的(缺口 ${gaps.length} 项)` : "流入流出两头榜都是空的",
@@ -216,7 +252,9 @@ export async function stockFlow(ctx: ServiceContext, query: Record<string, strin
     top_in: inRank.top, top_out: outRank.top,
     snapshot: { fetched_at: fetchedAt, clock, age_minutes: ageMinutes, cached },
     summary: summarize(inRank.listed, outRank.listed, inRank.top, outRank.top, gaps),
-    note: STOCK_FLOW_NOTE, timeliness: STOCK_FLOW_TIMELINESS,
-    generated_at: now.toISOString(), gaps, source: STOCK_FLOW_SOURCE,
+    note: viaTx ? `${STOCK_FLOW_NOTE} 本次 ${which} 经腾讯备源(${STOCK_FLOW_BACKUP_ENDPOINT}):${STOCK_FLOW_TX_CALIBER}` : STOCK_FLOW_NOTE,
+    timeliness: viaTx ? `${STOCK_FLOW_TIMELINESS} 本次 ${which} 经腾讯备源(${STOCK_FLOW_BACKUP_ENDPOINT}):腾讯行逐条缺行业 → 信封必为 partial → 不落快照、每次调用都现取;「5 分钟内复用」只约束主通道快照。` : STOCK_FLOW_TIMELINESS,
+    generated_at: now.toISOString(), gaps,
+    source: viaTx ? `${STOCK_FLOW_SOURCE};本次 ${which} 经腾讯备源(${STOCK_FLOW_BACKUP_ENDPOINT}:getBoardRankList netMainIn)` : STOCK_FLOW_SOURCE,
   };
 }

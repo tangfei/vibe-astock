@@ -58,6 +58,20 @@ test("云图这一段:快照时效、范围、涨跌家数、图例、画出来�
   });
 });
 
+test("云图经腾讯 hy2 备源:图例行业口径照后端 industry_caliber 标;后端没给退回东财行业(f100)", async () => {
+  await withRenderer(async (r) => {
+    const { MarketMapView } = await r.load(`${DIR}/MarketMapTab.tsx`);
+    // 备源那轮:后端给 industry_caliber = 腾讯二级行业(hy2) → 图例照实标,不拿 f100 冒充
+    const viaTx = { ...FX, industry_caliber: "腾讯二级行业(hy2)" } as TreemapResult;
+    const t = textOf(r.html(MarketMapView, { r: viaTx, metric: "total_mv" as TreemapMetric, onRefresh: noop }));
+    assert.match(t, /行业口径:腾讯二级行业\(hy2\)/);
+    assert.doesNotMatch(t, /行业口径:东财行业/, "备源那轮不把腾讯的组标成东财 f100");
+    // 主路径(后端没给 industry_caliber)→ 退回东财行业(f100),主路径文案一字不变
+    const main = textOf(r.html(MarketMapView, { r: FX, metric: "total_mv" as TreemapMetric, onRefresh: noop }));
+    assert.match(main, /行业口径:东财行业\(f100\)/);
+  });
+});
+
 test("云图四态:加载中写慢在哪、没取到给重试、静默重读失败留旧内容并标注、算不出来写原因(不画一张假表)", async () => {
   await withRenderer(async (r) => {
     const { MarketMapSection, TREEMAP_SLOW_HINT } = await r.load(`${DIR}/MarketMapTab.tsx`);
