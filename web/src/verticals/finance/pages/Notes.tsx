@@ -12,6 +12,7 @@ import { ApiError } from "@/lib/api";
 import { usePrivacyMode } from "@/hooks/usePrivacyMode";
 import { maskPrivateText } from "@/lib/privacy";
 import { AuditCard } from "@/components/AuditCard";
+import { BTN_GHOST, BTN_GHOST_DANGER, ICON_BTN_DESTRUCTIVE } from "@/components/ui/btnStyles";
 
 const KIND_COLOR: Record<string, string> = {
   复盘: "bg-primary/15 text-primary",
@@ -88,7 +89,7 @@ export function Notes() {
               // 逐条删可能删到一半失败 —— 用删完后的真实剩余刷新列表，别直接置空
               try { await clearNotes(); } finally { setNotes(loadNotes()); }
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm text-muted-foreground hover:text-destructive">
+            className={BTN_GHOST_DANGER}>
             <Trash2 className="h-4 w-4" /> 清空
           </button>
         )}
@@ -114,7 +115,7 @@ export function Notes() {
                     <span className="flex-1 truncate text-sm font-medium">{shown(n.title)}</span>
                     <span className="shrink-0 font-mono text-[11px] text-muted-foreground/60">{fmt(n.ts)}</span>
                   </button>
-                  <button onClick={() => { void deleteNote(n.id).then(setNotes).catch(() => setNotes(loadNotes())); }} className="shrink-0 text-muted-foreground/60 hover:text-destructive" title="删除">
+                  <button onClick={() => { void deleteNote(n.id).then(setNotes).catch(() => setNotes(loadNotes())); }} className={`shrink-0 ${ICON_BTN_DESTRUCTIVE}`} title="删除" aria-label="删除">
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 </div>
@@ -146,7 +147,7 @@ export function Notes() {
                             </div>
                             {!reflecting && (
                               <button onClick={() => saveReflection(n)} disabled={reflectSaved}
-                                className="mt-2 inline-flex items-center gap-1.5 text-[11px] text-muted-foreground hover:text-foreground disabled:opacity-50">
+                                className={`mt-2 ${BTN_GHOST}`}>
                                 <Save className="h-3 w-3" /> {reflectSaved ? "已存为新记录" : "把审计结果存为新记录"}
                               </button>
                             )}

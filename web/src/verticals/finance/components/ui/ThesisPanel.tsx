@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Target, CalendarClock, ShieldAlert, Plus } from "lucide-react";
 import { GlassCard } from "@/components/ui/GlassCard";
+import { BTN_GHOST } from "@/components/ui/btnStyles";
 import { backend, ApiError, type LedgerRecord } from "@/lib/backend";
 import { THESIS_STATUS_LABEL, verdictLabel } from "@/lib/verdicts";
 
@@ -235,7 +236,7 @@ export function ThesisPanel({ symbol, name }: { symbol: string; name?: string })
               className="rounded-lg bg-primary/15 px-3 py-1.5 text-xs font-medium text-primary ring-1 ring-primary/30 hover:bg-primary/25 disabled:opacity-50">
               {saving ? "保存中…" : "保存"}
             </button>
-            <button onClick={() => setAdding(null)} className="px-2 py-1.5 text-xs text-muted-foreground hover:text-foreground">取消</button>
+            <button onClick={() => setAdding(null)} className={BTN_GHOST}>取消</button>
           </div>
         </div>
       )}

@@ -10,6 +10,7 @@ import {
   backend, friendlyAgentError, type ResearchTaskRequest, type TaskRouteDecision,
 } from "@/lib/backend";
 import { cn } from "@/lib/utils";
+import { BTN_GHOST, ICON_BTN, ICON_BTN_DESTRUCTIVE } from "@/components/ui/btnStyles";
 import { newAnalysisSession } from "@/lib/analysisSession";
 
 const fmtSize = (b: number) =>
@@ -399,12 +400,12 @@ export function MyReports() {
         className="w-[min(48rem,92vw)] max-h-[85vh] rounded-xl border border-border bg-background p-5 text-foreground backdrop:bg-black/60">
         <div className="mb-3 flex items-start justify-between gap-3">
           <h2 id="report-panel-title" className="break-all font-semibold">{panel.kind === "preview" ? "正文预览" : "确认删除"} · {panel.report.name}</h2>
-          <button type="button" autoFocus disabled={deleting} onClick={closePanel} className="shrink-0 text-primary">关闭</button>
+          <button type="button" autoFocus disabled={deleting} onClick={closePanel} className={cn(BTN_GHOST, "shrink-0")}>关闭</button>
         </div>
         {panel.kind === "preview" ? <>
           <p className="mb-3 text-xs text-muted-foreground">本地提取的正文，不保留原文件版式；完整文件可下载查看。{panel.truncated ? "内容较长，此处仅显示前 10 万字或已提取部分。" : ""}</p>
           {panel.page && <p className="mb-2 text-xs text-primary">引用指向第 {panel.page} 页。请在下方正文中查找“第 {panel.page} 页”标记；若不在预览范围内，请下载原文件核对。</p>}
-          <button type="button" onClick={() => void download(panel.report)} className="mb-3 text-sm text-primary">下载完整原文件</button>
+          <button type="button" onClick={() => void download(panel.report)} className={cn(BTN_GHOST, "mb-3")}>下载完整原文件</button>
           {panel.error ? <p role="alert">{panel.error}</p> : panel.text === undefined ? <p role="status">正在读取正文…</p> : <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap break-words text-sm">{panel.text}</pre>}
         </> : <>
           <p className="mb-4 text-sm">将从本地资料库移除这份研报及正文索引，此操作不可撤销。</p>
@@ -445,20 +446,22 @@ export function MyReports() {
                     </div>
                     <button
                       onClick={() => void preview(r)} disabled={taskBusy || busy || deleting}
-                      className="shrink-0 text-xs text-primary disabled:opacity-35" title="预览正文"
+                      className={cn(BTN_GHOST, "shrink-0")} title="预览正文"
                     >预览</button>
                     <button
                       onClick={() => download(r)}
-                      className="shrink-0 text-muted-foreground/60 hover:text-primary"
+                      className={cn(ICON_BTN, "shrink-0")}
                       title="下载"
+                      aria-label="下载"
                     >
                       <Download className="h-4 w-4" />
                     </button>
                     <button
                       onClick={() => { previewSequence.current += 1; setPanel({ kind: "delete", report: r }); }}
                       disabled={taskBusy || busy || deleting}
-                      className="shrink-0 text-muted-foreground/50 hover:text-destructive disabled:cursor-not-allowed disabled:opacity-35"
+                      className={cn(ICON_BTN_DESTRUCTIVE, "shrink-0", "disabled:cursor-not-allowed", "disabled:opacity-35")}
                       title="删除"
+                      aria-label="删除"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>

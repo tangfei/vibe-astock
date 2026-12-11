@@ -189,7 +189,7 @@ function GroupReplay({ g, hide, now, palette }: { g: ReplayGroup; hide: boolean;
               <tr key={s.id} onClick={() => setSel(s.id)}
                 className={cn("cursor-pointer border-b border-border/30 hover:bg-muted/20", current?.id === s.id && "bg-primary/10")}>
                 <td className="px-2 py-2">
-                  <button type="button" onClick={() => setSel(s.id)} aria-pressed={current?.id === s.id} className="text-left">
+                  <button type="button" onClick={() => setSel(s.id)} aria-pressed={current?.id === s.id} className="text-left hover:text-primary">
                     {s.label}<span className="block text-[11px] text-muted-foreground">{s.start} 至 {s.end}</span>
                   </button>
                 </td>

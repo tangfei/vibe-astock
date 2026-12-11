@@ -317,7 +317,7 @@ export function Layout() {
         <div inert={mobile && mobileOpen} className="flex min-w-0 flex-1 flex-col overflow-hidden">
           <header className="workspace-topbar flex h-11 shrink-0 items-center justify-between gap-3 px-4 md:px-5">
             <div className="flex min-w-0 items-center gap-2 text-[13px]">
-              <button ref={menuRef} aria-label="打开导航" onClick={() => setMobileOpen(true)} className="p-1 md:hidden"><Menu className="h-4 w-4" /></button>
+              <button ref={menuRef} aria-label="打开导航" onClick={() => setMobileOpen(true)} className="rounded-lg p-1.5 hover:bg-muted md:hidden"><Menu className="h-4 w-4" /></button>
               <span className="hidden text-muted-foreground sm:inline">工作空间 /</span><strong className="truncate font-semibold">{currentTitle}</strong>
             </div>
             <div className="flex items-center gap-1.5" style={{ marginRight: "var(--ai-trigger-space, 0px)" }}>

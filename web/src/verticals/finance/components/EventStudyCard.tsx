@@ -4,6 +4,7 @@ import { CalendarSearch, Loader2, Play, RefreshCw } from "lucide-react";
 import { EChart } from "@/components/ui/EChart";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { usePalette } from "@/components/ui/chartPalette";
+import { BTN_GHOST } from "@/components/ui/btnStyles";
 import { ApiError, backend } from "@/lib/backend";
 import { EVENT_BENCHMARK, eventDateLabel, eventFlags, eventKindsFor, eventOption, parseEvents, summaryRows, type EventKind, type EventResult, type EventView } from "@/lib/eventStudyView";
 import { marketOfSymbol } from "@/lib/marketSymbol";
@@ -111,7 +112,7 @@ function EventTable({ v }: { v: EventView }) {
         </table>
       </div>
       {v.events.length > FIRST_ROWS && (
-        <button type="button" onClick={() => setAll((x) => !x)} className="mt-1 text-xs text-primary hover:underline">
+        <button type="button" onClick={() => setAll((x) => !x)} className={cn(BTN_GHOST, "mt-1")}>
           {all ? "收起" : `显示全部 ${v.events.length} 次`}
         </button>
       )}

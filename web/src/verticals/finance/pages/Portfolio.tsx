@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Plus, ShieldCheck, RefreshCw, Loader2, Trash2, AlertCircle, Archive, ChevronDown } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PageTabs } from "@/components/ui/PageTabs";
+import { BTN_GHOST, BTN_GHOST_DANGER } from "@/components/ui/btnStyles";
 import { useAiPage } from "../../../core/ai/pageContext";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { api, ApiError, SAVED_REFRESH_FAILED, type Holding, type PortfolioData } from "@/lib/api";
@@ -565,7 +566,7 @@ export function Portfolio({ tabs }: { tabs?: ReactNode } = {}) {
       <div className="mb-2 flex items-center justify-between">
         <h3 className="text-sm font-semibold text-muted-foreground">交易流水（{trades.length} 笔）</h3>
         {trades.length > TRADES_SHOWN && (
-          <button onClick={() => setAllTrades((v) => !v)} className="text-xs text-primary">{allTrades ? `只看最近 ${TRADES_SHOWN} 笔` : `显示全部 ${trades.length} 笔`}</button>
+          <button onClick={() => setAllTrades((v) => !v)} className={cn(BTN_GHOST)}>{allTrades ? `只看最近 ${TRADES_SHOWN} 笔` : `显示全部 ${trades.length} 笔`}</button>
         )}
       </div>
       <GlassCard className="mb-4">
@@ -591,7 +592,7 @@ export function Portfolio({ tabs }: { tabs?: ReactNode } = {}) {
                     <td className="px-2 py-2 font-mono text-xs text-muted-foreground">{p(tradeDetail(t))}</td>
                     <td className="max-w-xs whitespace-pre-wrap break-words px-2 py-2 text-xs text-muted-foreground">{show(t.note)}</td>
                     <td className="whitespace-nowrap px-2 py-2">
-                      <button onClick={() => removeTrade(t.id)} className={cn("text-xs", confirmDel === t.id ? "text-destructive" : "text-muted-foreground/50 hover:text-destructive")} title="删除这笔">
+                      <button onClick={() => removeTrade(t.id)} className={cn(BTN_GHOST_DANGER, confirmDel === t.id && "text-destructive")} aria-label="删除这笔" title="删除这笔">
                         {confirmDel === t.id ? "再按一次删除" : <Trash2 className="h-3.5 w-3.5" />}
                       </button>
                     </td>
@@ -671,7 +672,7 @@ export function Portfolio({ tabs }: { tabs?: ReactNode } = {}) {
                         <td className={cn("px-2 py-2.5 font-mono", pnlColor(c.pnl))}>{c.currency} {p(`${c.pnl > 0 ? "+" : ""}${fmt(c.pnl)}`)}</td>
                         <td className={cn("px-2 py-2.5 font-mono", pnlColor(c.pnl))}>{c.pnl_pct === null ? "—" : `${c.pnl_pct > 0 ? "+" : ""}${c.pnl_pct}%`}</td>
                         <td className="px-2 py-2.5">
-                          <button onClick={() => removeClosed(c.id)} className={cn("text-xs", confirmDel === `closed:${c.id}` ? "text-destructive" : "text-muted-foreground/50 hover:text-destructive")} title="删除">
+                          <button onClick={() => removeClosed(c.id)} className={cn(BTN_GHOST_DANGER, confirmDel === `closed:${c.id}` && "text-destructive")} aria-label="删除" title="删除">
                             {confirmDel === `closed:${c.id}` ? "再按一次删除" : <Trash2 className="h-3.5 w-3.5" />}
                           </button>
                         </td>

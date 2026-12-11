@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { useAiPage } from "../../../core/ai/pageContext";
 import { useArchiveThenRefresh } from "../../../core/data/useArchiveThenRefresh";
 import { GlassCard } from "@/components/ui/GlassCard";
+import { BTN_GHOST } from "@/components/ui/btnStyles";
 import { SaveNoteButton } from "@/components/ui/SaveNoteButton";
 import { api, ApiError, type RadarData, type Industry, type Announcement, type NewsItem, type MacroProbability, type MacroProbItem } from "@/lib/api";
 import { backend } from "@/lib/backend";
@@ -244,7 +245,7 @@ function InvestmentNewsPanel() {
                   <button
                     onClick={() => void translateIndustry(cur, data?.generated_at ?? "manual", tr.status === "done")}
                     disabled={refreshing}
-                    className="text-muted-foreground hover:text-primary disabled:opacity-50"
+                    className={BTN_GHOST}
                   >
                     {tr.status === "done" ? "重新翻译" : "继续翻译"}
                   </button>
@@ -258,7 +259,7 @@ function InvestmentNewsPanel() {
                     <Lightbulb className="h-4 w-4" /> 今日要点 · {cur.name}
                   </span>
                   {(dg?.text || dg?.err || dg?.needKey) && (
-                    <button onClick={() => genDigest(cur)} className="text-xs text-muted-foreground hover:text-primary">重新提炼</button>
+                    <button onClick={() => genDigest(cur)} className={BTN_GHOST}>重新提炼</button>
                   )}
                 </div>
                 {dg?.loading ? (

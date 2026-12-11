@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { ArrowRight, Globe, RefreshCw, Star, Wallet } from "lucide-react";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { MoveButtons, PRIVATE_SORT_TITLE, ReorderToggle, SortTh } from "@/components/ui/SortTh";
+import { BTN_GHOST, ICON_BTN } from "@/components/ui/btnStyles";
 import { api } from "@/lib/api";
 import { backend } from "@/lib/backend";
 import { loadWatch } from "@/lib/watchlist";
@@ -116,7 +117,7 @@ function MarketStrip({ strip }: { strip: ReturnType<typeof useMarketStrip> }) {
           {err && <span className="text-warning">{data ? "这次没刷新成功，显示的是上一次的" : "指数没取到，请稍后刷新；不代表市场没有变化"}</span>}
           {!err && <span>{live ? "交易时段 · 每 15 秒刷新" : "休市或页面在后台 · 不自动刷新"}</span>}
           {at && <span className="font-mono">{clock(at)}</span>}
-          <button onClick={refresh} disabled={loading} title="立即刷新" aria-label="刷新指数" className="hover:text-primary disabled:opacity-50">
+          <button onClick={refresh} disabled={loading} title="立即刷新" aria-label="刷新指数" className={cn(ICON_BTN, "disabled:opacity-50")}>
             <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
           </button>
         </div>
@@ -153,7 +154,7 @@ function WatchCard({ codes, quotes, live }: { codes: string[]; quotes: ReturnTyp
     <GlassCard className="min-w-0 overflow-hidden p-0 lg:col-span-2">
       <div className="workspace-panel-head flex-wrap">
         <h2 className="flex items-center gap-1.5"><Star className="h-3.5 w-3.5 text-primary" /> 我的自选<span className="text-xs font-normal text-muted-foreground">（{codes.length}）</span></h2>
-        <Link to="/my-stocks?tab=watch" className="inline-flex items-center gap-1 text-xs text-primary">管理自选<ArrowRight className="h-3.5 w-3.5" /></Link>
+        <Link to="/my-stocks?tab=watch" className={BTN_GHOST}>管理自选<ArrowRight className="h-3.5 w-3.5" /></Link>
       </div>
       {codes.length === 0 ? (
         <p className="px-3 py-8 text-center text-sm text-muted-foreground">还没有自选股。<Link to="/my-stocks?tab=watch" className="text-primary">去添加</Link>，代码、名称、拼音都行。</p>
@@ -182,7 +183,7 @@ function WatchCard({ codes, quotes, live }: { codes: string[]; quotes: ReturnTyp
           </table>
         </div>
         {codes.length > WATCH_SHOWN && (
-          <button onClick={() => setAll((v) => !v)} className="w-full border-t border-border px-3 py-1.5 text-left text-xs text-muted-foreground hover:text-primary">
+          <button onClick={() => setAll((v) => !v)} className="w-full border-t border-border px-3 py-1.5 text-left text-xs text-muted-foreground hover:bg-muted/40 hover:text-primary">
             {all ? "收起" : `展开全部 ${codes.length} 只`}
           </button>
         )}
@@ -217,7 +218,7 @@ export function HoldingsCard({ view, err, rows, live, pending }: {
     <GlassCard className="min-w-0 overflow-hidden p-0 lg:col-span-3">
       <div className="workspace-panel-head flex-wrap">
         <h2 className="flex items-center gap-1.5"><Wallet className="h-3.5 w-3.5 text-primary" /> 我的持仓<span className="text-xs font-normal text-muted-foreground">（{rows.length}）</span></h2>
-        <Link to="/my-stocks?tab=hold" className="inline-flex items-center gap-1 text-xs text-primary">记一笔、看收益<ArrowRight className="h-3.5 w-3.5" /></Link>
+        <Link to="/my-stocks?tab=hold" className={BTN_GHOST}>记一笔、看收益<ArrowRight className="h-3.5 w-3.5" /></Link>
       </div>
       {err ? <p role="status" className="px-3 py-8 text-center text-sm text-destructive">持仓没读出来（{err}），请稍后再试；这不表示没有持仓。</p>
         : view === null ? <p role="status" className="px-3 py-8 text-center text-sm text-muted-foreground">正在读持仓…</p>

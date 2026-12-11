@@ -3,6 +3,7 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { CalendarDays, CalendarRange, ClipboardCheck, Flame, Gauge, History, NotebookPen, RefreshCw, RotateCcw, Shuffle, Sigma, Sparkles, Thermometer } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PageTabs, type PageTab } from "@/components/ui/PageTabs";
+import { BTN_GHOST } from "@/components/ui/btnStyles";
 import { cn } from "@/lib/utils";
 import { LOADING, badDayReason, loadBlocks, loadEmotion, type DayHead, type Panel } from "@/shortline/api";
 import { TodayTab, type TodayPanels } from "@/shortline/TodayTab";
@@ -38,7 +39,7 @@ function BadDay({ why, onReset }: { why: string; onReset: (() => void) | null })
   return (
     <div className="glass p-6 text-sm">
       <p role="status" className="font-medium">{why},这一天没有可复盘的盘面。</p>
-      <p className="mt-1 text-muted-foreground">换一个交易日再看{onReset && <>,或 <button type="button" onClick={onReset} className="text-primary underline-offset-2 hover:underline">回到默认的复盘日</button></>}。</p>
+      <p className="mt-1 text-muted-foreground">换一个交易日再看{onReset && <>,或 <button type="button" onClick={onReset} className={BTN_GHOST}>回到默认的复盘日</button></>}。</p>
     </div>
   );
 }

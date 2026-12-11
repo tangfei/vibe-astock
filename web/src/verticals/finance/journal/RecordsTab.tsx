@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { hideIf } from "@/lib/privacy";
+import { ICON_BTN_DESTRUCTIVE } from "@/components/ui/btnStyles";
 import {
   boardText, money, moneySigned, pctSigned, ratePct, rowState, sharesText, tone,
   type EnvRow, type EnvView, type JournalRow, type JournalView,
@@ -81,7 +82,7 @@ function Problems({ v, act }: { v: Ready; act: Act }) {
         {v.invalid_cards > 0 && <p className="text-warning">⚠️ {v.invalid_cards} 张模式卡不合台账规则,没参与统计(可能在台账里被改过)。</p>}
         {msg && <p role="status" className="text-destructive">{msg}</p>}
       </div>
-      <Link to="/my-stocks?tab=hold" className="mt-2 inline-block text-[12px] text-primary hover:underline">去「我的股票」看交易流水</Link>
+      <Link to="/my-stocks?tab=hold" className={cn(BTN_GHOST, "mt-2")}>去「我的股票」看交易流水</Link>
     </Panel>
   );
 }
@@ -149,7 +150,7 @@ function TradeTable({ v, env, hide, act }: { v: Ready; env: Load<EnvView>; hide:
   }
   return (
     <Panel title={`逐笔(${v.rows.length} 笔)`} hint="入场日新的在前。成交要改要删去「我的股票」的交易流水;这里改的是打法、备注、止损这些标注。"
-      actions={<Link to="/my-stocks?tab=hold" className="text-[12px] text-primary hover:underline">去改成交流水</Link>}>
+      actions={<Link to="/my-stocks?tab=hold" className={BTN_GHOST}>去改成交流水</Link>}>
       {msg && <p role="status" className="mb-2 text-[12px] text-destructive">{msg}</p>}
       <div className="overflow-x-auto">
         <table className="w-full min-w-[880px] text-[12px] tabular-nums">
@@ -198,7 +199,7 @@ function TradeTable({ v, env, hide, act }: { v: Ready; env: Load<EnvView>; hide:
                         </button>
                         {r.tag_id && (
                           <button type="button" onClick={() => drop(r)} title={r.kind === "manual" ? "删掉这条补记" : "清掉标注"} aria-label={r.kind === "manual" ? "删掉这条补记" : "清掉标注"}
-                            className="p-1 text-muted-foreground/60 hover:text-destructive">
+                            className={ICON_BTN_DESTRUCTIVE}>
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
                         )}

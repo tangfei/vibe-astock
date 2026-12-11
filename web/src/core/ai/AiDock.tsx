@@ -159,11 +159,11 @@ export function AiDock({ send, configured, copy, renderReplyActions, renderReply
               <div className="flex shrink-0 items-center gap-1">
                 {chat.msgs.length > 0 && (
                   <button onClick={chat.clear} title="清空本页对话" aria-label="清空本页对话"
-                    className="text-muted-foreground hover:text-foreground">
+                    className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground">
                     <Trash2 className="h-4 w-4" />
                   </button>
                 )}
-                <button onClick={close} aria-label="关闭" className="text-muted-foreground hover:text-foreground">
+                <button onClick={close} aria-label="关闭" className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground">
                   <X className="h-4 w-4" />
                 </button>
               </div>

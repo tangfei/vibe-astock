@@ -6,6 +6,7 @@ import { useState, type ReactNode } from "react";
 import { Loader2, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { hideIf, maskPrivateText } from "@/lib/privacy";
+import { ICON_BTN_DESTRUCTIVE } from "@/components/ui/btnStyles";
 import {
   fillsPayload, parseNum, ruleValueText, sharesText,
   type FeeKey, type FillDraft, type JournalRow, type JournalSettings, type RuleKey,
@@ -101,7 +102,7 @@ function FillRows({ fills, hide, onChange }: { fills: FillDraft[]; hide: boolean
           <input {...secret(hide)} inputMode="decimal" aria-label={`第 ${i + 1} 笔成交价`} placeholder="成交价" value={f.price} onChange={(e) => set(i, { price: e.target.value })} className={cn(INPUT, "w-24 py-1 text-[12px]")} />
           <input {...secret(hide)} inputMode="numeric" aria-label={`第 ${i + 1} 笔股数`} placeholder="股数" value={f.shares} onChange={(e) => set(i, { shares: e.target.value })} className={cn(INPUT, "w-24 py-1 text-[12px]")} />
           <input {...secret(hide)} inputMode="decimal" aria-label={`第 ${i + 1} 笔费用`} placeholder="费用(不填按费率估)" value={f.fee} onChange={(e) => set(i, { fee: e.target.value })} className={cn(INPUT, "w-36 py-1 text-[12px]")} />
-          <button type="button" aria-label={`删掉第 ${i + 1} 笔`} onClick={() => onChange(fills.filter((_, j) => j !== i))} className="p-1 text-muted-foreground/60 hover:text-destructive">
+          <button type="button" aria-label={`删掉第 ${i + 1} 笔`} onClick={() => onChange(fills.filter((_, j) => j !== i))} className={ICON_BTN_DESTRUCTIVE}>
             <Trash2 className="h-3.5 w-3.5" />
           </button>
         </div>
@@ -339,7 +340,7 @@ export function AppendFill({ row, today, hide, act, onDone }: { row: JournalRow;
       <input {...secret(hide)} inputMode="decimal" aria-label="成交价" placeholder="成交价" value={fill.price} onChange={(e) => setFill({ ...fill, price: e.target.value })} className={cn(INPUT, "w-24 py-1 text-[12px]")} />
       <input {...secret(hide)} inputMode="numeric" aria-label="股数" placeholder="股数" value={fill.shares} onChange={(e) => setFill({ ...fill, shares: e.target.value })} className={cn(INPUT, "w-24 py-1 text-[12px]")} />
       {fill.type === "sell" && open > 0 && (
-        <button type="button" onClick={() => setFill({ ...fill, shares: String(open) })} className="text-[11px] text-primary hover:underline">全部</button>
+        <button type="button" onClick={() => setFill({ ...fill, shares: String(open) })} className={BTN_GHOST}>全部</button>
       )}
       <input {...secret(hide)} inputMode="decimal" aria-label="费用" placeholder="费用(可不填)" value={fill.fee} onChange={(e) => setFill({ ...fill, fee: e.target.value })} className={cn(INPUT, "w-28 py-1 text-[12px]")} />
       <SubmitBtn busy={busy} onClick={submit}>保存</SubmitBtn>

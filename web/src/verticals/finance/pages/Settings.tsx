@@ -11,6 +11,7 @@ import { testAndSaveAi } from "@/lib/aiConnection";
 import { useAiRuntime } from "@/hooks/useAiRuntime";
 import { SecContactCard } from "@/components/SecContactCard";
 import { PageTabs } from "../components/ui/PageTabs";
+import { BTN_GHOST, BTN_GHOST_DANGER } from "@/components/ui/btnStyles";
 import { BrandingCard } from "../components/BrandingCard";
 import { API_PORT } from "@/lib/brand";
 
@@ -118,8 +119,7 @@ function ActionRow(
         {busy ? "正在实测连接…" : "测试并保存"}
       </button>
       {configured && (
-        <button onClick={onForget}
-          className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm text-muted-foreground hover:text-destructive">
+        <button onClick={onForget} className={BTN_GHOST_DANGER}>
           <Trash2 className="h-4 w-4" /> 清除
         </button>
       )}
@@ -454,7 +454,7 @@ export function Settings() {
             <WorkBuddyLocation status={agentOf("cli-codebuddy")} onSave={saveCodeBuddyPath} />
             {SUBSCRIPTION_MODELS.some((m) => agentOf(m.provider)?.status !== "ready") && (
               <button type="button" onClick={() => void recheck()} disabled={rechecking}
-                className="inline-flex items-center gap-1.5 text-xs text-primary hover:underline disabled:cursor-wait disabled:opacity-60">
+                className={`${BTN_GHOST} disabled:cursor-wait`}>
                 <RefreshCw className={`h-3.5 w-3.5 ${rechecking ? "animate-spin" : ""}`} />
                 {rechecking ? "正在重新检测…" : "已在终端装好或登录？重新检测"}
               </button>

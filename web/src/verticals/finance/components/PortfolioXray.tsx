@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Activity, AlertTriangle, CheckCircle2, Loader2, RefreshCw, SlidersHorizontal } from "lucide-react";
 
 import { EChart } from "@/components/ui/EChart";
+import { BTN_GHOST } from "@/components/ui/btnStyles";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { usePalette } from "@/components/ui/chartPalette";
 import { ApiError, backend } from "@/lib/backend";
@@ -93,7 +94,7 @@ export function XrayBanner({ x, onOpen }: { x: PortfolioXrayState; onOpen: () =>
     return (
       <div className="mb-4 flex items-center gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
         <CheckCircle2 className="h-4 w-4 shrink-0 text-primary" />
-        持仓体检：没有超过你设的提醒线。<button onClick={onOpen} className="ml-auto underline-offset-2 hover:underline">看体检明细</button>
+        持仓体检：没有超过你设的提醒线。<button onClick={onOpen} className={`${BTN_GHOST} ml-auto`}>看体检明细</button>
       </div>
     );
   }
@@ -103,13 +104,13 @@ export function XrayBanner({ x, onOpen }: { x: PortfolioXrayState; onOpen: () =>
       <div className="flex items-center gap-2 font-medium">
         <AlertTriangle className="h-4 w-4 shrink-0 text-warning" />
         持仓体检：{x.breaches.length} 项超过你设的提醒线
-        <button onClick={onOpen} className="ml-auto text-xs font-normal text-muted-foreground underline-offset-2 hover:underline">看体检明细 / 改提醒线</button>
+        <button onClick={onOpen} className={`${BTN_GHOST} ml-auto font-normal`}>看体检明细 / 改提醒线</button>
       </div>
       <ul className="mt-1.5 space-y-0.5 pl-6 text-xs text-muted-foreground">
         {shown.map((b, i) => <li key={i}><span className="text-foreground/70">{b.group}</span> · {b.text}</li>)}
       </ul>
       {x.breaches.length > 3 && (
-        <button onClick={() => setOpen(!open)} className="mt-1 pl-6 text-xs text-muted-foreground hover:text-foreground">
+        <button onClick={() => setOpen(!open)} className={`${BTN_GHOST} mt-1 pl-6`}>
           {open ? "收起" : `还有 ${x.breaches.length - 3} 项`}
         </button>
       )}

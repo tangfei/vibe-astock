@@ -179,12 +179,12 @@ export function AiConsole({ open, onClose, send, configured, copy, renderReplyAc
         <div className="flex shrink-0 items-center gap-1">
           {inSync && chat.msgs.length > 0 && (
             <button onClick={chat.clear} title="清空当前这条对话" aria-label="清空当前这条对话"
-              className="text-muted-foreground hover:text-foreground">
+              className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground">
               <Trash2 className="h-4 w-4" />
             </button>
           )}
           <button onClick={close} aria-label="收起" title="收起"
-            className="text-muted-foreground hover:text-foreground">
+            className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground">
             <ChevronDown className="h-4 w-4" />
           </button>
         </div>
@@ -232,7 +232,7 @@ export function AiConsole({ open, onClose, send, configured, copy, renderReplyAc
                     onClick={() => dropThread(t.id)}
                     title="删掉这条记录"
                     aria-label="删掉这条记录"
-                    className="shrink-0 text-muted-foreground/40 opacity-0 transition-opacity hover:text-destructive group-hover:opacity-100"
+                    className="shrink-0 rounded-lg p-1 text-muted-foreground/40 opacity-0 transition-opacity hover:bg-muted hover:text-destructive group-hover:opacity-100"
                   >
                     <X className="h-3 w-3" />
                   </button>

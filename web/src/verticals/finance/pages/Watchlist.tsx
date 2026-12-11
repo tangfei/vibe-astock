@@ -14,6 +14,7 @@ import { useLiveQuotes, isTradingHours } from "@/hooks/useLiveQuotes";
 import { AbnormalCard } from "@/components/AbnormalCard";
 import { KlineCard } from "@/components/KlineCard";
 import { SortTh } from "@/components/ui/SortTh";
+import { BTN_GHOST, ICON_BTN, ICON_BTN_DESTRUCTIVE } from "@/components/ui/btnStyles";
 import { useTableSort } from "@/hooks/useTableSort";
 import { currencyRank, sortRows, type SortDir, type SortValue } from "@/lib/tableSort";
 import { abnormalContext, type AbnormalResult } from "@/lib/abnormal";
@@ -288,7 +289,7 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
                     </button>
                   )}
                   <button onClick={() => dismiss(it.query)} title="不加了" aria-label={`不加 ${it.query}`}
-                    className="ml-auto text-muted-foreground/50 hover:text-foreground">
+                    className={cn(ICON_BTN, "ml-auto")}>
                     <X className="h-3.5 w-3.5" />
                   </button>
                 </div>
@@ -324,8 +325,9 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
             <button
               onClick={refresh}
               disabled={loading}
-              className="text-muted-foreground hover:text-primary"
+              className={ICON_BTN}
               title="立即刷新"
+              aria-label="刷新行情"
             >
               <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
             </button>
@@ -360,7 +362,7 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
                       <td className="px-2 py-2.5 font-medium">
                         <button type="button" aria-pressed={sel} onClick={(e) => { e.stopPropagation(); setPicked(c); }}
                           title={`在下面看 ${watchDisplayName(c, q?.name)} 的 K 线`}
-                          className={cn("rounded text-left outline-none focus-visible:ring-1 focus-visible:ring-primary/60", sel && "text-primary")}>{watchDisplayName(c, q?.name)}</button>
+                          className={cn("rounded text-left outline-none focus-visible:ring-1 focus-visible:ring-primary/60 hover:text-primary", sel && "text-primary")}>{watchDisplayName(c, q?.name)}</button>
                         {held?.has(c) && <span className="ml-1.5 rounded bg-primary/15 px-1 py-0.5 text-[10px] font-normal text-primary">持有</span>}
                       </td>
                       <td className="whitespace-nowrap px-2 py-2.5 font-mono text-xs text-muted-foreground">
@@ -375,7 +377,7 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
                       <td className="px-2 py-2.5 text-right">
                         <button
                           onClick={(e) => { e.stopPropagation(); remove(c); }}
-                          className="text-muted-foreground/50 hover:text-destructive"
+                          className={ICON_BTN_DESTRUCTIVE}
                           title="移除"
                           aria-label={`从自选移除 ${watchDisplayName(c, q?.name)}`}
                         >
@@ -396,7 +398,7 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
       {current && (
         <KlineCard symbol={normalizeMarketSymbol(current) ?? current} title={quotes[current]?.name || watchNameOf(current) || undefined}
           action={<Link to={`/research?symbol=${encodeURIComponent(current)}`} title="在个股页看财报、事件回看和研究"
-            className="inline-flex items-center gap-1 whitespace-nowrap text-xs text-primary hover:underline">个股页<ArrowRight className="h-3.5 w-3.5" /></Link>} />
+            className={cn(BTN_GHOST, "whitespace-nowrap")}>个股页<ArrowRight className="h-3.5 w-3.5" /></Link>} />
       )}
 
       <AbnormalCard codes={codes} onData={setAbnormal} />

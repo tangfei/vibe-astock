@@ -164,7 +164,7 @@ export function TradeCsvImport({ method, hide, onDone }: { method: CostMethod; h
 
   return (
     <GlassCard className="mb-4">
-      <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full items-center gap-2 text-left">
+      <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full items-center gap-2 rounded text-left hover:bg-muted/30">
         <Table2 className="h-4 w-4 text-primary" />
         <h3 className="text-sm font-semibold">批量导入流水（CSV / 复制粘贴）</h3>
         <span className="text-xs text-muted-foreground">在本机解析，不发给 AI；写进去之前先备份</span>

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Check, ClipboardCopy, Loader2, ShieldAlert, ShieldCheck } from "lucide-react";
 
 import { GlassCard } from "@/components/ui/GlassCard";
+import { BTN_GHOST } from "@/components/ui/btnStyles";
 import { ApiError, backend, type LedgerRecord, type RunListItem } from "@/lib/backend";
 import { HEAD_CAVEAT, auditHeadline, filesText, fmtAt, issueSubject, type AuditIssue, type AuditIssueKind, type AuditNames, type AuditReport, type HeadCheck } from "@/lib/auditView";
 import { usePrivacyMode } from "@/hooks/usePrivacyMode";
@@ -45,7 +46,7 @@ function IssueGroup({ title, items, names, shown }: { title: string; items: Audi
         ))}
       </ul>
       {items.length > FIRST && (
-        <button type="button" onClick={() => setAll(!all)} className="mt-1 text-[11px] text-muted-foreground hover:text-foreground">
+        <button type="button" onClick={() => setAll(!all)} className={cn(BTN_GHOST, "mt-1")}>
           {all ? "收起" : `显示全部 ${items.length} 条`}
         </button>
       )}

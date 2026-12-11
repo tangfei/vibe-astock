@@ -5,6 +5,7 @@ import remarkGfm from "remark-gfm";
 import { noRemoteImages } from "../../../../core/ai/noRemoteImages";
 
 import { GlassCard } from "@/components/ui/GlassCard";
+import { ICON_BTN_DESTRUCTIVE } from "@/components/ui/btnStyles";
 import { deleteNote, type Note } from "@/lib/notes";
 import { usePrivacyMode } from "@/hooks/usePrivacyMode";
 import { maskPrivateText } from "@/lib/privacy";
@@ -60,7 +61,7 @@ export function ReportHistory({ kind, notes, onChange }: { kind: string; notes: 
                     try { onChange(await deleteNote(n.id)); }
                     catch (e) { setError(e instanceof Error ? e.message : String(e)); }
                     finally { setDeleting(null); }
-                  }} className="text-muted-foreground/60 hover:text-destructive disabled:opacity-40" title="删除这份记录">
+                  }} className={`${ICON_BTN_DESTRUCTIVE} disabled:opacity-40`} aria-label="删除" title="删除这份记录">
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 </div>

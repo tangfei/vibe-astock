@@ -123,4 +123,5 @@ export function PlannedToggle({ value, onChange }: { value: boolean | null; onCh
 
 export const INPUT = "rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm outline-none focus:border-primary/60";
 export const BTN = "inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-[12px] font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50";
-export const BTN_GHOST = "inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1 text-[12px] text-muted-foreground hover:text-foreground disabled:opacity-50";
+// BTN_GHOST 挪到共享的 components/ui/btnStyles.ts(可点击元素排查后统一收口);这里转发,journal 的旧导入不用改
+export { BTN_GHOST } from "@/components/ui/btnStyles";
