@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Check, FileText, Filter, ListChecks, Minus, RefreshCw, SearchX, X } from "lucide-react";
+import { Check, FileText, Filter, ListChecks, Minus, Plus, RefreshCw, SearchX, X } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { backend, ApiError } from "@/lib/backend";
 import { PAGE_SIZE, UNIVERSES, type UniverseId } from "@/lib/candidates";
 import {
-  DIMS, REGIONS, STATE_META, VERDICT_TABS, formError, parseStoredForm, rowsOfTab, rulesToForm, strategyQuery,
-  type CheckState, type StrategyForm, type StrategyRow, type StrategyRules, type StrategyRulesImport, type StrategyScreenResult,
+  DIMS, REGIONS, STATE_META, VERDICT_TABS, formError, parseStoredForm, rowsOfTab, rulesToForm, savedStrategyFrom, strategyQuery,
+  type CheckState, type SavedStrategy, type StrategyForm, type StrategyRow, type StrategyRules, type StrategyRulesImport, type StrategyScreenResult,
 } from "@/lib/strategy";
 import { shortTime } from "@/lib/chatSources";
 import { storageGet, storageSet } from "@/lib/storage";
@@ -308,6 +308,63 @@ function RulesImport({ current, onFill }: { current: StrategyForm; onFill: (f: S
   </details>;
 }
 
+/**
+ * 我的策略:存下来的策略列表 —— 载入表单、覆盖保存、另存为新、删除(展示组件,夹具直接渲染)。
+ * 列表存在台账 `strategy` 种类(本机服务,跨浏览器可用);localStorage 只记「本机最近一次用的表单」,两者不互相替代。
+ * 🔴 载入只是把表单填好 —— 要点「开始筛选」才取数;存的是筛选参数,不含成交、持仓与成本。
+ */
+export function StrategyLibrary({ strategies, selectedId, busy, error, nameDraft, setNameDraft, onLoad, onOverwrite, onSaveAs, onDelete }: {
+  strategies: SavedStrategy[];
+  /** 当前载入 / 正在编辑的策略 id;null = 表单里的条件还不对应任何存过的策略 */
+  selectedId: string | null;
+  busy: boolean;
+  error: string;
+  nameDraft: string;
+  setNameDraft: (v: string) => void;
+  onLoad: (s: SavedStrategy) => void;
+  onOverwrite: () => void;
+  onSaveAs: () => void;
+  onDelete: (id: string) => void;
+}) {
+  const selected = strategies.find((s) => s.id === selectedId) ?? null;
+  return <GlassCard className="mb-5">
+    <h2 className="mb-1.5 text-sm font-semibold">我的策略</h2>
+    <p className="mb-3 text-xs leading-5 text-muted-foreground">
+      把调好的表单存成命名策略,下次直接从列表选取 —— 不用每次重填或重新上传策略文档。策略存在本机服务里,跨浏览器可用;载入只把条件填进下方表单,点「开始筛选」才按它取数。
+    </p>
+    {strategies.length === 0
+      ? <p className="mb-3 rounded-lg border border-border/40 bg-background/40 px-3 py-2 text-xs text-muted-foreground">
+        还没有存过的策略:调好下面的表单,起个名字点「另存为新策略」。
+      </p>
+      : <ul className="mb-3 space-y-1.5">
+        {strategies.map((s) => <li key={s.id}
+          className={cn("flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border px-3 py-2 text-xs",
+            selectedId === s.id ? "border-primary/40 bg-primary/[0.05]" : "border-border/40")}>
+          <span className="font-medium">{s.name}</span>
+          {selectedId === s.id && <span className="rounded-md border border-primary/40 px-1.5 py-0.5 text-[11px] text-primary">正在编辑</span>}
+          {s.updated_at && <span className="text-[11px] text-muted-foreground">存于 {shortTime(s.updated_at)}</span>}
+          <span className="ml-auto flex items-center gap-1.5">
+            <button type="button" onClick={() => onLoad(s)} disabled={busy} className={BTN}>载入</button>
+            <button type="button" onClick={() => onDelete(s.id)} disabled={busy} className={BTN}>删除</button>
+          </span>
+        </li>)}
+      </ul>}
+    <div className="flex flex-wrap items-center gap-2">
+      <label className="sr-only" htmlFor="strategy-name-input">策略名称</label>
+      <input id="strategy-name-input" type="text" value={nameDraft} maxLength={60} disabled={busy}
+        onChange={(e) => setNameDraft(e.target.value)} placeholder="策略名称(例:红利低波)"
+        className="w-56 min-w-0 rounded-lg border border-border bg-background/60 px-2.5 py-1.5 text-sm" />
+      <button type="button" onClick={onSaveAs} disabled={busy || !nameDraft.trim()} className={BTN}>
+        <Plus className="h-3.5 w-3.5" />另存为新策略
+      </button>
+      {selected && <button type="button" onClick={onOverwrite} disabled={busy} className={BTN}>
+        <Check className="h-3.5 w-3.5" />覆盖「{selected.name}」
+      </button>}
+    </div>
+    {error && <p role="alert" className="mt-2 rounded-lg border border-destructive/30 bg-destructive/[0.06] px-3 py-2 text-xs text-destructive">{error}</p>}
+  </GlassCard>;
+}
+
 export function StrategyScreen() {
   const [form, setForm] = useState<StrategyForm>(() => parseStoredForm(storageGet(FORM_KEY)));
   const [data, setData] = useState<StrategyScreenResult | null>(null);
@@ -315,8 +372,74 @@ export function StrategyScreen() {
   const [loading, setLoading] = useState(false);
   const seq = useRef(0);
 
+  // ── 策略列表:台账 `strategy` 种类,本机服务存,跨浏览器可用 ──
+  const [saved, setSaved] = useState<SavedStrategy[]>([]);
+  const [libError, setLibError] = useState("");
+  const [libBusy, setLibBusy] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [nameDraft, setNameDraft] = useState("");
+
+  const reloadSaved = useCallback(async () => {
+    try {
+      const r = await backend.ledger();
+      const list = (r.records.strategy ?? []).map(savedStrategyFrom).filter((s): s is SavedStrategy => s !== null);
+      list.sort((a, b) => b.updated_at.localeCompare(a.updated_at)); // 最近存的排前面
+      setSaved(list);
+      setLibError("");
+    } catch (e) {
+      setLibError(e instanceof Error ? e.message : String(e));
+    }
+  }, []);
+  useEffect(() => { void reloadSaved(); }, [reloadSaved]);
+
   const update = (next: StrategyForm) => { setForm(next); storageSet(FORM_KEY, JSON.stringify(next)); };
   const setNum = (key: string, v: string) => update({ ...form, [key]: v } as StrategyForm);
+
+  const selected = saved.find((s) => s.id === selectedId) ?? null;
+
+  /** 载入:把存下的表单填进当前表单(同时记进 localStorage);之后改了条件可以覆盖保存回这条 */
+  const loadStrategy = (s: SavedStrategy) => {
+    update(s.form);
+    setSelectedId(s.id);
+    setNameDraft(s.name);
+    setLibError("");
+  };
+
+  const saveAs = async () => {
+    const name = nameDraft.trim();
+    if (!name) return;
+    setLibBusy(true);
+    try {
+      const rec = await backend.ledgerSave("strategy", { name, form });
+      setSelectedId(rec.id);
+      setNameDraft(name);
+      await reloadSaved();
+    } catch (e) { setLibError(`没存上:${e instanceof Error ? e.message : String(e)}`); }
+    finally { setLibBusy(false); }
+  };
+
+  /** 覆盖:当前表单存回选中的那条(台账更新是整条替换;名称栏改了就是改名) */
+  const overwrite = async () => {
+    if (!selected) return;
+    const name = nameDraft.trim() || selected.name;
+    setLibBusy(true);
+    try {
+      await backend.ledgerSave("strategy", { id: selected.id, name, form });
+      setNameDraft(name);
+      await reloadSaved();
+    } catch (e) { setLibError(`没覆盖上:${e instanceof Error ? e.message : String(e)}`); }
+    finally { setLibBusy(false); }
+  };
+
+  const removeStrategy = async (id: string) => {
+    setLibBusy(true);
+    try {
+      await backend.ledgerDelete("strategy", id);
+      if (selectedId === id) setSelectedId(null);
+      await reloadSaved();
+    } catch (e) { setLibError(`没删掉:${e instanceof Error ? e.message : String(e)}`); }
+    finally { setLibBusy(false); }
+  };
 
   const run = useCallback(async (refresh: boolean) => {
     const bad = formError(form);
@@ -346,6 +469,10 @@ export function StrategyScreen() {
     <PageHeader title="策略筛选"
       subtitle="在自选、持仓或某个指数的成分股里,按你设定的策略框架逐只筛选:硬门槛逐条判定,打分维度逐项给算式,总分归一到 100。结果是门槛判定、得分与关键指标,供逐项复核 —— 不是买卖建议,不含目标价与择时。"
       actions={data ? <button type="button" onClick={() => void run(true)} disabled={loading} className={BTN}><RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />{loading ? "取数中…" : "重新取数"}</button> : undefined} />
+
+    <StrategyLibrary strategies={saved} selectedId={selectedId} busy={libBusy} error={libError}
+      nameDraft={nameDraft} setNameDraft={setNameDraft}
+      onLoad={loadStrategy} onOverwrite={() => void overwrite()} onSaveAs={() => void saveAs()} onDelete={(id) => void removeStrategy(id)} />
 
     <GlassCard className="mb-5">
       <RulesImport current={form} onFill={update} />

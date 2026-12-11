@@ -9,8 +9,8 @@ import { ApiError, backend } from "../src/verticals/finance/lib/backend.ts";
 import { HOME_FEATURE_GROUPS } from "../src/verticals/finance/lib/homeFeatures.ts";
 import { NAV_SECTIONS } from "../src/verticals/finance/lib/nav.ts";
 import {
-  DIMS, defaultForm, formError, parseStoredForm, rulesToForm, strategyQuery,
-  type CheckState, type StrategyForm, type StrategyGate, type StrategyRow, type StrategyRules, type StrategyScreenResult,
+  DIMS, defaultForm, formError, parseStoredForm, rulesToForm, savedStrategyFrom, strategyQuery,
+  type CheckState, type SavedStrategy, type StrategyForm, type StrategyGate, type StrategyRow, type StrategyRules, type StrategyScreenResult,
 } from "../src/verticals/finance/lib/strategy.ts";
 import { textOf, withRenderer } from "./helpers/render.ts";
 
@@ -392,5 +392,66 @@ test("页面:「从策略文档导入」这一块看得见 —— 粘贴框、�
     assert.match(t, /不是买卖建议,不含目标价与择时/);
     assert.match(t, /要经你点「填入表单」才进下方表单,不会自动保存、也不会自动开始筛选/);
     assert.match(t, /不要粘持仓、成交等私人数据/);
+  });
+});
+// ────────────────────────── 策略列表(台账 strategy 种类) ──────────────────────────
+
+test("savedStrategyFrom:台账记录换成保存的策略;form 坏的退回默认;缺 id 或名字空返回 null", () => {
+  const s = savedStrategyFrom({ id: "strategy-1", name: " 红利低波 ", form: { universe: "watch", top_n: "20" }, note: "股息+低波", updated_at: "2026-12-10T02:00:00.000Z" });
+  assert.ok(s);
+  assert.equal(s!.name, "红利低波");
+  assert.equal(s!.note, "股息+低波");
+  assert.equal(s!.form.top_n, "20");
+  assert.equal(s!.updated_at, "2026-12-10T02:00:00.000Z");
+  const bad = savedStrategyFrom({ id: "strategy-2", name: "坏记录", form: "不是对象", updated_at: "" });
+  assert.deepEqual(bad!.form, defaultForm(), "form 坏了退回默认,不弄崩页面");
+  assert.equal(bad!.note, undefined);
+  assert.equal(savedStrategyFrom({ name: "没 id", form: {} }), null);
+  assert.equal(savedStrategyFrom({ id: "strategy-3", name: "   ", form: {} }), null);
+});
+
+test("我的策略:列表看得见 —— 名称、载入/删除、另存为新;选中那条标「正在编辑」并给「覆盖」", async () => {
+  await withRenderer(async (r) => {
+    const mod = await r.load(PAGE);
+    const strategies: SavedStrategy[] = [
+      { id: "strategy-1", name: "红利低波", form: defaultForm(), raw: {}, updated_at: "2026-12-10T02:00:00.000Z" },
+      { id: "strategy-2", name: "高股息", form: defaultForm(), raw: {}, updated_at: "2026-12-09T02:00:00.000Z" },
+    ];
+    const html = r.html(mod.StrategyLibrary, {
+      strategies, selectedId: "strategy-1", busy: false, error: "", nameDraft: "红利低波",
+      setNameDraft: () => {}, onLoad: () => {}, onOverwrite: () => {}, onSaveAs: () => {}, onDelete: () => {},
+    });
+    const t = textOf(html);
+    assert.match(t, /我的策略/);
+    assert.match(t, /红利低波/);
+    assert.match(t, /高股息/);
+    assert.match(t, /正在编辑/, "选中的那条要标出来");
+    assert.match(t, /载入/);
+    assert.match(t, /删除/);
+    assert.match(t, /另存为新策略/);
+    assert.match(t, /覆盖「红利低波」/, "选中时才给覆盖,按钮上写清覆盖哪条");
+    // 口径:存哪、跨浏览器、载入不自动筛选、不是买卖建议的私人数据
+    assert.match(t, /策略存在本机服务里,跨浏览器可用/);
+    assert.match(t, /载入只把条件填进下方表单,点「开始筛选」才按它取数/);
+    assert.ok(html.includes("存于"), "每条给保存时间");
+  });
+});
+
+test("我的策略:空列表给保存引导;没有选中时不给「覆盖」;名称空着另存禁用;出错原因原样显示", async () => {
+  await withRenderer(async (r) => {
+    const mod = await r.load(PAGE);
+    const base = {
+      strategies: [] as SavedStrategy[], selectedId: null, busy: false, nameDraft: "",
+      setNameDraft: () => {}, onLoad: () => {}, onOverwrite: () => {}, onSaveAs: () => {}, onDelete: () => {},
+    };
+    const html = r.html(mod.StrategyLibrary, { ...base, error: "" });
+    const t = textOf(html);
+    assert.match(t, /还没有存过的策略/);
+    assert.match(t, /调好下面的表单,起个名字点「另存为新策略」/);
+    assert.ok(!t.includes("覆盖「"), "没有选中的策略时不该有覆盖按钮");
+    assert.ok(html.includes("另存为新策略"), "另存按钮在");
+    assert.ok(/disabled/.test(html), "名称空着时另存禁用");
+    const t2 = textOf(r.html(mod.StrategyLibrary, { ...base, error: "台账被占用超过 30 秒(持有者进程 123)" }));
+    assert.match(t2, /台账被占用超过 30 秒/, "后端原因原样显示,不吞成「连接失败」");
   });
 });

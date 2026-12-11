@@ -21,6 +21,7 @@ test("read_ledger 不返回成交、持仓和交易日志,只说明哪些没给"
     const ctx = { ...serviceContext({ repoRoot: repo }), dataRoot };
     ledgerUpsert(ctx, { kind: "watch", record: { symbol: "600519", name: "贵州茅台", note: "自选备注WATCH" } });
     ledgerUpsert(ctx, { kind: "note", record: { title: "研究笔记NOTE" } });
+    ledgerUpsert(ctx, { kind: "strategy", record: { name: "红利低波STRAT", form: { universe: "watch", top_n: "15" } } });
     ledgerUpsert(ctx, { kind: "trade", record: { symbol: "300308", type: "buy", date: "2026-10-09", shares: 1234, price: 98.76, note: "成交备注TRADE" } });
     ledgerUpsert(ctx, { kind: "position", record: { symbol: "000001", shares: 4321, cost: 11.11, note: "持有备注POS" } });
     ledgerUpsert(ctx, { kind: "closed_position", record: { symbol: "000002", closed_at: "2026-10-08", price: 7.77, shares: 500, cost: 8.88, note: "清仓备注CLOSED" } });
@@ -30,6 +31,7 @@ test("read_ledger 不返回成交、持仓和交易日志,只说明哪些没给"
     const text = JSON.stringify(out);
     assert.equal(out.records.watch?.length, 1);
     assert.equal(out.records.note?.length, 1);
+    assert.equal(out.records.strategy?.length, 1, "筛选策略是用户自己写的筛选参数(不是成交 / 持仓 / 成本),和自选、笔记同一边");
     for (const k of HIDDEN) assert.equal(k in out.records, false, `${k} 不该给模型`);
     for (const secret of ["300308", "1234", "98.76", "TRADE", "000001", "4321", "11.11", "POS", "000002", "CLOSED", "8.88"]) {
       assert.equal(text.includes(secret), false, `返回里不该出现 ${secret}`);

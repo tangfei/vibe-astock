@@ -207,6 +207,34 @@ export function parseStoredForm(raw: string | null): StrategyForm {
   return out;
 }
 
+// ────────────────────────── 策略列表(台账 strategy 种类) ──────────────────────────
+
+/**
+ * 一条存下来的策略:台账记录 → 界面形状。
+ * `form` 经 parseStoredForm 归一(坏记录退回默认,不弄崩页面);`raw` 留整条记录,
+ * 覆盖保存时原样交回(台账更新是整条替换)。
+ */
+export interface SavedStrategy {
+  id: string;
+  name: string;
+  note?: string;
+  form: StrategyForm;
+  raw: Record<string, unknown>;
+  updated_at: string;
+}
+
+/** 台账记录换成保存的策略;名字空 / 缺 id 的不合契约,返回 null(问题记录由 /ledger 的 issues 说明) */
+export function savedStrategyFrom(rec: { id?: unknown; name?: unknown; note?: unknown; form?: unknown; updated_at?: unknown } & Record<string, unknown>): SavedStrategy | null {
+  if (typeof rec.id !== "string" || !rec.id) return null;
+  const name = typeof rec.name === "string" ? rec.name.trim() : "";
+  if (!name) return null;
+  const form = rec.form && typeof rec.form === "object" && !Array.isArray(rec.form)
+    ? parseStoredForm(JSON.stringify(rec.form))
+    : defaultForm();
+  const note = typeof rec.note === "string" && rec.note.trim() ? rec.note : undefined;
+  return { id: rec.id, name, ...(note ? { note } : {}), form, raw: { ...rec }, updated_at: typeof rec.updated_at === "string" ? rec.updated_at : "" };
+}
+
 // ────────────────────────── 从策略文档导入 ──────────────────────────
 
 /** 后端 POST /view/strategy_screen 提取回来的规则(orchestrator/src/finance/strategy_import.ts) */

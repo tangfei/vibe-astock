@@ -84,6 +84,7 @@ export const FINANCE_FIELD_LABELS: Record<string, string> = {
   due: "到期日", ref: "关联", tag: "分组", category: "分类", body: "正文",
   judged_at: "判定日", verdict_note: "判定说明",
   date: "日期", price: "价格", fee: "费用", amount: "金额", ratio: "比例", migrated_from: "迁移自", written_at: "当初写下时间",
+  form: "筛选条件",
   metric: "读数", direction: "预期方向", reason: "理由",
   trade_id: "所属交易", playbook: "打法", as_planned: "按计划", planned_stop: "计划止损价", planned_target: "计划目标价",
   pnl_pct: "盈亏 %", planned_at: "标注时间",
@@ -258,6 +259,25 @@ export const FINANCE_LEDGER_KINDS: Record<string, LedgerKindDef> = {
       migrated_from: TEXT(80),
     },
     required: ["title"],
+  },
+
+  /**
+   * 筛选策略:把「策略筛选」调好的一整份条件表单存成命名策略 —— 下次直接从列表选取、覆盖或另存,
+   * 不用每次重填表单或重新上传策略文档。
+   * 🔴 这些是用户自己写的**筛选参数**(范围、门槛、权重),不是成交 / 持仓 / 成本 ——
+   *    没有金额类字段,和自选、笔记、论点同一边(read_ledger 给模型看)。
+   * ⚠️ `form` 是 StrategyForm 的整份快照:界面用 parseStoredForm 归一后才用(坏字段退回默认,不弄崩页面);
+   *    台账只要求它是对象,不逐字段校验 —— 数字门槛的范围由筛选入口的 formError / parseStrategyRules 负责,两处同范围。
+   */
+  strategy: {
+    label: "筛选策略",
+    properties: {
+      name: NONEMPTY(60),
+      note: TEXT(500),
+      /** StrategyForm 快照(universe、门槛、权重等) */
+      form: { type: "object" },
+    },
+    required: ["name", "form"],
   },
 
   /**

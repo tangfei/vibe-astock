@@ -495,3 +495,19 @@ test("研究记录能完整保存多阶段回测或辩论报告", () => {
   assert.equal(saved.body, body);
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+test("筛选策略:名字与表单快照;整条替换保录入时间;form 必须是对象、缺名字或多写字段当场拒", () => {
+  const root = tmpRoot();
+  const saved = upsertRecord(root, "strategy", { name: "红利低波", form: { universe: "watch", top_n: "15" } });
+  assert.equal(saved.kind, "strategy");
+  const updated = upsertRecord(root, "strategy", { id: saved.id, name: "红利低波 v2", form: { universe: "position", top_n: "20" } });
+  assert.equal(updated.created_at, saved.created_at, "整条替换,录入时间不变");
+  assert.equal(listRecords(root, "strategy").length, 1);
+  assert.equal((listRecords(root, "strategy")[0]!.form as Record<string, unknown>).top_n, "20");
+  assert.throws(() => upsertRecord(root, "strategy", { name: "缺表单" }), LedgerError);
+  assert.throws(() => upsertRecord(root, "strategy", { form: {} }), LedgerError, "没有名字");
+  assert.throws(() => upsertRecord(root, "strategy", { name: "n", form: {}, extra: 1 }), LedgerError, "多写一个字段");
+  assert.notEqual(checkRecord("strategy", { name: "n", form: "不是对象" }), null, "form 不是对象要拒");
+  assert.equal(checkRecord("strategy", { name: "n", form: { universe: "watch" } }), null);
+  fs.rmSync(root, { recursive: true, force: true });
+});
