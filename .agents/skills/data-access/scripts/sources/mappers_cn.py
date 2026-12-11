@@ -156,7 +156,9 @@ def sina_option_chain_map(result: dict, ctx: dict) -> dict:
 def cls_telegraph_map(result: list, ctx: dict) -> dict:
     if not result:
         return empty("财联社电报为空")
-    evs = text_items(ctx, result, field="market_news_title", title_key="title", date_key="time", key_of=lambda r: f"{str(r.get('time'))[:19]}|{str(r.get('title'))[:60]}", limit=int(ctx["args"].get("limit", 50)), extra_keys=("content",))
+    # 🔴 url 放 extra_keys 最后一位:note 形如 "content=…; url=https://www.cls.cn/detail/…",
+    # 前端(telegraphNote)按结尾锚定取 url、其余当摘要;没有 id 的条目 url 为空串会被跳过,不带 url= 键
+    evs = text_items(ctx, result, field="market_news_title", title_key="title", date_key="time", key_of=lambda r: f"{str(r.get('time'))[:19]}|{str(r.get('title'))[:60]}", limit=int(ctx["args"].get("limit", 50)), extra_keys=("content", "url"))
     return out(evs, extra={"count": len(result)})
 
 

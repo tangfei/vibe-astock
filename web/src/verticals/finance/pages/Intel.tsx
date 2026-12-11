@@ -13,6 +13,7 @@ import { SaveNoteButton } from "@/components/ui/SaveNoteButton";
 import { api, ApiError, type RadarData, type Industry, type Announcement, type NewsItem, type MacroProbability, type MacroProbItem } from "@/lib/api";
 import { backend } from "@/lib/backend";
 import { shortTime } from "@/lib/chatSources";
+import { safeExternalUrl, telegraphNote } from "@/lib/telegraph";
 import { displayedHeadlineTranslation, hasChinese, headlineNeedsTranslation, loadHeadlineTranslationCache, saveHeadlineTranslationCache, splitHeadlineBatches } from "@/lib/headlineTranslation";
 import { storageObject } from "@/lib/storage";
 import { allFailedMessage, gatherWatchFeed } from "@/lib/watchFeed";
@@ -24,7 +25,7 @@ import { cn } from "@/lib/utils";
 const TABS = [
   { key: "investment-news", label: "Investment News", icon: Rss, integrated: true, desc: "12 赛道全球公开 RSS 资讯（集成自 investment-news 仓库）" },
   { key: "news", label: "公开新闻", icon: Newspaper, integrated: false, desc: "汇总关注列表里各个股的近期新闻（公开源）" },
-  { key: "telegraph", label: "全市场快讯", icon: Zap, integrated: false, desc: "财联社电报与东财 7x24 的全市场滚动快讯；只列事实，摘要为源站正文开头" },
+  { key: "telegraph", label: "全市场快讯", icon: Zap, integrated: false, desc: "财联社电报与东财 7x24 的全市场滚动快讯；只列事实，摘要为源站正文开头，源站给了原文链接的标题可点开" },
   { key: "filings", label: "A股公告", icon: FileText, integrated: false, desc: "汇总关注列表里各个股的近期公告（东财公开披露）" },
   { key: "events", label: "事件概率", icon: TrendingUp, integrated: true, desc: "全球宏观预期概率 —— 预测市场的公开定价（Polymarket / Kalshi），只读、免登录" },
 ];
@@ -456,7 +457,7 @@ const TELEGRAPH_SOURCES = [
   { endpoint: "em_global_news", label: "东财7x24" },
 ] as const;
 
-interface TelegraphItem { key: string; ts: string; hm: string; title: string; summary: string; source: string }
+interface TelegraphItem { key: string; ts: string; hm: string; title: string; summary: string; url: string; source: string }
 
 /** 一个源没取到的原因:信封自带的 reason / degraded 优先,再取 errors 第一条并按超时 / 连不上归类(与后端 failedNote 同款写法) */
 function telegraphGap(env: unknown): string {
@@ -470,9 +471,29 @@ function telegraphGap(env: unknown): string {
   return [typeof first.source === "string" ? first.source : "", kind].filter(Boolean).join(" ").slice(0, 80) || "没取到";
 }
 
+/** 单条快讯:源站给了原文链接(https)时标题是新开窗口的外链,没给就是纯文字 —— 不假装有链接 */
+export function TelegraphItemRow({ item: it }: { item: TelegraphItem }) {
+  const href = safeExternalUrl(it.url);
+  return <li className="py-2">
+    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm">
+      <span className="font-mono text-xs tabular-nums text-muted-foreground">{it.hm || (it.ts ? it.ts.slice(5, 10) : "--:--")}</span>
+      <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">{it.source}</span>
+      {href
+        ? <a href={href} target="_blank" rel="noopener noreferrer" title="打开原文"
+            className="group min-w-0 flex-1 hover:text-primary">
+            {it.title}
+            <ExternalLink className="ml-1 inline h-3 w-3 text-muted-foreground/50 group-hover:text-primary/70" aria-hidden />
+          </a>
+        : <span className="min-w-0 flex-1">{it.title}</span>}
+    </div>
+    {it.summary && <p className="mt-0.5 text-xs leading-5 text-muted-foreground/80">{it.summary}</p>}
+  </li>;
+}
+
 /**
  * 全市场快讯:两个源各取最新一屏(每源 50 条),合并按时间排(最新在前)。
  * 🔴 只列事实:时间、来源、标题、源站正文开头的摘要 —— 不点评、不按重要性排序。
+ * 原文链接照源站给的样子透传(财联社 detail/<id>、东财 a/<code>.html);取不到链接的条目就是纯文字。
  * 单源失败写缺口行、不挡另一个;条目一条都没有就照实说,不显示成 0。
  * 「快讯监测」收件箱消息的「打开」直达这里(/intel/telegraph)。
  */
@@ -497,12 +518,14 @@ function TelegraphPanel() {
           if (e.field !== "market_news_title" || typeof e.value !== "string" || !e.value.trim()) continue;
           const rk = typeof e.record_key === "string" ? e.record_key : "";
           const m = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})/.exec(rk.slice(0, 19));
+          const n = telegraphNote(e.note);
           got.push({
             key: `${s.endpoint}|${rk}|${e.value.trim().slice(0, 40)}`,
             ts: m ? `${m[1]} ${m[2]}` : "",
             hm: m ? m[2]! : "",
             title: e.value.trim().replace(/\s+/g, " "),
-            summary: typeof e.note === "string" ? e.note.replace(/^(content|summary)=/, "").trim() : "",
+            summary: n.summary,
+            url: safeExternalUrl(n.url),
             source: s.label,
           });
         }
@@ -516,7 +539,7 @@ function TelegraphPanel() {
   return <div>
     <div className="mb-3 flex flex-wrap items-center gap-2">
       <p className="min-w-0 flex-1 text-xs leading-5 text-muted-foreground">
-        财联社电报与东财 7x24 各取最新一屏(每源 50 条),合并按时间排(最新在前);只列事实,摘要为源站正文开头。
+        财联社电报与东财 7x24 各取最新一屏(每源 50 条),合并按时间排(最新在前);只列事实,摘要为源站正文开头,源站给了原文链接的条目点标题看原文。
         {fetchedAt && ` 取于 ${shortTime(fetchedAt)}(北京时间)。`}
         {loading && " 正在取…"}
       </p>
@@ -530,14 +553,7 @@ function TelegraphPanel() {
     </div>}
     {!loading && items.length === 0 && gaps.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">两个源都没给条目。</p>}
     <ul className="divide-y divide-border/40">
-      {items.map((it) => <li key={it.key} className="py-2">
-        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm">
-          <span className="font-mono text-xs tabular-nums text-muted-foreground">{it.hm || (it.ts ? it.ts.slice(5, 10) : "--:--")}</span>
-          <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">{it.source}</span>
-          <span className="min-w-0 flex-1">{it.title}</span>
-        </div>
-        {it.summary && <p className="mt-0.5 text-xs leading-5 text-muted-foreground/80">{it.summary}</p>}
-      </li>)}
+      {items.map((it) => <TelegraphItemRow key={it.key} item={it} />)}
     </ul>
   </div>;
 }
