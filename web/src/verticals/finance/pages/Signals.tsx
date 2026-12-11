@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   Thermometer, RefreshCw, Loader2, AlertCircle, Info, Gauge, CalendarClock, History, LineChart,
+  Factory, MemoryStick, Package,
 } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { useAiPage } from "../../../core/ai/pageContext";
@@ -10,11 +11,17 @@ import { GlassCard } from "@/components/ui/GlassCard";
 import { EChart } from "@/components/ui/EChart";
 import { tooltipStyle, usePalette } from "@/components/ui/chartPalette";
 import { api, type GpuRentData, type GpuSpot, type ForwardMonth } from "@/lib/api";
+import { CommodityPanel, DramPanel, TwRevenuePanel } from "@/components/signals/ThermoPanels";
 import { cn } from "@/lib/utils";
 
 // 产业信号：每期从公开零鉴权数据源移植一个「一句话信号」小栏目，逐期在此添加。
+// 顺序与 page_queries.ts 的 signals 区块一致（GPU → 台系营收 → DRAM → 大宗）；
+// 招聘锚点暂缓：取数要研究线程的行业门控，页面级裸取恒空，接上数据层再添加。
 const TABS = [
   { key: "gpu-rent", label: "GPU租金", icon: Thermometer, desc: "近一年走势 + 现货中位价 + 远期资金预期" },
+  { key: "tw-revenue", label: "台系月营收", icon: Factory, desc: "台光 / 台燿 / 金像电 / 联亚 月营收 · 环比同比 · 台光对金像电差分" },
+  { key: "dram", label: "DRAM现货", icon: MemoryStick, desc: "DDR5 / DDR4 / NAND_TLC 现货均价 · 社区转录的 DRAMeXchange 存档" },
+  { key: "commodity", label: "大宗原材料", icon: Package, desc: "沪铜 / 沪锡 / 沪铝 / 沪镍 / 工业硅 连续合约收盘 · PCB 与液冷上游原料" },
 ];
 
 // 各型号折线颜色是分类色（旗舰 B200 固定橙，型号之间要分得开），不随主题变；
@@ -422,10 +429,13 @@ export function Signals() {
           <span className="text-xs text-muted-foreground">{cur.desc}</span>
         </div>
         {cur.key === "gpu-rent" && <GpuRentPanel />}
+        {cur.key === "tw-revenue" && <TwRevenuePanel />}
+        {cur.key === "dram" && <DramPanel />}
+        {cur.key === "commodity" && <CommodityPanel />}
       </GlassCard>
 
       <p className="mt-3 text-[11px] text-muted-foreground/60">
-        只呈现公开接口的价格事实与合约报价，不产出「过剩 / 短缺」的判断、不构成任何建议——怎么解读，交给你自己接入的 AI（工具名 query_gpu_rent）。
+        只呈现公开接口的价格与统计事实（合约报价、月营收、现货均价、期货收盘），不产出「过剩 / 短缺 / 转向」的判断、不构成任何建议——怎么解读，交给你自己接入的 AI。
       </p>
     </div>
   );
