@@ -13,7 +13,7 @@
 import path from "node:path";
 
 import { readJsonIfExists, writeJson } from "../../fsutil.ts";
-import { deliverFromBeat, localClock, type GateResult, type NotifyMessage } from "../../notify.ts";
+import { deliverFromBeat, localClock, type GateResult, type NotifyDetail, type NotifyMessage } from "../../notify.ts";
 import { fetchEndpoint, type ServiceContext } from "../../service.ts";
 import { SCHEDULE_TZ, failedNote, pool } from "../schedule.ts";
 
@@ -78,7 +78,14 @@ export function newsItemsOf(env: unknown, src: SourceRef): NewsItem[] {
   return out;
 }
 
-/** 新增快讯 → 一条收件箱消息:按快讯时间倒序;批内同标题只留第一条;单源缺口写成缺口行 */
+/** 一条快讯一行:HH:MM 来源 · 标题(过长截断)—— 正文和弹窗明细用同一个写法 */
+function newsLine(it: NewsItem): string {
+  return `${it.hm || it.ts.slice(5, 10)} ${it.source} · ${it.title.length > NEWS_TITLE_MAX ? `${it.title.slice(0, NEWS_TITLE_MAX)}…` : it.title}`;
+}
+
+/** 新增快讯 → 一条收件箱消息:按快讯时间倒序;批内同标题只留第一条;单源缺口写成缺口行。
+ *  超过 NEWS_LINES_MAX 条时正文只列前几条、写剩余条数,完整清单放进 detail(收件箱弹窗看全)。
+ *  「打开」直达资讯雷达的全市场快讯页 —— 滚动全文在那里,不在收件箱里。 */
 export function newsWatchMessage(day: string, hm: string, items: NewsItem[], gaps: NewsGap[]): NotifyMessage {
   const seenTitle = new Set<string>();
   const listed: NewsItem[] = [];
@@ -89,16 +96,18 @@ export function newsWatchMessage(day: string, hm: string, items: NewsItem[], gap
     listed.push(it);
   }
   const lines: string[] = [];
+  let detail: NotifyDetail | null = null;
   if (listed.length) {
     lines.push(`新增 ${listed.length} 条(按快讯时间排,最新在前):`);
-    for (const it of listed.slice(0, NEWS_LINES_MAX)) {
-      lines.push(`${it.hm || it.ts.slice(5, 10)} ${it.source} · ${it.title.length > NEWS_TITLE_MAX ? `${it.title.slice(0, NEWS_TITLE_MAX)}…` : it.title}`);
+    for (const it of listed.slice(0, NEWS_LINES_MAX)) lines.push(newsLine(it));
+    if (listed.length > NEWS_LINES_MAX) {
+      lines.push(`另有 ${listed.length - NEWS_LINES_MAX} 条没列出(弹窗或资讯雷达页可查)`);
+      detail = { title: `新增快讯(全部 ${listed.length} 条)`, lines: listed.map(newsLine) };
     }
-    if (listed.length > NEWS_LINES_MAX) lines.push(`另有 ${listed.length - NEWS_LINES_MAX} 条没列出(资讯雷达页可查)`);
   }
   for (const g of gaps) lines.push(`${g.source}没取到:${g.note}`);
-  lines.push("口径:财联社电报与东财 7x24 各取最新一屏(每源 50 条);只列事实,全文见资讯雷达页。");
-  return { title: `快讯监测 ${day} ${hm}`, lines, link: "/inbox", dedupeKey: `news_watch:${day}:${hm}` };
+  lines.push("口径:财联社电报与东财 7x24 各取最新一屏(每源 50 条);只列事实,滚动全文在「资讯雷达 → 全市场快讯」。");
+  return { title: `快讯监测 ${day} ${hm}`, lines, ...(detail ? { detail } : {}), link: "/intel/telegraph", dedupeKey: `news_watch:${day}:${hm}` };
 }
 
 const defaultFetch: NonNullable<NewsDeps["fetch"]> = async (ctx, endpoint, args, signal) =>

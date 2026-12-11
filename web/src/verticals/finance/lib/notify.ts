@@ -20,7 +20,10 @@ export type WebhookKind = "feishu" | "wecom" | "dingtalk";
 
 export interface NotifyWebhook { id: string; kind: WebhookKind; kind_label: string; label: string; enabled: boolean; url: string; signed: boolean }
 
-export interface InboxItem { id: string; at: string; job: string; job_label: string; title: string; lines: string[]; link?: string; read: boolean; kind: "message" | "notice" }
+/** 截断清单的完整内容(后端 NotifyDetail):弹窗里全部列出;旧消息没有这个字段 */
+export interface InboxDetail { title: string; lines: string[] }
+
+export interface InboxItem { id: string; at: string; job: string; job_label: string; title: string; lines: string[]; detail?: InboxDetail; link?: string; read: boolean; kind: "message" | "notice" }
 
 export interface NotifyOverview {
   scheduler: {

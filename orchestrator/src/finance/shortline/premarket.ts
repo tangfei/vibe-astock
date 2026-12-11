@@ -10,7 +10,7 @@
  * 哪一项没取到就写没取到,不当成「没有」。
  * 程序上午没开、过了 11:30 才补跑就不发了(盘前的东西那时已经没用);手动「立即运行」照发。
  */
-import { localClock, type JobContext, type JobResult, type NotifyMessage } from "../../notify.ts";
+import { localClock, type JobContext, type JobResult, type NotifyDetail, type NotifyMessage } from "../../notify.ts";
 import { fetchEndpoint, type FetchResult, type ServiceContext } from "../../service.ts";
 import { BOARD_RULES, KLINE_COUNT, boardOf, critRatio, klineBars, proximity, type Bar, type Board, type Proximity } from "../abnormal.ts";
 import { readRawDoc } from "../candidates.ts";
@@ -107,24 +107,39 @@ export function riskWordOf(title: string): string | null {
   return RISK_WORDS.find((w) => title.includes(w)) ?? null;
 }
 
+/** 排序:命中风险关键词的先列(标出词),其余按日期倒序、再按代码 */
+function sortedAnns(anns: Ann[]): Ann[] {
+  return [...anns].sort((a, b) => Number(!riskWordOf(a.title)) - Number(!riskWordOf(b.title)) || b.date.localeCompare(a.date) || a.code.localeCompare(b.code));
+}
+
+/** 一条公告一行:名字、日期(MM-DD)、[关键词]、标题(去掉标题开头重复的公司名) */
+function annLine(a: Ann, names: Map<string, string>): string {
+  const w = riskWordOf(a.title);
+  const n = names.get(a.code);
+  const bare = n && a.title.startsWith(n) ? a.title.slice(n.length).replace(/^[:：]\s*/, "") || a.title : a.title;
+  return `${names.get(a.code) || a.code} ${a.date.slice(5)}${w ? ` [${w}]` : ""} ${bare}`;
+}
+
 /** 公告段:命中关键词的先列(标出词),其余按日期;最多 ANN_LINES 行 */
 export function announcementLines(since: string, names: Map<string, string>, anns: Ann[], checked: number, failed: string[]): string[] {
   const label = (c: string) => `${names.get(c) || c}`;
   const out: string[] = [];
-  const sorted = [...anns].sort((a, b) => Number(!riskWordOf(a.title)) - Number(!riskWordOf(b.title)) || b.date.localeCompare(a.date) || a.code.localeCompare(b.code));
+  const sorted = sortedAnns(anns);
   const ok = checked - failed.length;
   if (sorted.length) {
     out.push(`连板股 ${since} 以来的公告 ${sorted.length} 条(只列标题;方括号是标题里的字眼,不代表好坏):`);
-    for (const a of sorted.slice(0, ANN_LINES)) {
-      const w = riskWordOf(a.title);
-      const n = names.get(a.code);
-      const bare = n && a.title.startsWith(n) ? a.title.slice(n.length).replace(/^[:：]\s*/, "") || a.title : a.title;
-      out.push(`${label(a.code)} ${a.date.slice(5)}${w ? ` [${w}]` : ""} ${bare}`);
-    }
+    for (const a of sorted.slice(0, ANN_LINES)) out.push(annLine(a, names));
     if (sorted.length > ANN_LINES) out.push(`另有 ${sorted.length - ANN_LINES} 条没列出`);
   } else if (ok > 0) out.push(`已查的 ${ok} 只连板股 ${since} 以来没有新公告`);
   if (failed.length) out.push(`公告没取到:${failed.slice(0, 8).map(label).join("、")}${failed.length > 8 ? ` 等 ${failed.length} 只` : ""}`);
   return out;
+}
+
+/** 公告全量明细(收件箱「查看全部」弹窗的正文);不超过 ANN_LINES 条时正文已列全,返回 null */
+export function announcementDetail(since: string, names: Map<string, string>, anns: Ann[]): NotifyDetail | null {
+  const sorted = sortedAnns(anns);
+  if (sorted.length <= ANN_LINES) return null;
+  return { title: `连板股 ${since} 以来的公告(全部 ${sorted.length} 条)`, lines: sorted.map((a) => annLine(a, names)) };
 }
 
 /** 停复牌名单里的连板股;名单本身没取到要说 */
@@ -218,7 +233,8 @@ export function premarketMessage(p: PremarketParts): NotifyMessage {
     lines.push(...p.severeGaps);
   }
   lines.push(p.ipo);
-  return { title: `盘前提醒 ${p.day}`, lines, link: "/shortline", dedupeKey: `shortline_premarket:${p.day}` };
+  const detail = ladder.stocks.length ? announcementDetail(ladder.date ?? p.day, names, p.anns) : null;
+  return { title: `盘前提醒 ${p.day}`, lines, ...(detail ? { detail } : {}), link: "/shortline", dedupeKey: `shortline_premarket:${p.day}` };
 }
 
 // ---------------------------------------------------------------- 任务

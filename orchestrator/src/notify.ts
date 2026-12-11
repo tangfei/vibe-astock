@@ -26,9 +26,22 @@ import { ServiceError, type ServiceContext } from "./service.ts";
 
 // ---------------------------------------------------------------- 契约
 
+/**
+ * 消息附带的完整内容:正文(lines)只列前 N 条、写「另有 M 条没列出」时,这里放**全部**。
+ * 收件箱里给一个「查看全部」按钮,弹窗看全;推送(webhook / 系统通知)不带 —— 那边有字数上限,正文即全文。
+ */
+export interface NotifyDetail {
+  /** 弹窗标题(如「连板股公告(全部 37 条)」) */
+  title: string;
+  /** 一条一行,顺序与正文里列出的那批一致(正文是它的前缀) */
+  lines: string[];
+}
+
 export interface NotifyMessage {
   title: string;
   lines: string[];
+  /** 被截断清单的完整内容(只进收件箱,不进推送);没截断就不带 */
+  detail?: NotifyDetail;
   /** 界面内路径(如 `/my-stocks?tab=watch`);推送时前面拼上本机地址 */
   link?: string;
   /** 同一条内容的稳定键:24 小时内同键只推一次(收件箱照写) */
@@ -153,7 +166,7 @@ interface State {
   pushed: Record<string, string>;
 }
 
-export interface InboxItem { id: string; at: string; job: string; job_label: string; title: string; lines: string[]; link?: string; read: boolean; kind: "message" | "notice" }
+export interface InboxItem { id: string; at: string; job: string; job_label: string; title: string; lines: string[]; /** 截断清单的完整内容(弹窗用);旧消息没有这个字段 */ detail?: NotifyDetail; link?: string; read: boolean; kind: "message" | "notice" }
 
 const INBOX_MAX = 300;
 const DEFAULT_SETTINGS: Settings = {
@@ -271,7 +284,9 @@ function loadInbox(dataRoot: string): InboxItem[] {
   const items = isObj(raw) && Array.isArray(raw.items) ? raw.items : corrupt("inbox");
   // 某一条结构坏了(比如 lines 被写成字符串,正文其实还在)也按损坏报错,不悄悄滤掉 ——
   // 滤掉之后「全部标已读」一写回,这条就永久没了(审计第二轮 A4)
-  if (!items.every((x) => isObj(x) && typeof x.id === "string" && typeof x.title === "string" && Array.isArray(x.lines))) return corrupt("inbox");
+  // detail 是可选字段:在就得形状对(标题是文字、每条都是文字),坏了同样按损坏报错
+  const detailOk = (v: unknown) => v === undefined || (isObj(v) && typeof v.title === "string" && Array.isArray(v.lines) && (v.lines as unknown[]).every((l) => typeof l === "string"));
+  if (!items.every((x) => isObj(x) && typeof x.id === "string" && typeof x.title === "string" && Array.isArray(x.lines) && detailOk(x.detail))) return corrupt("inbox");
   return items as InboxItem[];
 }
 
@@ -539,7 +554,8 @@ const jobEnabled = (s: Settings, j: ScheduledJobDef) => s.jobs[j.id]?.enabled ??
 async function deliver(ctx: ServiceContext, job: Pick<ScheduledJobDef, "id" | "label">, messages: NotifyMessage[], now: Date, hm: string, manual: boolean, deps: Deps): Promise<string> {
   if (!messages.length) return "";
   await addInbox(ctx.dataRoot, messages.map((m) => ({
-    id: newId(), at: now.toISOString(), job: job.id, job_label: job.label, title: m.title, lines: m.lines, ...(m.link ? { link: m.link } : {}), read: false, kind: "message" as const,
+    id: newId(), at: now.toISOString(), job: job.id, job_label: job.label, title: m.title, lines: m.lines,
+    ...(m.detail ? { detail: m.detail } : {}), ...(m.link ? { link: m.link } : {}), read: false, kind: "message" as const,
   })));
   const settings = loadSettings(ctx.dataRoot);
   const hasChannel = settings.system || settings.webhooks.some((h) => h.enabled);

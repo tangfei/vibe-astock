@@ -396,6 +396,44 @@ test("收件箱:标已读、清空、最多留 300 条", async () => {
   } finally { clean(ctx); }
 });
 
+test("收件箱:截断消息的完整明细随消息落盘、弹窗看全;推送正文只带截断后的 lines", async () => {
+  const ctx = tmpCtx();
+  try {
+    const h = harness();
+    const detailLines = Array.from({ length: 12 }, (_, i) => `09:${String(i).padStart(2, "0")} 财联社 · 标题${i}`);
+    h.setRun(async () => ({ messages: [{ title: "快讯监测", lines: ["新增 12 条", "另有 2 条没列出(弹窗或资讯雷达页可查)"], detail: { title: "新增快讯(全部 12 条)", lines: detailLines }, link: "/intel/telegraph", dedupeKey: "d1" }] }));
+    await notifyAction(ctx, "webhooks/add", { kind: "wecom", url: WECOM }, { def: h.def });
+    const calls: { url: string; body: Record<string, unknown> }[] = [];
+    await tick(ctx, { now: sh("2026-10-08T15:40"), def: h.def, deps: { fetch: fakeFetch(calls), sleep: async () => undefined } });
+    const item = inbox(ctx).items[0]!;
+    assert.equal(item.detail?.title, "新增快讯(全部 12 条)");
+    assert.deepEqual(item.detail?.lines, detailLines, "完整清单落盘,收件箱弹窗能看全");
+    assert.equal(item.link, "/intel/telegraph");
+    assert.equal(calls.length, 1);
+    const pushed = (calls[0]!.body.text as { content: string }).content;
+    assert.match(pushed, /新增 12 条/);
+    assert.doesNotMatch(pushed, /标题11/, "推送只带截断后的 lines,明细不进推送");
+    await notifyAction(ctx, "inbox/read", { ids: [item.id] }, { def: h.def });
+    assert.equal(inbox(ctx).items[0]!.detail?.lines.length, 12, "标已读不丢明细");
+  } finally { clean(ctx); }
+});
+
+test("收件箱:旧消息没有 detail 照常读;detail 形状坏了按整箱损坏报错(与 A4 同一口径)", () => {
+  const ctx = tmpCtx();
+  try {
+    const dir = path.join(ctx.dataRoot, "notify");
+    fs.mkdirSync(dir, { recursive: true });
+    const f = path.join(dir, "inbox.json");
+    const base = { id: "a", at: sh("2026-10-08T15:40").toISOString(), job: "x", job_label: "X", title: "旧消息", lines: ["一行"], read: true, kind: "message" };
+    fs.writeFileSync(f, JSON.stringify({ version: 1, items: [base] }));
+    assert.equal(inbox(ctx).items[0]!.detail, undefined, "旧消息没有 detail 字段,照常读");
+    fs.writeFileSync(f, JSON.stringify({ version: 1, items: [{ ...base, detail: { title: "x", lines: [1] } }] }));
+    assert.throws(() => notifyOverview(ctx, { def: null }), (e: unknown) => e instanceof ServiceError && e.code === "notify_file_corrupt", "detail.lines 不是全文字也算坏");
+    fs.writeFileSync(f, JSON.stringify({ version: 1, items: [{ ...base, detail: { lines: ["a"] } }] }));
+    assert.throws(() => notifyOverview(ctx, { def: null }), (e: unknown) => e instanceof ServiceError && e.code === "notify_file_corrupt", "detail 没有标题也算坏");
+  } finally { clean(ctx); }
+});
+
 test("两个后台进程共用一个数据目录时,只有一个在调度", async () => {
   const ctx = tmpCtx();
   try {

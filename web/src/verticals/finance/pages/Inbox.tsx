@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { Bell, BellOff, CheckCheck, Clock, Inbox as InboxIcon, Play, Plus, Send, Trash2 } from "lucide-react";
+import { Bell, BellOff, CheckCheck, Clock, Inbox as InboxIcon, List, Play, Plus, Send, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { backend, ApiError } from "@/lib/backend";
-import { NOTIFY_CHANGED, WEBHOOK_KINDS, formatInboxTime, jobStatusLabel, type NotifyJob, type NotifyOverview, type WebhookKind } from "@/lib/notify";
+import { NOTIFY_CHANGED, WEBHOOK_KINDS, formatInboxTime, jobStatusLabel, type InboxDetail, type InboxItem, type NotifyJob, type NotifyOverview, type WebhookKind } from "@/lib/notify";
 import { useAiPage } from "../../../core/ai/pageContext";
 import { cn } from "@/lib/utils";
 
@@ -86,6 +86,38 @@ function AddWebhook({ onAdd }: { onAdd: (b: { kind: WebhookKind; url: string; se
   </form>;
 }
 
+/** 收件箱里的一条消息(展示组件,测试直接渲染):正文只列前几条时,给「查看全部 N 条」按钮,弹窗看全 */
+export function InboxItemRow({ item, onRead, onOpenDetail }: { item: InboxItem; onRead: () => void; onOpenDetail: (d: InboxDetail) => void }) {
+  return <li className={cn("rounded-xl border p-3", item.read ? "border-border/50" : "border-primary/40 bg-primary/[0.04]", item.kind === "notice" && "border-warning/40")}>
+    <div className="flex flex-wrap items-center gap-2">
+      {!item.read && <span aria-label="未读" className="h-2 w-2 rounded-full bg-primary" />}
+      <span className="text-sm font-medium">{item.title}</span>
+      <span className="font-mono text-[11px] text-muted-foreground/70">{formatInboxTime(item.at)}</span>
+      <span className="ml-auto flex flex-wrap items-center gap-1.5">
+        {item.link && <Link to={item.link} onClick={() => { if (!item.read) onRead(); }} className={cn(BTN, "text-primary hover:text-primary")}>打开</Link>}
+        {!item.read && <button type="button" onClick={onRead} className={BTN}>标为已读</button>}
+      </span>
+    </div>
+    {item.lines.length > 0 && <ul className="mt-2 space-y-0.5 text-xs leading-5 text-muted-foreground">
+      {item.lines.map((l, i) => <li key={i} className="tabular-nums">{l}</li>)}
+    </ul>}
+    {item.detail && item.detail.lines.length > 0 && <button type="button" onClick={() => onOpenDetail(item.detail!)} className={cn(BTN, "mt-2")}>
+      <List className="h-3.5 w-3.5" />查看全部 {item.detail.lines.length} 条
+    </button>}
+  </li>;
+}
+
+/** 弹窗正文(展示组件):消息正文里没列出的部分,这里全部列出,一条一行 */
+export function InboxDetailBody({ detail }: { detail: InboxDetail }) {
+  return <div>
+    <h2 id="inbox-detail-title" className="mb-2 break-all font-semibold">{detail.title}</h2>
+    <p className="mb-2 text-xs text-muted-foreground">消息正文里没列出的部分,这里全部列出;只列事实,不给买卖建议。</p>
+    <ul className="max-h-[60vh] space-y-1 overflow-auto text-xs leading-5 text-muted-foreground">
+      {detail.lines.map((l, i) => <li key={i} className="tabular-nums">{l}</li>)}
+    </ul>
+  </div>;
+}
+
 export function Inbox() {
   const [data, setData] = useState<NotifyOverview | null>(null);
   // 读取失败和操作失败分开记:操作失败后会自动重读一次,重读成功不能把操作失败的原因冲掉(第四轮审计 C7)
@@ -94,6 +126,10 @@ export function Inbox() {
   const error = actError || loadError;
   const [busy, setBusy] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<Record<string, string>>({});
+  // 「查看全部 N 条」弹窗:正文被截断的消息带 detail(完整清单),点开看全
+  const [detail, setDetail] = useState<InboxDetail | null>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  useEffect(() => { if (detail && !dialogRef.current?.open) dialogRef.current?.showModal(); }, [detail]);
 
   const load = useCallback(async () => {
     try { setData(await backend.notify()); setLoadError(""); } catch (e) { setLoadError(errText(e)); }
@@ -128,8 +164,10 @@ export function Inbox() {
   useAiPage({
     key: "inbox",
     title: "提醒",
+    // detail 是正文没列全的那批的完整清单,一并给 AI(每条消息最多 120 行,和正文同一个上限量级)
     context: inbox?.items.length
-      ? `提醒收件箱(最近 ${Math.min(inbox.items.length, 20)} 条):\n` + inbox.items.slice(0, 20).map((x) => `- ${x.title}\n  ${x.lines.join("\n  ")}`).join("\n")
+      ? `提醒收件箱(最近 ${Math.min(inbox.items.length, 20)} 条):\n` + inbox.items.slice(0, 20).map((x) =>
+        `- ${x.title}\n  ${x.lines.join("\n  ")}${x.detail ? `\n  完整清单(${x.detail.lines.length} 条):\n  ${x.detail.lines.slice(0, 120).join("\n  ")}` : ""}`).join("\n")
       : "提醒收件箱:还没有消息。",
     suggestions: ["今天的盘前提醒和收盘摘要说了什么", "自选里谁的公告值得我回去看原文"],
   });
@@ -160,20 +198,9 @@ export function Inbox() {
         {inbox!.items.length === 0
           ? <p className="py-8 text-center text-sm text-muted-foreground">还没有消息。到点运行后会出现在这里;也可以在右边点「立即运行」先看一眼。</p>
           : <ul className="space-y-2">
-            {inbox!.items.map((x) => <li key={x.id} className={cn("rounded-xl border p-3", x.read ? "border-border/50" : "border-primary/40 bg-primary/[0.04]", x.kind === "notice" && "border-warning/40")}>
-              <div className="flex flex-wrap items-center gap-2">
-                {!x.read && <span aria-label="未读" className="h-2 w-2 rounded-full bg-primary" />}
-                <span className="text-sm font-medium">{x.title}</span>
-                <span className="font-mono text-[11px] text-muted-foreground/70">{formatInboxTime(x.at)}</span>
-                <span className="ml-auto flex items-center gap-2">
-                  {x.link && <Link to={x.link} onClick={() => { if (!x.read) void act(`read:${x.id}`, "inbox/read", { ids: [x.id] }); }} className="text-xs text-primary hover:underline">打开</Link>}
-                  {!x.read && <button type="button" onClick={() => void act(`read:${x.id}`, "inbox/read", { ids: [x.id] })} className="text-xs text-muted-foreground hover:text-foreground">标为已读</button>}
-                </span>
-              </div>
-              {x.lines.length > 0 && <ul className="mt-2 space-y-0.5 text-xs leading-5 text-muted-foreground">
-                {x.lines.map((l, i) => <li key={i} className="tabular-nums">{l}</li>)}
-              </ul>}
-            </li>)}
+            {inbox!.items.map((x) => <InboxItemRow key={x.id} item={x}
+              onRead={() => void act(`read:${x.id}`, "inbox/read", { ids: [x.id] })}
+              onOpenDetail={setDetail} />)}
           </ul>}
       </Section>
 
@@ -227,5 +254,14 @@ export function Inbox() {
         </Section>
       </div>
     </div>}
+
+    {detail && <dialog ref={dialogRef} aria-labelledby="inbox-detail-title"
+      onCancel={(e) => { e.preventDefault(); e.stopPropagation(); setDetail(null); }}
+      className="w-[min(44rem,92vw)] max-h-[85vh] overflow-auto rounded-xl border border-border bg-background p-5 text-foreground backdrop:bg-black/60">
+      <InboxDetailBody detail={detail} />
+      <div className="mt-4 flex justify-end">
+        <button type="button" autoFocus onClick={() => setDetail(null)} className={BTN}>关闭</button>
+      </div>
+    </dialog>}
   </div>;
 }

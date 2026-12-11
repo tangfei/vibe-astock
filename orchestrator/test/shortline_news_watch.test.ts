@@ -83,7 +83,8 @@ test("消息:按快讯时间倒序;批内同标题留一条;超 10 条写剩余�
     mk("d", "2026-12-10 09:40:00", "盘中第二条", "东财7x24"),
   ], [{ source: "东财7x24", note: "超时" }]);
   assert.equal(m.title, "快讯监测 2026-12-10 10:00");
-  assert.equal(m.link, "/inbox");
+  assert.equal(m.link, "/intel/telegraph", "「打开」直达资讯雷达的全市场快讯页");
+  assert.equal(m.detail, undefined, "3 条没截断,不带弹窗明细");
   assert.equal(m.dedupeKey, "news_watch:2026-12-10:10:00");
   assert.match(m.lines[0]!, /新增 3 条/);
   assert.match(m.lines[1]!, /^09:40 财联社 · 盘中第二条$/, "最新在前,同标题只留第一条");
@@ -94,7 +95,10 @@ test("消息:按快讯时间倒序;批内同标题留一条;超 10 条写剩余�
   const m2 = newsWatchMessage("2026-12-10", "10:00", many, []);
   assert.match(m2.lines[0]!, /新增 12 条/);
   assert.equal(m2.lines.filter((l) => /^09:\d\d 财联社 · 标题/.test(l)).length, 10);
-  assert.ok(m2.lines.some((l) => l.includes("另有 2 条没列出")), "剩下的写条数,不静默吞掉");
+  assert.ok(m2.lines.some((l) => l.includes("另有 2 条没列出(弹窗或资讯雷达页可查)")), "剩下的写条数并指路,不静默吞掉");
+  assert.equal(m2.detail?.title, "新增快讯(全部 12 条)");
+  assert.equal(m2.detail?.lines.length, 12, "弹窗明细是完整清单");
+  assert.equal(m2.detail?.lines[0], m2.lines[1], "正文列出的那批是明细的前缀,顺序一致");
 });
 
 test("节拍:窗口外、节流内不联网;门关不联网也不推进节流", async () => {
@@ -134,7 +138,7 @@ test("投递:新增进收件箱(标题、来源、口径、链接);seen 记 uid 
     assert.equal(box.length, 1);
     assert.equal(box[0]!.title, "快讯监测 2026-12-10 10:30");
     assert.equal(box[0]!.job, "news_watch");
-    assert.equal(box[0]!.link, "/inbox");
+    assert.equal(box[0]!.link, "/intel/telegraph");
     const body = box[0]!.lines.join("\n");
     assert.match(body, /新增 3 条/);
     assert.match(body, /09:41 财联社 · 央行开展 3000 亿元 MLF 操作/);

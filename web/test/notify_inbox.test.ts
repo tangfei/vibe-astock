@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { createElement } from "react";
 import { backend } from "../src/verticals/finance/lib/backend.ts";
-import { WEBHOOK_KINDS, formatInboxTime, jobStatusLabel } from "../src/verticals/finance/lib/notify.ts";
+import { WEBHOOK_KINDS, formatInboxTime, jobStatusLabel, type InboxItem } from "../src/verticals/finance/lib/notify.ts";
+import { textOf, withRenderer } from "./helpers/render.ts";
 
 const read = (p: string) => readFileSync(new URL(`../src/verticals/finance/${p}`, import.meta.url), "utf8");
 
@@ -60,6 +62,47 @@ test("提醒页:地址和密钥用密码框、不进本地存储,说明只在程
   assert.match(layout, /aria-describedby=\{inbox && unread > 0 \? \(inFlyout \? "nav-inbox-unread-flyout" : "nav-inbox-unread"\)/);
   assert.match(layout, /const describedBy = inbox && unread > 0 \? "nav-section-unread" : undefined;/);
   assert.match(layout, /\{inbox && unreadPill\("nav-section-unread"\)\}/);
+});
+
+// ────────────────────────── 渲染测试：弹窗看全（helpers/render.ts，断言用户看得到的内容） ──────────────────────────
+
+const mkItem = (over: Partial<InboxItem> = {}): InboxItem => ({
+  id: "i1", at: "2026-12-10T09:41:05.000Z", job: "news_watch", job_label: "快讯监测",
+  title: "快讯监测 2026-12-10 10:30", lines: ["新增 12 条:", "另有 2 条没列出(弹窗或资讯雷达页可查)"],
+  detail: { title: "新增快讯(全部 12 条)", lines: Array.from({ length: 12 }, (_, i) => `09:${String(i).padStart(2, "0")} 财联社 · 标题${i}`) },
+  link: "/intel/telegraph", read: false, kind: "message", ...over,
+});
+
+test("收件箱条目渲染：截断的消息给「查看全部 N 条」按钮;没截断的不给;打开按钮带着链接", async () => {
+  await withRenderer(async (r) => {
+    const mod = await r.load("/src/verticals/finance/pages/Inbox.tsx");
+    const { MemoryRouter } = await r.load("react-router-dom");
+    const render = (item: InboxItem) => textOf(r.html(() => createElement(MemoryRouter, null,
+      createElement(mod.InboxItemRow, { item, onRead: () => {}, onOpenDetail: () => {} })), {}));
+    const withDetail = render(mkItem());
+    assert.match(withDetail, /查看全部 12 条/, "截断的消息给看全按钮");
+    assert.match(withDetail, /新增 12 条:/);
+    assert.match(withDetail, /另有 2 条没列出\(弹窗或资讯雷达页可查\)/);
+    assert.match(withDetail, /标为已读/, "未读的消息给标已读按钮");
+    const html = r.html(() => createElement(MemoryRouter, null,
+      createElement(mod.InboxItemRow, { item: mkItem(), onRead: () => {}, onOpenDetail: () => {} })), {});
+    assert.match(html, /href="\/intel\/telegraph"/, "「打开」直达资讯雷达的全市场快讯页");
+    assert.doesNotMatch(render(mkItem({ detail: undefined })), /查看全部/, "没截断的不给按钮");
+    assert.doesNotMatch(render(mkItem({ read: true })), /标为已读/, "已读的不给标已读按钮");
+    assert.doesNotMatch(render(mkItem({ link: undefined })), /打开/, "没链接的不给打开");
+  });
+});
+
+test("弹窗正文渲染：标题、说明与完整清单一条不少", async () => {
+  await withRenderer(async (r) => {
+    const mod = await r.load("/src/verticals/finance/pages/Inbox.tsx");
+    const html = r.html(mod.InboxDetailBody, { detail: mkItem().detail! });
+    const text = textOf(html);
+    assert.match(text, /新增快讯\(全部 12 条\)/);
+    assert.match(text, /只列事实,不给买卖建议/);
+    for (let i = 0; i < 12; i++) assert.ok(text.includes(`标题${i}`), `第 ${i} 条要在弹窗里`);
+    assert.match(html, /id="inbox-detail-title"/, "标题挂在 aria-labelledby 指的地方");
+  });
 });
 
 test("操作失败的原因不被随后的自动重读冲掉（第四轮审计 C7）", () => {

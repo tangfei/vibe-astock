@@ -155,6 +155,21 @@ test("自选变化:公告标题开头的公司名(半角或全角冒号)不重�
   assert.ok(m.lines.includes("中际旭创 300308 2026-10-08 H股公告"));
 });
 
+test("自选变化:新公告超过 10 条时正文只列前 10 条,弹窗明细给全量;不超时不带明细", () => {
+  const watch = Array.from({ length: 12 }, (_, i) => ({ symbol: `3003${String(i).padStart(2, "0")}`, name: `股${i}` }));
+  const fresh = watch.map((w, i) => ({ symbol: w.symbol, key: `a${i}`, title: `${w.name}:关于事项${i}的公告`, date: "2026-10-08" }));
+  const m = watchMessage("2026-10-08", watch, undefined, fresh, [], 0);
+  const header = m.lines.findIndex((l) => l === "新公告 12 条:");
+  assert.ok(header >= 0, "公告段在(行情没取到的行写在它前面,不假设位置)");
+  assert.ok(m.lines.some((l) => l.includes("另有 2 条没列出(A股公告页可查)")), "剩下的写条数并指路");
+  assert.equal(m.detail?.title, "新公告(全部 12 条)");
+  assert.equal(m.detail?.lines.length, 12);
+  assert.equal(m.detail?.lines[0], m.lines[header + 1]!, "正文列出的那批是明细的前缀,顺序一致");
+  assert.equal(m.detail?.lines[11], "股11 300311 2026-10-08 关于事项11的公告", "标题开头的公司名照旧不重复写");
+  const m2 = watchMessage("2026-10-08", watch.slice(0, 2), undefined, fresh.slice(0, 2), [], 0);
+  assert.equal(m2.detail, undefined, "2 条没截断,不带明细");
+});
+
 test("自选变化:没有新公告时只说查到了的那几只;全没取到不说「没有」;自选里没有 A 股另说", () => {
   const w = [{ symbol: "600519", name: "贵州茅台" }, { symbol: "300308", name: "中际旭创" }, { symbol: "AAPL", name: "苹果" }];
   const lines = (failed: string[], skipped = 0, watch = w) => watchMessage("2026-10-08", watch, undefined, [], failed, skipped).lines;

@@ -7,7 +7,7 @@
  * 门判定:周末直接不跑(不联网);工作日查交易日历,`is_today_trading_day` 那条证据的日期必须就是今天,
  * 对不上或取不到一律 unavailable —— Core 会当天不跑并说明,不把「查不到」当成「开市」。
  */
-import type { GateResult, JobContext, JobResult, NotifyMessage, ScheduleDef } from "../notify.ts";
+import type { GateResult, JobContext, JobResult, NotifyDetail, NotifyMessage, ScheduleDef } from "../notify.ts";
 import { fetchEndpoint, ledgerList, pageQuery, type PageResult } from "../service.ts";
 import { calendarFromEnvelope } from "./session.ts";
 import { verdictDue } from "./verdicts.ts";
@@ -199,6 +199,7 @@ export function watchMessage(
   }
   const label = (s: string) => `${names.get(s) || got.get(s)?.name || s} ${s}`;
   const lines: string[] = [];
+  let detail: NotifyDetail | null = null;
   const moves = [...got.entries()].sort((a, b) => Math.abs(b[1].c) - Math.abs(a[1].c));
   if (moves.length) {
     lines.push("涨跌(按幅度排,括号里是不同于今天的行情日):");
@@ -211,8 +212,13 @@ export function watchMessage(
     lines.push(`新公告 ${fresh.length} 条:`);
     // 公告标题本身多以「公司名:」开头,前面已经写了名字,去掉重复的那段
     const bare = (a: Announcement) => { const n = names.get(a.symbol) || got.get(a.symbol)?.name; return n && a.title.startsWith(n) ? a.title.slice(n.length).replace(/^[:：]\s*/, "") || a.title : a.title; };
-    for (const a of fresh.slice(0, 10)) lines.push(`${label(a.symbol)} ${a.date} ${bare(a)}`);
-    if (fresh.length > 10) lines.push(`另有 ${fresh.length - 10} 条没列出(A股公告页可查)`);
+    const line = (a: Announcement) => `${label(a.symbol)} ${a.date} ${bare(a)}`;
+    for (const a of fresh.slice(0, 10)) lines.push(line(a));
+    if (fresh.length > 10) {
+      lines.push(`另有 ${fresh.length - 10} 条没列出(A股公告页可查)`);
+      // 全部公告放进 detail:收件箱「查看全部」弹窗看全,推送不带
+      detail = { title: `新公告(全部 ${fresh.length} 条)`, lines: fresh.map(line) };
+    }
   } else {
     // 「没有新公告」只说真查到了的那几只:公告全没取到时不能说没有(下面会列出没取到的)
     const cnTotal = watch.filter((w) => /^\d{6}$/.test(w.symbol)).length;
@@ -223,7 +229,7 @@ export function watchMessage(
   }
   if (annFailed.length) lines.push(`公告没取到:${annFailed.slice(0, 8).map(label).join("、")}${annFailed.length > 8 ? ` 等 ${annFailed.length} 只` : ""}`);
   if (annSkipped) lines.push(`公告只查前 ${ANN_SYMBOLS_MAX} 只 A 股,另有 ${annSkipped} 只没查`);
-  return { title: `自选变化 ${day}`, lines, link: "/my-stocks?tab=watch", dedupeKey: `watch_changes:${day}` };
+  return { title: `自选变化 ${day}`, lines, ...(detail ? { detail } : {}), link: "/my-stocks?tab=watch", dedupeKey: `watch_changes:${day}` };
 }
 
 export async function pool<T, R>(items: T[], n: number, fn: (x: T) => Promise<R>): Promise<R[]> {

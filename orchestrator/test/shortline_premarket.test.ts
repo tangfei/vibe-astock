@@ -6,7 +6,7 @@ import { after, test } from "node:test";
 
 import { BOARD_RULES, proximity, type Bar, type Proximity } from "../src/finance/abnormal.ts";
 import {
-  announcementLines, ipoLine, ipoRows, ladderOf, overnightLine, riskWordOf, severeNote, shortlinePremarket, suspensionLines,
+  announcementDetail, announcementLines, ipoLine, ipoRows, ladderOf, overnightLine, riskWordOf, severeNote, shortlinePremarket, suspensionLines,
 } from "../src/finance/shortline/premarket.ts";
 import type { JobContext } from "../src/notify.ts";
 import type { ServiceContext } from "../src/service.ts";
@@ -196,6 +196,12 @@ test("公告:标题里有停牌 / 异常波动这类字眼的排前面并标出�
   const l2 = announcementLines(PREV, names, many, 1, []);
   assert.equal(l2.length, 1 + 10 + 1);
   assert.equal(l2.at(-1), "另有 3 条没列出");
+  // 弹窗明细与正文同一写法:13 条全列、正文那 10 条是它的前缀;不超 10 条时不带明细
+  const det = announcementDetail(PREV, names, many);
+  assert.equal(det?.title, `连板股 ${PREV} 以来的公告(全部 13 条)`);
+  assert.equal(det?.lines.length, 13);
+  assert.deepEqual(det?.lines.slice(0, 10), l2.slice(1, 11), "顺序与正文一致");
+  assert.equal(announcementDetail(PREV, names, [{ code: "600111", date: PREV, title: "公告" }]), null);
   assert.deepEqual(announcementLines(PREV, names, [], 3, ["002222"]), [`已查的 2 只连板股 ${PREV} 以来没有新公告`, "公告没取到:乙科技"]);
   // 全没取到:不能说「没有新公告」
   assert.deepEqual(announcementLines(PREV, names, [], 1, ["002222"]), ["公告没取到:乙科技"]);

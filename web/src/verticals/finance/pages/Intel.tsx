@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { TrendingUp, FileText, Newspaper, Rss, RefreshCw, Loader2, ExternalLink, AlertCircle, Sparkles, Lightbulb, Star } from "lucide-react";
+import { TrendingUp, FileText, Newspaper, Rss, RefreshCw, Loader2, ExternalLink, AlertCircle, Sparkles, Lightbulb, Star, Zap } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { noRemoteImages } from "../../../core/ai/noRemoteImages";
@@ -10,6 +10,8 @@ import { useArchiveThenRefresh } from "../../../core/data/useArchiveThenRefresh"
 import { GlassCard } from "@/components/ui/GlassCard";
 import { SaveNoteButton } from "@/components/ui/SaveNoteButton";
 import { api, ApiError, type RadarData, type Industry, type Announcement, type NewsItem, type MacroProbability, type MacroProbItem } from "@/lib/api";
+import { backend } from "@/lib/backend";
+import { shortTime } from "@/lib/chatSources";
 import { displayedHeadlineTranslation, hasChinese, headlineNeedsTranslation, loadHeadlineTranslationCache, saveHeadlineTranslationCache, splitHeadlineBatches } from "@/lib/headlineTranslation";
 import { storageObject } from "@/lib/storage";
 import { allFailedMessage, gatherWatchFeed } from "@/lib/watchFeed";
@@ -17,10 +19,11 @@ import { loadWatch } from "@/lib/watchlist";
 import { hasLlm, chatStream, translateHeadlineBatch } from "@/lib/llm";
 import { cn } from "@/lib/utils";
 
-// 顺序即侧栏子栏目顺序（Layout 的 INTEL_LINKS 与此一致）
+// 顺序即页内 Tab 顺序;侧栏只有「资讯雷达」一个入口(nav.ts),子栏目靠页内 Tab 与 /intel/:tab 直达
 const TABS = [
   { key: "investment-news", label: "Investment News", icon: Rss, integrated: true, desc: "12 赛道全球公开 RSS 资讯（集成自 investment-news 仓库）" },
   { key: "news", label: "公开新闻", icon: Newspaper, integrated: false, desc: "汇总关注列表里各个股的近期新闻（公开源）" },
+  { key: "telegraph", label: "全市场快讯", icon: Zap, integrated: false, desc: "财联社电报与东财 7x24 的全市场滚动快讯；只列事实，摘要为源站正文开头" },
   { key: "filings", label: "A股公告", icon: FileText, integrated: false, desc: "汇总关注列表里各个股的近期公告（东财公开披露）" },
   { key: "events", label: "事件概率", icon: TrendingUp, integrated: true, desc: "全球宏观预期概率 —— 预测市场的公开定价（Polymarket / Kalshi），只读、免登录" },
 ];
@@ -445,6 +448,99 @@ function WatchlistFeed({ kind }: { kind: "filings" | "news" }) {
   );
 }
 
+// ────────────────────────── 全市场快讯（财联社电报 + 东财 7x24） ──────────────────────────
+
+const TELEGRAPH_SOURCES = [
+  { endpoint: "cls_telegraph", label: "财联社" },
+  { endpoint: "em_global_news", label: "东财7x24" },
+] as const;
+
+interface TelegraphItem { key: string; ts: string; hm: string; title: string; summary: string; source: string }
+
+/** 一个源没取到的原因:信封自带的 reason / degraded 优先,再取 errors 第一条并按超时 / 连不上归类(与后端 failedNote 同款写法) */
+function telegraphGap(env: unknown): string {
+  const e = (env && typeof env === "object" ? env : {}) as { reason?: unknown; degraded?: unknown; errors?: unknown };
+  const own = typeof e.reason === "string" && e.reason ? e.reason : typeof e.degraded === "string" ? e.degraded : "";
+  if (own) return own.slice(0, 80);
+  const first = Array.isArray(e.errors) ? (e.errors as unknown[]).find((x): x is { source?: unknown; error?: unknown } => !!x && typeof x === "object") : undefined;
+  if (!first) return "没取到";
+  const msg = typeof first.error === "string" ? first.error : "";
+  const kind = /time[sd]? ?out/i.test(msg) ? "超时" : /connection|connect|resolve|getaddrinfo/i.test(msg) ? "连不上" : msg.slice(0, 60);
+  return [typeof first.source === "string" ? first.source : "", kind].filter(Boolean).join(" ").slice(0, 80) || "没取到";
+}
+
+/**
+ * 全市场快讯:两个源各取最新一屏(每源 50 条),合并按时间排(最新在前)。
+ * 🔴 只列事实:时间、来源、标题、源站正文开头的摘要 —— 不点评、不按重要性排序。
+ * 单源失败写缺口行、不挡另一个;条目一条都没有就照实说,不显示成 0。
+ * 「快讯监测」收件箱消息的「打开」直达这里(/intel/telegraph)。
+ */
+function TelegraphPanel() {
+  const [items, setItems] = useState<TelegraphItem[]>([]);
+  const [gaps, setGaps] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [fetchedAt, setFetchedAt] = useState<string | null>(null);
+
+  const load = useCallback(async (refresh: boolean) => {
+    setLoading(true);
+    const got: TelegraphItem[] = [];
+    const miss: string[] = [];
+    let at: string | null = null;
+    await Promise.all(TELEGRAPH_SOURCES.map(async (s) => {
+      try {
+        const r = await backend.fetch(s.endpoint, { args: { page_size: 50 }, refresh });
+        if (r.fetched_at) at = r.fetched_at;
+        const env = r.envelope;
+        if (!env || env.status === "failed") { miss.push(`${s.label}没取到(${telegraphGap(env)})`); return; }
+        for (const e of env.evidence ?? []) {
+          if (e.field !== "market_news_title" || typeof e.value !== "string" || !e.value.trim()) continue;
+          const rk = typeof e.record_key === "string" ? e.record_key : "";
+          const m = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})/.exec(rk.slice(0, 19));
+          got.push({
+            key: `${s.endpoint}|${rk}|${e.value.trim().slice(0, 40)}`,
+            ts: m ? `${m[1]} ${m[2]}` : "",
+            hm: m ? m[2]! : "",
+            title: e.value.trim().replace(/\s+/g, " "),
+            summary: typeof e.note === "string" ? e.note.replace(/^(content|summary)=/, "").trim() : "",
+            source: s.label,
+          });
+        }
+      } catch (e) { miss.push(`${s.label}没取到(${(e instanceof Error ? e.message : String(e)).slice(0, 60)})`); }
+    }));
+    got.sort((a, b) => (b.ts || b.key).localeCompare(a.ts || a.key) || a.key.localeCompare(b.key));
+    setItems(got); setGaps(miss); setFetchedAt(at); setLoading(false);
+  }, []);
+  useEffect(() => { void load(false); }, [load]);
+
+  return <div>
+    <div className="mb-3 flex flex-wrap items-center gap-2">
+      <p className="min-w-0 flex-1 text-xs leading-5 text-muted-foreground">
+        财联社电报与东财 7x24 各取最新一屏(每源 50 条),合并按时间排(最新在前);只列事实,摘要为源站正文开头。
+        {fetchedAt && ` 取于 ${shortTime(fetchedAt)}(北京时间)。`}
+        {loading && " 正在取…"}
+      </p>
+      <button type="button" onClick={() => void load(true)} disabled={loading}
+        className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-border/60 px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground disabled:opacity-50">
+        <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />{loading ? "取数中…" : "刷新"}
+      </button>
+    </div>
+    {gaps.length > 0 && <div className="mb-3 space-y-1">
+      {gaps.map((g) => <p key={g} className="rounded-lg border border-warning/30 bg-warning/[0.06] px-3 py-1.5 text-xs text-warning">{g}</p>)}
+    </div>}
+    {!loading && items.length === 0 && gaps.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">两个源都没给条目。</p>}
+    <ul className="divide-y divide-border/40">
+      {items.map((it) => <li key={it.key} className="py-2">
+        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm">
+          <span className="font-mono text-xs tabular-nums text-muted-foreground">{it.hm || (it.ts ? it.ts.slice(5, 10) : "--:--")}</span>
+          <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">{it.source}</span>
+          <span className="min-w-0 flex-1">{it.title}</span>
+        </div>
+        {it.summary && <p className="mt-0.5 text-xs leading-5 text-muted-foreground/80">{it.summary}</p>}
+      </li>)}
+    </ul>
+  </div>;
+}
+
 export function Intel() {
   // 当前 Tab 由路由驱动（/intel/:tab），可以直接收藏、分享；侧栏只到资讯雷达这一级。不认识的参数回落到第一个
   const { tab: tabParam } = useParams();
@@ -483,6 +579,8 @@ export function Intel() {
         </div>
         {cur.key === "investment-news" ? (
           <InvestmentNewsPanel />
+        ) : cur.key === "telegraph" ? (
+          <TelegraphPanel />
         ) : cur.key === "filings" ? (
           <WatchlistFeed kind="filings" />
         ) : cur.key === "news" ? (
