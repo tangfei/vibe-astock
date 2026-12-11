@@ -78,6 +78,11 @@ export function Layout() {
     setOpenGroups((prev) => ({ ...prev, [s.label]: next }));
     storageSet(groupKey(s.label), next ? "open" : "closed");
   };
+  /** 点一级栏目就把它弹开（之前用三角收起过的也弹开）；三角仍是独立的展开 / 收起开关。2026-12-11 Simon：点击就要弹开，收起后再点文字却不动是合理的反面 */
+  const openGroup = (s: NavSection) => {
+    setOpenGroups((prev) => (prev[s.label] === true ? prev : { ...prev, [s.label]: true }));
+    storageSet(groupKey(s.label), "open");
+  };
   /** 侧栏收成图标时，点一级图标在旁边弹出它的二级栏目 */
   const [flyout, setFlyout] = useState<{ label: string; top: number } | null>(null);
   const flyoutRef = useRef<HTMLDivElement | null>(null);
@@ -230,8 +235,8 @@ export function Layout() {
     const rowHover = inSection ? "" : "group-hover:bg-muted/50 group-hover:text-foreground";
     return <div key={s.label}>
       <div className="group flex items-center">
-        {/* 一级文字进这组的总览页或第一个页面；旁边的三角只展开 / 收起，不跳页 */}
-        <Link to={sectionHome(s)} aria-label={s.label} aria-describedby={describedBy} onClick={picked}
+        {/* 一级文字进这组的总览页或第一个页面，并且总把它的二级弹开（三角收起过的也弹开）；三角是独立的展开 / 收起开关，不跳页 */}
+        <Link to={sectionHome(s)} aria-label={s.label} aria-describedby={describedBy} onClick={() => { picked(); openGroup(s); }}
           aria-current={s.overview && here?.page.to === s.overview.to ? "page" : undefined}
           data-section-active={inSection ? (open ? "open" : "closed") : undefined}
           className={cn(linkBase, "flex-1 gap-2.5 px-2.5 py-1.5", inSection ? "font-medium" : cn(idle, rowHover))}>
