@@ -1,6 +1,6 @@
 # calc 函数契约(SPEC)
 
-口径来源:研究宪法 `methodology/constitution.md` §3(R6.5)。本文件是实现规格;宪法只定口径与判读。版本:`CALC_VERSION = 0.5.0`(formulas.py;0.3.0 新增技术指标 / 筹码分布与 `history_json` 序列输入;0.3.1 新增通用比率 `ratio`;0.4.0 新增财报事件 `earnings.py`;0.5.0 金额支持美元 / 港元、币种不同须带汇率,新增 `fx_convert` / `ttm_from_ytd` / `ttm_yoy_from_ytd`)。
+口径来源:研究宪法 `methodology/constitution.md` §3(R6.5)。本文件是实现规格;宪法只定口径与判读。版本:`CALC_VERSION = 0.6.0`(formulas.py;0.3.0 新增技术指标 / 筹码分布与 `history_json` 序列输入;0.3.1 新增通用比率 `ratio`;0.4.0 新增财报事件 `earnings.py`;0.5.0 金额支持美元 / 港元、币种不同须带汇率,新增 `fx_convert` / `ttm_from_ytd` / `ttm_yoy_from_ytd`;0.6.0 新增四度空间 `tpo.py`)。
 
 ## 0. 通用约定
 
@@ -90,6 +90,28 @@
 | `earnings_surprise(actual, estimate=None, low=None, high=None, unit="")` | (实际 − 预期) ÷ \|预期\|(小数);给了区间 → details.position = below / within / above + position_label(low = high 为单点预告,标签用「预告值」);没给预期 → 用区间中点(details.estimate_is_midpoint = true) | 实际与预期同单位,unit 只留痕不换算 | 预期 = 0 | 只给 low / high 之一;low > high;预期和区间都没给;非数 / 非有限 |
 
 调用方:编排器 `earnings_brief` 视图。A 股定期报告的披露日是公告的正式日期(晚上发的记作次日),按 before_open 传;港美股按 Yahoo 发布时刻换算交易所当地时间判定,当地 00:00 视为时刻不明、不传。
+
+## 2d. 四度空间(tpo.py,0.6.0 新增;只给分布事实,不给信号)
+
+输入**一个交易日**的分钟 / 5 分钟 K 线:`bars = [{"time", "high", "low"}]`(time 收 `HH:MM` 或 `YYYY-MM-DD HH:MM`,秒忽略;乱序自动按时间排;带日期的必须同一天;重复时间 → error;≤ 728 根)。`unit` 非空字符串(点 / 元),原样带出不换算。
+
+| 函数 | 定义 | not_meaningful | error |
+|---|---|---|---|
+| `tpo_profile(bars, unit, bucket=None, max_rows=26, va_pct=0.7, ib_minutes=30, hvn_factor=1.5, lvn_factor=0.5)` | TPO 网格 + POC + 价值区域 + IB + HVN / LVN + 缺口;value = POC 行中点,全部结构在 details | 只有 1 根 K 线 | 空序列 / 时间格式 / 跨日 / 重复时间 / 价格非正 / high < low / unit 空 / 参数越界 / 行数 > 400(手动 bucket 过细) |
+
+网格与读数的确定性口径(测试钉住):
+
+- **桶宽**:`bucket=None` → 自动,`nice_bucket_width(当日振幅 ÷ max_rows)`;振幅 ≤ 0(平盘日)→ `nice_bucket_width(max(|日高|, 1) × 0.01)`。`nice_bucket_width(x)` = ≥ x 的最小 {1, 2, 2.5, 5} × 10^k,相对容差 1e-9(整除边界不被浮点噪声推过一档)。给定 `bucket` 则原样用(须为正)。
+- **归行**:行号 = `floor(价格 ÷ 桶宽 + 1e-9)`(商空间 epsilon 吸收浮点噪声;同一价格永远落同一行)。网格原点 `base = 日低行号 × 桶宽`,共 `日高行号 − 日低行号 + 1` 行;第 k 行价格区间 `[base + k×桶宽, base + (k+1)×桶宽)`,中点 `base + (k+0.5)×桶宽`。日低 / 日高所在行必有字母,缺口只可能出现在中间。
+- **字母列**:每根 K 线一列,按时间升序;第 i 列字母 `column_letter(i)`:0..25 → A..Z,26..51 → a..z,52..727 → AA..ZZ。K 线覆盖的每个价格行放该列字母(一行一列至多一个字母)。
+- **POC**:字母最多的行;并列 → 行中点离当日中点 `(日低+日高)÷2` 最近;再并列 → 低行号。
+- **价值区域**:目标字母数 `ceil(va_pct × 总数)`(ε 修正);自 POC 行逐行扩,每步取上 / 下相邻行中字母多的一侧(**并列先上侧**,即价格更高的一侧);到网格边界为止。`val = base + lo×桶宽`,`vah = base + (hi+1)×桶宽`,`coverage = 区域内字母 ÷ 总数`。
+- **IB**:自首根时间起 `ib_minutes` 分钟内的各根(含界上),高低为这些根的极值。
+- **HVN / LVN**:均值 = 字母总数 ÷ 行数;HVN 行 = 字母数 ≥ 均值 × hvn_factor;LVN 行 = 0 < 字母数 ≤ 均值 × lvn_factor(两个倍数可重叠,由调用方负责)。
+- **缺口**:字母数 = 0 的连续行段 `{from_idx, to_idx}`(闭区间,网格相对行号)。
+- details:`bars / day{low, high, mid, first_time, last_time} / bucket / bucket_mode(auto|fixed) / base / rows[{idx, low, high, mid, count, letters}] / columns[{index, letter, time}] / row_counts / total_letters / poc{idx, low, high, mid, count, letters} / value_area{lo_idx, hi_idx, val, vah, letters, coverage, target} / ib{minutes, first_time, bars, high, low} / hvn_rows / lvn_rows / gaps / params`。
+
+调用方:取数层 `tpo_profile` 计算端点(腾讯分钟 K 线 + 本函数)。程序算,AI 只解读;页面与 AI 上下文只放算出来的事实(POC / VA / IB / 字母行数 / 缺口),不写成策略或预测。
 
 ## 4. 测试
 

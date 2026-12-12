@@ -4617,6 +4617,36 @@
       "endpoint_label": "通达信官网盘后包 → 横截面集中度与风格池占比",
       "args": { "date": null },
       "notes": "计算型端点(量化研究 MVP)。参数预注册 P_SHARES=1%/5%/10%、龙头十分位、风格池=国证2000(399303);改参数=新版本号,旧快照不回写。单日单源,成交额口径不与东财/新浪混比;包内无换手率字段,高换手占比是缺口不是 0;250 日分位由视图层 cache_only 快照按日累计,样本不足写样本天数。"
+    },
+    {
+      "market": [
+        "CN"
+      ],
+      "source": "tencent+calc",
+      "compliance": "cn-public",
+      "symbol_kind": "raw",
+      "symbol_param": "code",
+      "stages": {},
+      "enabled": true,
+      "computed": true,
+      "libs": [
+        "requests",
+        "pandas"
+      ],
+      "mapper_module": "mappers_tpo",
+      "id": "tpo_profile",
+      "title": "四度空间(TPO / Market Profile):某交易日分钟 K 线的时间价格分布(POC / 价值区域 / IB / HVN / LVN / 缺口)",
+      "layer": "24 四度空间",
+      "module": "tpo",
+      "function": "build_tpo_profile",
+      "mapper": "tpo_profile_map",
+      "endpoint_label": "腾讯分钟 K 线 → calc.tpo.tpo_profile",
+      "args": {
+        "day": null,
+        "period": "m5"
+      },
+      "sample": "sh000001",
+      "notes": "计算型端点(四度空间)。代码原样传:个股 600519,指数带前缀 sh000001;period ∈ m1/m5/m15/m30/m60(默认 m5);day 缺省 = 分钟数据里最新的交易日(腾讯分钟线只给最近 320 根,m5 约 6.7 个交易日,窗口外的日如实报缺口、不写 0);指定的日不是交易日 / 不在窗口 / 当天还没有分钟数据 → 报原因;桶宽、70% 价值区域、IB 30 分钟、字母顺序都是 calc.tpo 的口径(改口径 = 改 calc 版本);单位按标的:指数点、个股元;分钟只有不复权;不支持北交所。"
     }
   ]
 }

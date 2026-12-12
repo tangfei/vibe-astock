@@ -704,9 +704,9 @@ async function importTradesTo(rows: Record<string, unknown>[], method: CostMetho
   }
 }
 
-/* ---------- 指数（每日复盘、首页顶上那一条共用） ---------- */
-const CN_INDEX_SPECS = [["sh000001", "上证指数"], ["sh000300", "沪深300"], ["sz399001", "深证成指"], ["sz399006", "创业板指"]] as const;
-const CN_INDEX_CODES: string[] = CN_INDEX_SPECS.map(([code]) => code);
+/* ---------- 指数（每日复盘、首页顶上那一条、四度空间的大盘范围共用） ---------- */
+export const CN_INDEX_SPECS = [["sh000001", "上证指数"], ["sh000300", "沪深300"], ["sz399001", "深证成指"], ["sz399006", "创业板指"]] as const;
+export const CN_INDEX_CODES: string[] = CN_INDEX_SPECS.map(([code]) => code);
 const GLOBAL_INDEX_SPECS = [
   ["usDJI", "道琼斯", "美股"], ["usIXIC", "纳斯达克综合", "美股"],
   ["hkHSI", "恒生指数", "港股"], ["hkHSTECH", "恒生科技", "港股"],
