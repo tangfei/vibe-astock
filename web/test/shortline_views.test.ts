@@ -257,6 +257,21 @@ test("分页取数状态：加载中写慢的原因，没取到写原因并说�
   });
 });
 
+test("遮罩层:带着旧内容重取时铺一层「刷新中」(转圈 + role=status),取完撤掉;首屏加载框也带转圈", async () => {
+  await withRenderer(async (r) => {
+    const { ViewSlot } = await r.load(`${DIR}/ViewBits.tsx`);
+    const busyText = textOf(r.html(ViewSlot, { st: { state: "done", data: 1, busy: true }, label: "情绪历史", children: (d: number) => `数据 ${d}` }));
+    assert.equal(busyText, "数据 1 情绪历史刷新中…", "旧内容留着,遮罩层只说「在刷」");
+    const busyHtml = r.html(ViewSlot, { st: { state: "done", data: 1, busy: true }, label: "情绪历史", children: () => "内容" });
+    assert.match(busyHtml, /absolute inset-0 z-30/, "遮罩层铺满 relative 盒");
+    assert.match(busyHtml, /animate-spin/, "转圈在转");
+    assert.match(busyHtml, /role="status"/, "读屏也报「在刷」");
+    const idle = r.html(ViewSlot, { st: { state: "done", data: 1 }, label: "情绪历史", children: () => "内容" });
+    assert.doesNotMatch(idle, /刷新中…/, "没在重取就不铺");
+    assert.match(r.html(ViewSlot, { st: { state: "loading" }, label: "情绪历史", children: () => "内容" }), /animate-spin/, "首屏加载框也带转圈");
+  });
+});
+
 test("🔴 AI 复盘写作中某一次静默刷新没取到:进度留着、标一句没取到,轮询看的 run 仍是没写完(Opus 审计 3.3)", async () => {
   await withRenderer(async (r) => {
     const { failedView } = await r.load(`${DIR}/useView.ts`);

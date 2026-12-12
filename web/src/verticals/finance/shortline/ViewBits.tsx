@@ -1,12 +1,15 @@
 /** 情绪复盘各分页共用的小件:加载中、没取到、缺口与来源、窗口选择 */
 import type { ReactNode } from "react";
+import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { LoadingVeil } from "@/components/ui/LoadingVeil";
 import type { ViewState } from "./useView";
 
 export function ViewSlot<T>({ st, label, slow, children }: { st: ViewState<T>; label: string; slow?: string; children: (d: T) => ReactNode }) {
   if (st.state === "loading") {
     return (
       <div className="glass flex min-h-[10rem] flex-col items-center justify-center gap-1 p-6 text-center">
+        <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-hidden="true" />
         <p role="status" className="text-sm text-muted-foreground">{label}加载中…</p>
         {slow && <p className="text-[11px] text-muted-foreground/70">{slow}</p>}
       </div>
@@ -20,12 +23,14 @@ export function ViewSlot<T>({ st, label, slow, children }: { st: ViewState<T>; l
     );
   }
   return (
-    <>
+    // relative 盒:重取时遮罩层铺在旧内容上(2026-12-12 Simon:加载加遮罩层,提示加载中)
+    <div className="relative">
       {st.stale !== undefined && (
         <p role="status" className="mb-2 text-xs text-warning">{label}最近一次刷新没取到:{st.stale || "原因不明"}。下面是上一次取到的内容。</p>
       )}
       {children(st.data)}
-    </>
+      <LoadingVeil show={st.busy === true} label={`${label}刷新中…`} />
+    </div>
   );
 }
 

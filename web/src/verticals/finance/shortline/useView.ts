@@ -7,8 +7,8 @@ import { useEffect, useRef, useState } from "react";
 import { backend, type ShortlineViewId } from "@/lib/backend";
 import { cleanReason } from "./api";
 
-/** `stale`:静默重读没取到,`data` 是上一次取到的内容 */
-export type ViewState<T> = { state: "loading" } | { state: "done"; data: T; stale?: string } | { state: "failed"; why: string };
+/** `stale`:静默重读没取到,`data` 是上一次取到的内容;`busy`:正带着旧内容重取(ViewSlot 的遮罩层看它) */
+export type ViewState<T> = { state: "loading" } | { state: "done"; data: T; stale?: string; busy?: boolean } | { state: "failed"; why: string };
 
 /** 视图的额外查询参数:指数贡献看哪个指数、云图用哪个面积口径。两个都进依赖数组 —— 换了必须重取 */
 export interface ViewExtra { index?: string; metric?: string }
@@ -43,7 +43,10 @@ function useViewFetch<T>(id: ShortlineViewId, day: string | null, days: number |
     const quiet = seenReloads.current !== reloads;
     seenReloads.current = reloads;
     const ctl = new AbortController();
+    // 非静默重取:整块换「加载中」;静默重读 / 轮询:旧内容留着,标 busy(ViewSlot 铺遮罩层)
     if (!quiet) setSt({ state: "loading" });
+    else setSt((prev) => (prev.state === "done" && prev.busy !== true ? { ...prev, busy: true } : prev));
+    const clearBusy = () => setSt((prev) => (prev.state === "done" && prev.busy ? { ...prev, busy: false } : prev));
     onBusy?.(true);
     backend.shortlineView<T>(id, { date: now ? undefined : day ?? undefined, days, refresh, index, metric }, ctl.signal)
       .then((data) => { if (!ctl.signal.aborted) setSt({ state: "done", data }); })
@@ -52,8 +55,8 @@ function useViewFetch<T>(id: ShortlineViewId, day: string | null, days: number |
         const why = cleanReason(e instanceof Error ? e.message : String(e));
         setSt((prev) => failedView(prev, why, quiet));
       })
-      .finally(() => { if (!ctl.signal.aborted) onBusy?.(false); });
-    return () => { ctl.abort(); onBusy?.(false); };
+      .finally(() => { if (!ctl.signal.aborted) { onBusy?.(false); clearBusy(); } });
+    return () => { ctl.abort(); onBusy?.(false); clearBusy(); };
     // onBusy 是父组件的 setState,不会变
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, now, day, days, index, metric, refreshNonce, reloads]);
