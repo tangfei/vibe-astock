@@ -7,6 +7,7 @@
  */
 import { ArrowLeftRight, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { BTN_MINI } from "@/components/ui/btnStyles";
 import { Section } from "./FactsPanels";
 import { plain, pctColor, safeArray, signed, yi } from "./format";
 import type { ViewState } from "./useView";
@@ -19,8 +20,7 @@ export const FLOW_RELOAD_MS = 5 * 60_000;
 /** 段头的小刷新按钮:资金流各段、云图共用一个形状;取数中(disabled)点不动,免得连打上游 */
 export function RefreshButton({ onRefresh, label, disabled }: { onRefresh: () => void; label: string; disabled?: boolean }) {
   return (
-    <button type="button" onClick={onRefresh} disabled={disabled}
-      className="inline-flex items-center gap-1 rounded-md border border-border/60 px-2 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50">
+    <button type="button" onClick={onRefresh} disabled={disabled} className={BTN_MINI}>
       <RefreshCw className="h-3 w-3" />{label}
     </button>
   );

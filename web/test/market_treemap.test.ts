@@ -174,6 +174,21 @@ test("云图配置:treemap series、面包屑、下钻、窄屏关缩放关分�
   });
 });
 
+test("云图全屏:盒包住整段(全屏里切口径不掉出全屏),画布高度换撑满视口的公式;内联档仍是 460px、盒子不带遮罩类", async () => {
+  await withRenderer(async (r) => {
+    const { MarketMapView, FS_CHART_HEIGHT } = await r.load(`${DIR}/MarketMapTab.tsx`);
+    assert.equal(FS_CHART_HEIGHT, "max(300px, calc(100dvh - 250px))", "全屏画布高度:视口高扣切换条与段头,小屏保底 300px");
+    // 全屏档:画布容器高度换成 CSS 长度串(EChart 的 ResizeObserver 跟着容器改尺寸,canvas 重排)
+    const fsHtml = r.html(MarketMapView, { r: FX, metric: "amount" as TreemapMetric, onRefresh: noop, fullscreen: true });
+    assert.match(fsHtml, /height:max\(300px, calc\(100dvh - 250px\)\)/);
+    assert.match(fsHtml, /成交额/, "全屏里图例照标当前口径");
+    // 内联档:高度不变,盒子也不带全屏 / 遮罩类(没按下面就该是普通一段)
+    const inlineHtml = r.html(MarketMapView, { r: FX, metric: "amount" as TreemapMetric, onRefresh: noop });
+    assert.match(inlineHtml, /height:460px/);
+    assert.doesNotMatch(inlineHtml, /fixed inset-0/);
+  });
+});
+
 test("AI 上下文:云图给口径、时效、范围、涨跌家数、面积居前的行业、未分组只数与缺口;整榜没算出来写原因", async () => {
   await withRenderer(async (r) => {
     const { treemapSummary } = await r.load(`${DIR}/MarketMapTab.tsx`);
@@ -211,6 +226,10 @@ test("云图分页首屏:面积口径切换条(总市值 / 成交额)与「首�
     assert.equal((html.match(/aria-pressed="true"/g) ?? []).length, 1, "默认只有总市值那一项是选中的");
     assert.match(html, /aria-pressed="false"/, "成交额那一项没被选中");
     assert.match(t, /面积口径切换会重取一次\(服务端 60 秒缓存兜底\)/);
+    // 全屏按钮(2026-12-12 Simon:云图要能点全屏,两个口径都在全屏里看):常驻切换条、默认没按下;
+    // 全屏盒的 fixed 类只在按下后才挂,SSR 首帧断言不到点开那一帧,这里钉按钮本体和形状
+    assert.match(t, /全屏/);
+    assert.match(html, /aria-pressed="false" class="inline-flex items-center gap-1[^"]*">[\s\S]*?全屏<\/button>/, "全屏按钮用 BTN_MINI 的段头小按钮形状");
     // 首屏还在取:写加载中,并把「慢在取数不在画」说清楚(页面切到后台就停)
     assert.match(t, /市场云图加载中…/);
     assert.match(t, /首次全市场取数要跑一会儿\(约 1-2 分钟\),之后走缓存;页面切到后台就停,切回来接着取/);

@@ -5,10 +5,12 @@
  * 行业口径照后端 industry_caliber 标(主通道 = 东财行业 f100;经腾讯 hy2 备源时是「腾讯二级行业」,不互相比),不冒充申万;缺口逐条写在下面,取不到的写明原因。
  * 刷新节奏 15 秒静默重读(页面在后台就停),服务端 60 秒缓存兜底;首趟要翻全市场,慢是慢在取数不在画。
  * 描述已发生的读数,不是预测、不是推荐。
+ * 云图整段可点「全屏」放大看(2026-12-12 Simon):总市值 / 成交额两个口径都在全屏里切,切换不掉出全屏。
  */
-import { useState } from "react";
-import { LayoutGrid } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { LayoutGrid, Maximize2, Minimize2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { BTN_MINI } from "@/components/ui/btnStyles";
 import { SegmentedToggle } from "@/components/ui/SegmentedToggle";
 import { useAiPage } from "../../../core/ai/pageContext";
 import { useQuietReload } from "@/lib/quietReload";
@@ -26,6 +28,65 @@ export const TREEMAP_RELOAD_MS = 15_000;
 
 /** 首趟要翻全市场(约 60 页),之后走缓存 —— 这句话写在加载中,别让人以为卡死了 */
 export const TREEMAP_SLOW_HINT = "首次全市场取数要跑一会儿(约 1-2 分钟),之后走缓存;页面切到后台就停,切回来接着取";
+
+/** 全屏时画布高度:全屏盒是视口高,扣掉切换条、段头与图例(约 250px);max() 保底,小屏不画一条缝 */
+export const FS_CHART_HEIGHT = "max(300px, calc(100dvh - 250px))";
+
+/**
+ * 云图整段的全屏(2026-12-12 Simon:市场云图要可以点击全屏,成交额口径也要能全屏看)。
+ * 最佳实践两级:浏览器支持元素全屏就走原生 API(Esc 退出、顶层级、不跟别的浮层抢 z-index);
+ * 不支持或被拒(iOS Safari 只许视频全屏、iframe 权限策略)就退回 fixed 遮罩 —— 同一个包裹 div,只换类。
+ * 🔴 盒子包住的是整段(含面积口径切换条):全屏里切口径走重取、盒子留在原处,不会把人掉出全屏;
+ * 画布高度换 CSS 长度串撑满视口,EChart 里的 ResizeObserver 跟着容器改尺寸。
+ */
+function useFullscreenBox() {
+  const boxRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const [fs, setFs] = useState(false);
+  const [overlay, setOverlay] = useState(false);
+
+  // 原生档:Esc / 浏览器退出控件 → fullscreenElement 变 null,同步状态并把焦点还给触发按钮
+  useEffect(() => {
+    if (!fs || overlay) return;
+    const onChange = () => {
+      if (!document.fullscreenElement) { setFs(false); triggerRef.current?.focus(); }
+    };
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, [fs, overlay]);
+
+  // 遮罩档:Esc 关闭、锁背景滚动、聚焦「退出全屏」(键盘用户有现成的退出路径)
+  useEffect(() => {
+    if (!fs || !overlay) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setFs(false); };
+    document.addEventListener("keydown", onKey);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    triggerRef.current?.focus();
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [fs, overlay]);
+
+  const toggle = () => {
+    if (fs) {
+      if (overlay) setFs(false);
+      else document.exitFullscreen().catch(() => setFs(false));
+      return;
+    }
+    let entered = false;
+    try {
+      const p = boxRef.current?.requestFullscreen?.();
+      if (p && typeof p.then === "function") {
+        entered = true;
+        p.then(() => { setFs(true); triggerRef.current?.focus(); }).catch(() => { setOverlay(true); setFs(true); });
+      }
+    } catch { /* 同步抛错(个别权限策略)也走遮罩 */ }
+    if (!entered) { setOverlay(true); setFs(true); }
+  };
+  return { boxRef, triggerRef, fs, toggle };
+}
 
 /**
  * AI 页面上下文:口径、时效、涨跌家数、面积居前的行业、缺口都给全,AI 只解读不造数。
@@ -93,8 +154,8 @@ function IndustryTable({ rows, metric }: { rows: IndustryAggregate[]; metric: Tr
   );
 }
 
-/** 云图这一段:画布 + 图例 + 文字榜;四态(加载中 / 没取到 / 算不出来 / 有内容)都在这一件里 */
-export function MarketMapView({ r, metric, onRefresh, busy, stale }: { r: TreemapResult; metric: TreemapMetric; onRefresh: () => void; busy?: boolean; stale?: string }) {
+/** 云图这一段:画布 + 图例 + 文字榜;四态(加载中 / 没取到 / 算不出来 / 有内容)都在这一件里。fullscreen = 画布撑满全屏盒 */
+export function MarketMapView({ r, metric, onRefresh, busy, stale, fullscreen = false }: { r: TreemapResult; metric: TreemapMetric; onRefresh: () => void; busy?: boolean; stale?: string; fullscreen?: boolean }) {
   const agg = groupAggregate(safeArray<TreemapGroup>(r.groups));
   const vis = marketVisibleMin(safeArray<TreemapGroup>(r.groups));
   const areaLabel = metricLabel(metric);
@@ -120,7 +181,7 @@ export function MarketMapView({ r, metric, onRefresh, busy, stale }: { r: Treema
             <b className="text-foreground">{plain(r.summary)}</b>
             <span className="ml-1">涨 <b className={countColor("up")}>{finite(r.totals?.up) ?? "—"}</b> · 跌 <b className={countColor("down")}>{finite(r.totals?.down) ?? "—"}</b> · 平 <b>{finite(r.totals?.flat) ?? "—"}</b> · 停牌 / 无报价 <b>{finite(r.totals?.suspended) ?? "—"}</b>(合计 {finite(r.totals?.count) ?? "—"} 只)</span>
           </p>
-          <MarketTreemap r={r} metric={metric} height={460} />
+          <MarketTreemap r={r} metric={metric} height={fullscreen ? FS_CHART_HEIGHT : 460} />
           <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
             红涨绿跌 · 面积 = {areaLabel} · 行业口径:{r.industry_caliber || "东财行业(f100)"} · 停牌灰显(记「缺」,不当 0)
             {unc !== null && unc > 0 ? ` · 行业名没读到的 ${unc} 只归在「未分组」` : ""}
@@ -148,6 +209,7 @@ export function MarketMapTab() {
   // 静默重读:快照没过期就复用,不打上游;页面在后台就停(useQuietReload 的可见性门禁)
   useQuietReload(reload, TREEMAP_RELOAD_MS);
   const r = st.state === "done" ? st.data : null;
+  const { boxRef, triggerRef, fs, toggle } = useFullscreenBox();
   useAiPage(r ? {
     key: `watch:map:${metric}`,
     title: `市场云图 · ${metricLabel(r.metric)}`,
@@ -159,15 +221,21 @@ export function MarketMapTab() {
     ],
   } : null);
   return (
-    <div className="space-y-3">
+    // 全屏盒包住整段:原生全屏时浏览器把盒子铺到视口,遮罩档 fixed inset-0 —— 两档同一份类,元素不卸载
+    <div ref={boxRef} className={cn("space-y-3", fs && "fixed inset-0 z-[60] overflow-y-auto bg-background p-4")}>
       <div className="flex flex-wrap items-center gap-2">
         <SegmentedToggle<TreemapMetric> label="云图面积口径" value={metric}
           options={[{ key: "total_mv", label: "总市值" }, { key: "amount", label: "成交额" }]}
           onChange={setMetric} disabled={busy} />
         <span className="text-[11px] text-muted-foreground">面积口径切换会重取一次(服务端 60 秒缓存兜底)</span>
+        <button type="button" ref={triggerRef} onClick={toggle} aria-pressed={fs} className={BTN_MINI}>
+          {fs ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
+          {fs ? "退出全屏" : "全屏"}
+        </button>
+        {fs && <span className="text-[11px] text-muted-foreground/70">Esc 退出</span>}
       </div>
       <ViewSlot st={st} label="市场云图" slow={TREEMAP_SLOW_HINT}>
-        {(d) => <MarketMapView r={d} metric={metric} onRefresh={() => setNonce((n) => n + 1)} busy={busy} stale={st.state === "done" ? st.stale : undefined} />}
+        {(d) => <MarketMapView r={d} metric={metric} onRefresh={() => setNonce((n) => n + 1)} busy={busy} stale={st.state === "done" ? st.stale : undefined} fullscreen={fs} />}
       </ViewSlot>
     </div>
   );

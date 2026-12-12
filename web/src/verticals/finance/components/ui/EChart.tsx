@@ -17,7 +17,8 @@ echarts.use([
 
 interface Props {
   option: echarts.EChartsCoreOption;
-  height?: number;
+  /** 数字按 px;也收 CSS 长度串(全屏容器用 max(…calc(100dvh - …)) 撑满视口),ResizeObserver 都会跟着容器改尺寸 */
+  height?: number | string;
 }
 
 // 轻量 ECharts 容器：初始化 / 跟随窗口 resize / 卸载时 dispose。

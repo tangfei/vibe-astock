@@ -109,8 +109,8 @@ export function buildTreemapOption(r: TreemapResult, p: ChartPalette, metric: Tr
   };
 }
 
-/** 云图容器:窄屏自动关分组标题与缩放;没有分组(没取到 / 整榜空)时不画,文字榜兜底 */
-export function MarketTreemap({ r, metric, height = 460 }: { r: TreemapResult; metric: TreemapMetric; height?: number }) {
+/** 云图容器:窄屏自动关分组标题与缩放;没有分组(没取到 / 整榜空)时不画,文字榜兜底。height 同 EChart:px 数字或 CSS 长度串 */
+export function MarketTreemap({ r, metric, height = 460 }: { r: TreemapResult; metric: TreemapMetric; height?: number | string }) {
   const p = usePalette();
   const narrow = useNarrow();
   const option = useMemo(() => buildTreemapOption(r, p, metric, narrow), [r, p, metric, narrow]);
