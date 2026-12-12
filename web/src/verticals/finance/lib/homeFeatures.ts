@@ -6,6 +6,7 @@ export const HOME_FEATURE_GROUPS = [
   { title: "盯盘", detail: "盘中看昨日涨停股和自己的票", features: [
     { to: "/watch", title: "实时动态", detail: "持仓自选、昨日梯队、大票与盘中异动，自动刷新" },
     { to: "/watch/intraday", title: "竞价与盘中", detail: "竞价强弱、全天情绪路径、昨晚条件的盘中读数" },
+    { to: "/watch/map", title: "市场云图", detail: "全市场行业 × 个股矩形树图:面积是口径值,颜色是当日涨跌幅" },
   ] },
   { title: "复盘", detail: "收盘后回头看今天", features: [
     { to: "/shortline", title: "情绪复盘", detail: "赚钱效应、晋级率、亏钱效应与题材延续" },
