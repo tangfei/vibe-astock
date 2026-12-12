@@ -1,0 +1,48 @@
+/**
+ * 账户登录 cookie(2026-12-12):/access/account-login 用用户名 + 密码验过后签发,
+ * 页面服务器的门与 API 的 /access/verify、cookie 白名单都拿它认人。
+ *
+ * 值格式:acct.<base64url(username)>.<hex hmac-sha256> ——
+ * - HMAC 密钥是主访问口令(与门、邀请口令同源:.local/access.token / VRA_ACCESS_TOKEN);
+ * - 签名载荷是 `username\ncreated_at`:账户被撤销(删行)或同名重建后 created_at 变了,
+ *   旧 cookie 的签名对不上新行 —— 失效是自然的,不用逐条拉黑 cookie;
+ * - 字符集只有字母、数字、-、_、. —— 拼进 Set-Cookie 头没有注入面。
+ *
+ * 纯函数:不碰库、不读环境变量。签发方在 API;验签需要账户行的 created_at(cookie 里不带,
+ * 免得把创建时间也暴露给持有 cookie 的人),由调用方查表后传进来 —— 见 persist/page_accounts.ts 的 resolveAccountCookie。
+ */
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+export const ACCOUNT_COOKIE_PREFIX = "acct.";
+
+/** 签名载荷:username + created_at(用户名字符集里没有换行,created_at 是 ISO 时刻 —— 拼起来无歧义) */
+const payloadOf = (username: string, createdAt: string): string => `${username}\n${createdAt}`;
+
+/** 签发:cookie 值(不含 cookie 名 —— Set-Cookie 头由调用方拼) */
+export function issueAccountCookieValue(key: string, username: string, createdAt: string): string {
+  const mac = createHmac("sha256", key).update(payloadOf(username, createdAt), "utf8").digest("hex");
+  return `${ACCOUNT_COOKIE_PREFIX}${Buffer.from(username, "utf8").toString("base64url")}.${mac}`;
+}
+
+/** 解析:只看格式与用户名,不验签 —— 验签要的 created_at 在表里,调用方先查行再交给 verifyAccountCookieValue */
+export function parseAccountCookieValue(value: string): { username: string; mac: string } | null {
+  if (!value.startsWith(ACCOUNT_COOKIE_PREFIX)) return null;
+  const parts = value.slice(ACCOUNT_COOKIE_PREFIX.length).split(".");
+  if (parts.length !== 2) return null;
+  const [encoded, mac] = parts;
+  if (!encoded || !mac || !/^[0-9a-f]{64}$/.test(mac)) return null;
+  let username = "";
+  try { username = Buffer.from(encoded, "base64url").toString("utf8"); } catch { return null; }
+  // base64url 解码是宽的:再编码回去比一次,非规范编码与垃圾都拒
+  if (!username || username.includes("\n") || Buffer.from(username, "utf8").toString("base64url") !== encoded) return null;
+  return { username, mac };
+}
+
+/** 验签:用账户行的 created_at 重算 HMAC,常数时间比对;行被删 / 同名重建 / 签名被改 → false */
+export function verifyAccountCookieValue(key: string, value: string, createdAt: string): boolean {
+  const parsed = parseAccountCookieValue(value);
+  if (!parsed) return false;
+  const expected = Buffer.from(createHmac("sha256", key).update(payloadOf(parsed.username, createdAt), "utf8").digest("hex"), "hex");
+  const actual = Buffer.from(parsed.mac, "hex");
+  return expected.length === actual.length && timingSafeEqual(expected, actual);
+}

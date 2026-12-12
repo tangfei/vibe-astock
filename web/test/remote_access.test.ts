@@ -95,6 +95,30 @@ test("访问 cookie 的 Secure:部署者给了 https 公网地址、代理标了
   assert.match(setCookie({ maxAgeSec: 60 }), /Max-Age=60/);
 });
 
+test("账户 cookie(acct.*):门与邀请口令同路问注入的验证器;用户名 + 密码表单不需要 cookie", async () => {
+  const ACCT = `acct.${Buffer.from("alice").toString("base64url")}.${"0".repeat(64)}`;
+  const BOB = `acct.${Buffer.from("bob").toString("base64url")}.${"1".repeat(64)}`;
+  const asked: string[] = [];
+  const verify: TokenVerifier = async (t) => { asked.push(t); return t === ACCT ? { ok: true, actor: "alice", role: "admin" } : null; };
+  const gate = createAccessGate(TOKEN, { verify });
+  // cookie 是 acct.* → 问 API(角色查表),过了带用户名与角色放行
+  let out = pass(gate, { url: "/", headers: { cookie: `${ACCESS_COOKIE}=${ACCT}` } });
+  await out.done;
+  assert.equal(out.passed, true);
+  assert.equal(gateActor(out.req!), "alice");
+  assert.equal(gateRole(out.req!), "admin");
+  // 验证器不认的 acct.*(比如账户被撤销)→ 401 登录页
+  out = pass(gate, { url: "/", headers: { cookie: `${ACCESS_COOKIE}=${BOB}` } });
+  await out.done;
+  assert.equal(out.passed, false);
+  assert.equal(out.status, 401);
+  // 用户名 + 密码表单直连后端:POST /api/access/account-login 不要求先有 cookie
+  out = pass(gate, { method: "POST", url: "/api/access/account-login" });
+  await out.done;
+  assert.equal(out.passed, true);
+  assert.deepEqual(asked, [ACCT, BOB], "acct.* 与邀请口令同路:每个没缓存的值问一次");
+});
+
 test("邀请口令(门问注入的验证器):带名字与角色放行;缓存窗口内同一口令只问一次;不认的给登录页;登录表单不需要 cookie", async () => {
   const INVITE = "i".repeat(32);
   let calls = 0;
@@ -259,6 +283,9 @@ test("远程访问:没口令什么都拿不到(给登录页);分享链接换 Htt
     assert.match(page.body, /需要访问链接/);
     assert.match(page.body, /vra-login/, "登录页:贴口令换 cookie,不只是「去要链接」");
     assert.match(page.body, /\/api\/access\/login/);
+    assert.match(page.body, /vra-account-login/, "登录页:用户名 + 密码分支");
+    assert.match(page.body, /\/api\/access\/account-login/);
+    assert.match(page.body, /vra-switch/, "两个表单一点切换");
     assert.doesNotMatch(page.body, /remote-ok/);
     assert.equal((await raw(port, { path: "/index.html" })).status, 401);
     const api = await raw(port, { path: "/api/health" });
@@ -323,6 +350,10 @@ test("远程访问:没口令什么都拿不到(给登录页);分享链接换 Htt
     const loginPost = await raw(port, { method: "POST", path: "/api/access/login", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: INVITE }) });
     assert.equal(loginPost.status, 200);
     assert.equal(seen, beforeLogin + 1, "登录表单直达后端");
+    // 用户名 + 密码表单同样直达后端(门不要求先有 cookie)
+    const acctPost = await raw(port, { method: "POST", path: "/api/access/account-login", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: "alice", password: "password123" }) });
+    assert.equal(acctPost.status, 200);
+    assert.equal(seen, beforeLogin + 2, "账户表单也直达后端");
 
     // ④ 云平台 HTTPS 代理的三种真实形态:都能写,后端看到的是本机 Origin + Bearer,看不到访问 cookie
     const post = (headers: Record<string, string>) => raw(port, { method: "POST", path: "/api/probe",

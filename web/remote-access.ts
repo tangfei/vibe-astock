@@ -2,18 +2,21 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { isValidAccessToken } from "../orchestrator/src/access_token.ts";
+import { ACCOUNT_COOKIE_PREFIX } from "../orchestrator/src/account_cookie.ts";
 import { ACCESS_COOKIE } from "../orchestrator/src/brand.ts";
 
 /**
  * 远程访问模式(`scripts/start --remote`)的门,只装在对外的页面服务器上;本机模式与 VRA_LAN 不受影响。
  *
  * 1. 访问口令门:**每个请求**(页面、脚本、`/api`)都要带有效的访问 cookie。
- *    口令有两种,都换成同一种 HttpOnly cookie:
+ *    入口有三种,都换成同一种 HttpOnly cookie:
  *    - **主口令**(部署者自己,`--rotate-access` 前一直有效):门上本地比对,过了就是 owner / admin;
  *    - **邀请口令**(2026-12-12 起管理员在系统配置页给内测用户发的):门上问本机 API 的 /access/verify
  *      (注入的 verify,30 秒缓存),过了带上名字与角色 —— 代理把它们变成 x-vra-actor / x-vra-role 头给后端。
+ *    - **账户 cookie**(2026-12-12 起,登录页用用户名 + 密码向 /access/account-login 换来,值 acct.*):
+ *      门与邀请口令同路问 /access/verify(30 秒缓存),actor = 用户名、角色查表;账户被撤销即不认。
  *    分享链接 `/?access=<口令>` 换成 HttpOnly cookie 后 303 跳回去掉口令的同一地址。
- *    没口令时给一张**登录页**(贴口令换 cookie),不再只是一句「去要链接」。
+ *    没口令时给一张**登录页**(贴口令或用户名 + 密码换 cookie),不再只是一句「去要链接」。
  *    SameSite=Lax:从聊天软件点开链接(跨站顶层跳转)能带上,别的网站发起的 POST / fetch 带不上。
  * 2. 来源校验:浏览器给了 Sec-Fetch-Site 就按它判(只认 same-origin / none;
  *    例外:从网页聊天 / 邮件点开链接是跨站的**整页打开**,GET/HEAD 且不是 /api 的放行);
@@ -57,33 +60,59 @@ function firstValue(value: string | string[] | undefined): string {
 
 const NO_STORE = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff" };
 
-/** 没口令时给的登录页:主口令 / 邀请口令都往这里贴,后端 /api/access/login 验过就种 cookie 再重开 */
+/**
+ * 没口令时给的登录页:主口令 / 邀请口令贴上面的表单,用户名 + 密码用下面的表单(点一下切换),
+ * 各自打后端 /api/access/login、/api/access/account-login,验过就种 cookie 再重开。
+ * 两个表单共用一条 fetch 链路与一个消息区;后端有自己的暴力尝试闸门,门上不再要求先有 cookie。
+ */
 const LOGIN_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>需要访问链接或邀请口令</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>需要访问链接、邀请口令或账户</title>
 <style>body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;max-width:560px;margin:15vh auto;padding:0 20px;color:#1f2328;line-height:1.7}
-h1{font-size:22px}form{display:flex;gap:8px;margin:20px 0}input{flex:1;padding:10px 12px;border:1px solid #d0d7de;border-radius:8px;font-size:14px}
+h1{font-size:22px}form{display:flex;gap:8px;margin:20px 0}input{flex:1;min-width:0;padding:10px 12px;border:1px solid #d0d7de;border-radius:8px;font-size:14px}
 button{padding:10px 18px;border:0;border-radius:8px;background:#0969da;color:#fff;font-size:14px;cursor:pointer}button:hover{background:#0860c9}
-#vra-msg{min-height:1.7em;color:#57606a;font-size:14px}.hint{color:#57606a;font-size:13px}code{background:#f6f8fa;padding:1px 5px;border-radius:4px}</style>
-</head><body><h1>需要访问链接或邀请口令</h1>
-<p>这个 Vibe AStock 页面只对拿到访问链接的人开放。把部署者发给你的<strong>完整链接里 <code>access=</code> 后面那串</strong>,或单独发给你的<strong>邀请口令</strong>贴进来。</p>
+#vra-msg{min-height:1.7em;color:#57606a;font-size:14px}.hint{color:#57606a;font-size:13px}code{background:#f6f8fa;padding:1px 5px;border-radius:4px}
+.linkish{background:none;color:#0969da;padding:0;font-size:13px;text-decoration:underline}.linkish:hover{background:none}</style>
+</head><body><h1>需要访问链接、邀请口令或账户</h1>
+<p>这个 Vibe AStock 页面只对拿到访问链接的人开放。把部署者发给你的<strong>完整链接里 <code>access=</code> 后面那串</strong>,或单独发给你的<strong>邀请口令</strong>贴进来;部署者给过你<strong>用户名和密码</strong>的话,点下面的「用用户名和密码登录」。</p>
 <form id="vra-login"><input id="vra-token" type="password" autocomplete="off" spellcheck="false" placeholder="访问口令 / 邀请口令" aria-label="访问口令"><button type="submit">打开</button></form>
+<form id="vra-account-login" hidden><input id="vra-account-user" type="text" autocomplete="username" spellcheck="false" placeholder="用户名" aria-label="用户名"><input id="vra-account-pass" type="password" autocomplete="current-password" placeholder="密码" aria-label="密码"><button type="submit">打开</button></form>
+<p><button type="button" id="vra-switch" class="linkish">用用户名和密码登录</button></p>
 <p id="vra-msg" role="status"></p>
-<p class="hint">以前能打开、现在打不开:多半是部署者换了新链接,请向对方要新的。</p>
+<p class="hint">以前能打开、现在打不开:多半是部署者换了新链接,请向对方要新的;账户被撤销后,要请部署者在「系统配置 → 用户管理」里重新加一个。</p>
 <script>
 (function () {
-  var f = document.getElementById("vra-login"), m = document.getElementById("vra-msg");
-  f.addEventListener("submit", function (ev) {
-    ev.preventDefault();
-    var t = document.getElementById("vra-token").value.trim();
-    if (!t) { m.textContent = "先把口令填上"; return; }
+  var m = document.getElementById("vra-msg");
+  var tokenForm = document.getElementById("vra-login"), accountForm = document.getElementById("vra-account-login");
+  var switchBtn = document.getElementById("vra-switch");
+  function show(account) {
+    tokenForm.hidden = account;
+    accountForm.hidden = !account;
+    switchBtn.textContent = account ? "用访问口令 / 邀请口令登录" : "用用户名和密码登录";
+    m.textContent = "";
+  }
+  switchBtn.addEventListener("click", function () { show(accountForm.hidden); });
+  function post(url, payload, wrongHint) {
     m.textContent = "验证中…";
-    fetch("/api/access/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: t }) })
+    fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })
       .then(function (r) { return r.json().catch(function () { return {}; }).then(function (b) { return { r: r, b: b }; }); })
       .then(function (x) {
         if (x.r.ok && x.b.ok) { location.reload(); return; }
-        m.textContent = x.b.message || (x.r.status === 429 ? "尝试太频繁,请过一分钟再试" : "口令不对:向部署者要完整链接或邀请口令");
+        m.textContent = x.b.message || (x.r.status === 429 ? "尝试太频繁,请过一分钟再试" : wrongHint);
       })
       .catch(function () { m.textContent = "连不上后台,请让部署者检查一下服务"; });
+  }
+  tokenForm.addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var t = document.getElementById("vra-token").value.trim();
+    if (!t) { m.textContent = "先把口令填上"; return; }
+    post("/api/access/login", { token: t }, "口令不对:向部署者要完整链接或邀请口令");
+  });
+  accountForm.addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var u = document.getElementById("vra-account-user").value.trim();
+    var p = document.getElementById("vra-account-pass").value;
+    if (!u || !p) { m.textContent = "用户名和密码都要填"; return; }
+    post("/api/access/account-login", { username: u, password: p }, "用户名或密码不对");
   });
 })();
 </script></body></html>`;
@@ -132,7 +161,8 @@ export function createAccessGate(token: string, opts: AccessGateOptions = {}): M
   if (!isValidAccessToken(token)) throw new Error("远程访问口令不合格:至少 32 位,只能用字母、数字、- 和 _");
   const maxAgeSec = opts.maxAgeSec ?? 30 * 24 * 3600;
   const expected = digest(token);
-  const matches = (value: string | null) => value !== null && timingSafeEqual(digest(value), expected);
+  /** 显式 `: boolean`:不写的话 TS 5.5+ 会推成类型谓词(`value is string`),后面的 `cookie !== null` 被收窄成 never */
+  const matches = (value: string | null): boolean => value !== null && timingSafeEqual(digest(value), expected);
   const verifyTtlMs = opts.verifyTtlMs ?? 30_000;
   /** 邀请口令的验证结果缓存:token → 回答(没验过 / 验不过都缓存,30 秒内同一口令只问一次 API) */
   const verified = new Map<string, { r: VerifyResult | null; at: number }>();
@@ -173,8 +203,10 @@ export function createAccessGate(token: string, opts: AccessGateOptions = {}): M
     let url: URL;
     try { url = new URL(req.url ?? "/", "http://gate.invalid"); }
     catch { deny(req, res); return; }
-    // 登录页的表单直接 POST 后端换 cookie(后端有自己的暴力尝试闸门):不要求先有 cookie
-    if (url.pathname === "/api/access/login" && String(req.method ?? "GET").toUpperCase() === "POST") { next(); return; }
+    // 登录页的表单直接 POST 后端换 cookie(后端有自己的暴力尝试闸门):不要求先有 cookie。
+    // 两个入口:口令(/access/login)与账户用户名 + 密码(/access/account-login)
+    const method = String(req.method ?? "GET").toUpperCase();
+    if (method === "POST" && (url.pathname === "/api/access/login" || url.pathname === "/api/access/account-login")) { next(); return; }
     if (url.searchParams.has(ACCESS_PARAM)) {
       const value = String(url.searchParams.get(ACCESS_PARAM) ?? "");
       if (matches(url.searchParams.get(ACCESS_PARAM))) { exchange(req, res, url, token); return; }
@@ -190,7 +222,8 @@ export function createAccessGate(token: string, opts: AccessGateOptions = {}): M
     }
     const cookie = cookieValue(req, ACCESS_COOKIE);
     if (matches(cookie)) { admit(req, "owner", "admin"); next(); return; }
-    if (opts.verify && cookie !== null && isValidAccessToken(cookie)) {
+    // 邀请口令或账户 cookie(acct.*):问 API(30 秒缓存);账户的 actor = 用户名、角色查表
+    if (opts.verify && cookie !== null && (cookie.startsWith(ACCOUNT_COOKIE_PREFIX) || isValidAccessToken(cookie))) {
       return checkInvite(cookie).then((r) => {
         if (r) { admit(req, r.actor, r.role); next(); }
         else deny(req, res);

@@ -315,6 +315,12 @@ export const backend = {
   accessSetRole: (id: string, role: AccessRole) => call<{ ok: boolean }>(`/access/users/${encodeURIComponent(id)}/role`, { method: "POST", body: JSON.stringify({ role }) }),
   /** 刷新账本:谁真取过数(只认管理员) */
   accessRefreshLog: (limit = 50, signal?: AbortSignal) => call<{ rows: RefreshLogRow[] }>(`/access/refresh-log?limit=${limit}`, { signal }),
+  /** 页面账户(用户名 + 密码登录):名单 / 加账户 / 撤销(只认管理员;名单不带密码哈希) */
+  accessAccounts: (signal?: AbortSignal) => call<{ accounts: PageAccountRow[] }>("/access/accounts", { signal }),
+  accessAddAccount: (username: string, password: string, role: AccessRole = "member") => call<{ account: PageAccountRow }>("/access/accounts", {
+    method: "POST", body: JSON.stringify({ username, password, role }),
+  }),
+  accessRevokeAccount: (id: string) => call<{ ok: boolean }>(`/access/accounts/${encodeURIComponent(id)}/revoke`, { method: "POST" }),
   localAgents: () => call<LocalAgentStatus[]>("/local-agents"),
   /** WorkBuddy 装在自动检测找不到的位置时手动指定(#50);null = 恢复自动检测。返回重新检测后的状态 */
   setCodeBuddyPath: (path: string | null) => call<LocalAgentStatus>("/local-agents/codebuddy/path", {
@@ -782,6 +788,8 @@ export interface AccessMe { actor: string; role: AccessRole }
 export interface BetaUserRow { id: string; display_name: string; role: AccessRole; revoked: boolean; created_at: string; last_seen_at: string | null }
 /** 刷新账本一行:谁在什么时候真取了哪个端点(定时任务记 "schedule") */
 export interface RefreshLogRow { id: string; actor: string; endpoint: string; outcome: "ok" | "failed" | string; created_at: string }
+/** 页面账户(用户名 + 密码登录):密码只存哈希,名单里不会有它 */
+export interface PageAccountRow { id: string; username: string; role: AccessRole; created_at: string }
 
 /** 一段产出里数字的着落。三档分开报 —— 混成一个数等于什么都没说 */
 export interface DebateNumberAudit {

@@ -7,6 +7,8 @@
  *      GET /runs  GET /runs/:id/status|manifest|report|evidence[?field=&q=]|viewer  GET /knowledge/:market/:symbol  GET /health
  *      内测用户与刷新账本(2026-12-12):POST /access/verify|/access/login(页面服务器的门 / 登录页调,回 actor 与 role);
  *      GET /access/me、GET /access/users|/access/refresh-log、POST /access/users|/access/users/:id/revoke|:id/role(只认管理员:门附的 x-vra-role = admin,直连按部署者本人算)。
+ *      页面账户(2026-12-12):POST /access/account-login(用户名 + 密码,同一个暴力尝试闸门,过了种 acct.* cookie;
+ *      /access/verify 也认 acct.* cookie);GET /access/accounts、POST /access/accounts、POST /access/accounts/:id/revoke(只认管理员,列表不带密码哈希)。
  *      显式刷新(refresh)按 actor 记一行刷新账本:界面刷新由代理附 x-vra-actor,定时任务传 "schedule"。
  * 薄 UI(M4):GET /login?token=<token> 用 token 换 HttpOnly+SameSite=Strict Cookie 并跳 /ui;GET /ui(运行列表)/ GET /ui/runs/:id(报告 + 查看器链接)。
  *      Cookie 只对白名单只读 GET 有效(COOKIE_GET_ROUTES:/ui、/ui/runs/:id、/runs、/runs/:id/viewer|report|status);其余 GET 与所有 POST 只认 Bearer(防 CSRF);所有响应带 SECURITY_HEADERS。
@@ -37,8 +39,10 @@ import "./branding.ts";
 import { VIEWER_CSP } from "./viewer.ts";
 import { loadSavedAgentPaths } from "./local_agent_runtime.ts";
 import { ACCESS_COOKIE, API_COOKIE, API_PORT, PRODUCT_NAME } from "./brand.ts";
-import { isValidAccessToken } from "./access_token.ts";
+import { ensureAccessToken, isValidAccessToken } from "./access_token.ts";
+import { ACCOUNT_COOKIE_PREFIX, issueAccountCookieValue } from "./account_cookie.ts";
 import { createBetaUser, listBetaUsers, listRefreshLog, loginRateLimited, logRefresh, revokeBetaUser, setBetaUserRole, verifyAccessToken } from "./persist/access_users.ts";
+import { ACCOUNT_PASSWORD_MAX, ACCOUNT_PASSWORD_MIN, ACCOUNT_USERNAME_RE, checkPageAccountPassword, createPageAccount, findPageAccountByUsername, listPageAccounts, resolveAccountCookie, revokePageAccount } from "./persist/page_accounts.ts";
 
 function send(res: http.ServerResponse, code: number, body: unknown, type = "application/json; charset=utf-8", htmlCsp = HTML_CSP): void {
   const data = typeof body === "string" ? body : JSON.stringify(body);
@@ -151,6 +155,15 @@ function cookieToken(req: http.IncomingMessage): string | null {
   return m ? m[1] : null;
 }
 
+/** 访问 cookie(页面服务器的口令门种的那个)的值;acct.* 账户 cookie 也走这里读出来 */
+function accessCookieValue(req: http.IncomingMessage): string | null {
+  for (const part of String(req.headers.cookie ?? "").split(";")) {
+    const eq = part.indexOf("=");
+    if (eq > 0 && part.slice(0, eq).trim() === ACCESS_COOKIE) return part.slice(eq + 1).trim();
+  }
+  return null;
+}
+
 // ---- 内测用户与刷新账本(2026-12-12)----
 
 /** 访问 cookie 的寿命:30 天,与页面服务器的口令门同值(见 web/remote-access.ts) */
@@ -238,7 +251,13 @@ export function createApiServer(ctx: ServiceContext, opts: { token: string; cook
         res.writeHead(302, { "Set-Cookie": `${API_COOKIE}=${opts.token}; HttpOnly; SameSite=Strict; Path=/`, Location: "/ui", ...SECURITY_HEADERS });
         return res.end();
       }
-      const cookieOk = cookieLogin && req.method === "GET" && COOKIE_GET_ROUTES.some((re) => re.test(url.pathname)) && cookieToken(req) === opts.token;
+      const cookieRouteOk = cookieLogin && req.method === "GET" && COOKIE_GET_ROUTES.some((re) => re.test(url.pathname));
+      let cookieOk = cookieRouteOk && cookieToken(req) === opts.token;
+      // acct.* 访问 cookie(账户登录签发的)也进只读白名单:主口令验签,再查表(撤销 / 行不在 → 不认)
+      if (cookieRouteOk && !cookieOk) {
+        const access = accessCookieValue(req);
+        cookieOk = access !== null && (await resolveAccountCookie(ctx, access)) !== null;
+      }
       if (!bearerOk && !cookieOk) return send(res, 401, { error: "unauthorized" });
       if (req.method === "GET" && url.pathname === "/ui") return send(res, 200, uiIndex(ctx), "text/html; charset=utf-8", UI_CSP);
       if (req.method === "GET" && /^\/ui\/runs\/[^/]+$/.test(url.pathname)) { const t = uiRun(ctx, decodeURIComponent(url.pathname.split("/")[3])); return t === null ? send(res, 404, { error: "no such run" }) : send(res, 200, t, "text/html; charset=utf-8", UI_CSP); }
@@ -250,6 +269,12 @@ export function createApiServer(ctx: ServiceContext, opts: { token: string; cook
         if (loginRateLimited()) return send(res, 429, { error: "rate_limited", message: "尝试太频繁,请过一分钟再试" });
         const b = await readBody(req);
         const token = typeof b.token === "string" ? b.token : "";
+        // acct.* = 账户登录签发的 cookie(门没缓存时每次问这里):主口令验签 + 查表;撤销 / 行不在 → 401
+        if (url.pathname === "/access/verify" && token.startsWith(ACCOUNT_COOKIE_PREFIX)) {
+          const me = await resolveAccountCookie(ctx, token);
+          if (!me) return send(res, 401, { ok: false, error: "bad_token", message: "账户 cookie 无效,或账户已被撤销" });
+          return send(res, 200, { ok: true, actor: me.username, role: me.role });
+        }
         // cookie 值只可能是验通过的口令(主口令 / 邀请口令都是 [A-Za-z0-9_-]),拼进 Set-Cookie 没有注入面;这里再挡一道
         if (!isValidAccessToken(token)) return send(res, url.pathname === "/access/verify" ? 401 : 400, { ok: false, error: "bad_token", message: "口令不合格:至少 32 位,只能用字母、数字、- 和 _" });
         const v = await verifyAccessToken(ctx, token);
@@ -261,6 +286,28 @@ export function createApiServer(ctx: ServiceContext, opts: { token: string; cook
           "Set-Cookie": `${ACCESS_COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${ACCESS_COOKIE_MAX_AGE_SECONDS}${secure ? "; Secure" : ""}`,
         });
         res.end(JSON.stringify({ ok: true, actor: v.actor, role: v.role }));
+        return undefined;
+      }
+      // ---- 页面账户:用户名 + 密码登录(与上面共用一个暴力尝试闸门);过了种 acct.* cookie ----
+      // cookie 值 = acct.<base64url(username)>.<hex hmac>(密钥 = 主访问口令,签名载荷含 created_at:撤销 / 同名重建即失效)
+      if (req.method === "POST" && url.pathname === "/access/account-login") {
+        if (loginRateLimited()) return send(res, 429, { error: "rate_limited", message: "尝试太频繁,请过一分钟再试" });
+        const b = await readBody(req);
+        const username = typeof b.username === "string" ? b.username.trim() : "";
+        const password = typeof b.password === "string" ? b.password : "";
+        if (!username || !password) return send(res, 400, { ok: false, error: "bad_credentials", message: "用户名和密码都要填" });
+        const account = await checkPageAccountPassword(ctx, username, password);
+        if (!account) return send(res, 401, { ok: false, error: "bad_credentials", message: "用户名或密码不对" });
+        // 签名密钥 = 主访问口令(与门、邀请口令同源):读不出主口令就不发 cookie —— 发了门也验不过
+        let master = "";
+        try { master = ensureAccessToken(ctx.repoRoot).token; }
+        catch { return send(res, 500, { ok: false, error: "no_master_token", message: "主访问口令不可用:检查 .local/access.token 或 VRA_ACCESS_TOKEN" }); }
+        const secure = requestIsHttps(req);
+        res.writeHead(200, {
+          "Content-Type": "application/json; charset=utf-8", ...SECURITY_HEADERS,
+          "Set-Cookie": `${ACCESS_COOKIE}=${issueAccountCookieValue(master, account.username, account.created_at)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${ACCESS_COOKIE_MAX_AGE_SECONDS}${secure ? "; Secure" : ""}`,
+        });
+        res.end(JSON.stringify({ ok: true, actor: account.username, role: account.role }));
         return undefined;
       }
       // ---- 我是谁:设置页据此决定显不显示用户管理(门 / 代理附头;直连按部署者本人算) ----
@@ -292,6 +339,27 @@ export function createApiServer(ctx: ServiceContext, opts: { token: string; cook
         const b = await readBody(req);
         if (b.role !== "admin" && b.role !== "member") return send(res, 400, { error: "bad_role", message: "角色只能是 admin 或 member" });
         return (await setBetaUserRole(ctx, parts[2]!, b.role)) ? send(res, 200, { ok: true }) : send(res, 404, { error: "no_such_user" });
+      }
+      // ---- 页面账户(用户名 + 密码登录):名单 / 加账户 / 撤销,只对管理员;名单与响应都不带密码哈希 ----
+      if (url.pathname === "/access/accounts") {
+        const denied = adminOnly(); if (denied !== null) return denied;
+        if (req.method === "GET") return send(res, 200, { accounts: await listPageAccounts(ctx) });
+        if (req.method === "POST") {
+          const b = await readBody(req);
+          const username = typeof b.username === "string" ? b.username.trim() : "";
+          const password = typeof b.password === "string" ? b.password : "";
+          if (!ACCOUNT_USERNAME_RE.test(username)) return send(res, 400, { error: "bad_username", message: "用户名要 1–40 位,只能用字母、数字、_ . -" });
+          if (password.length < ACCOUNT_PASSWORD_MIN || password.length > ACCOUNT_PASSWORD_MAX) return send(res, 400, { error: "bad_password", message: `密码要 ${ACCOUNT_PASSWORD_MIN}–${ACCOUNT_PASSWORD_MAX} 位` });
+          const role = b.role === undefined || b.role === "member" ? "member" : b.role === "admin" ? "admin" : null;
+          if (role === null) return send(res, 400, { error: "bad_role", message: "角色只能是 admin 或 member" });
+          // 重复用户名:表上有 UNIQUE 兜底竞态,这里先查一道 —— 界面要的是人话原因,不是 500
+          if (await findPageAccountByUsername(ctx, username)) return send(res, 400, { error: "duplicate_account", message: "这个用户名已经存在" });
+          return send(res, 200, { account: await createPageAccount(ctx, username, password, role) });
+        }
+      }
+      if (parts[0] === "access" && parts[1] === "accounts" && parts[3] === "revoke" && parts.length === 4 && req.method === "POST") {
+        const denied = adminOnly(); if (denied !== null) return denied;
+        return (await revokePageAccount(ctx, parts[2]!)) ? send(res, 200, { ok: true }) : send(res, 404, { error: "no_such_account" });
       }
       if (req.method === "GET" && url.pathname === "/access/refresh-log") {
         const denied = adminOnly(); if (denied !== null) return denied;

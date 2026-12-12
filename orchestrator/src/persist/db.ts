@@ -10,8 +10,9 @@
  *   (TEXT PRIMARY KEY、ON CONFLICT … DO UPDATE 都支持;占位符不同:SQLite 用 ?、PG 用 $1)。
  * - 第一个住户是 settings 表(key-value):vr-theme(主题 id)等安装级默认值;
  *   浏览器里的按浏览器覆盖仍走 localStorage(web 侧 useTheme:本地选择优先,没有才跟安装级)。
- * - 2026-12-12 起还有三位住户:beta_users(内测用户的邀请口令哈希,明文口令不落库)、
- *   refresh_log(谁刷新了 = 共享入库的账)、view_snapshots(取数快照入库,跨重启存活)。
+ * - 2026-12-12 起还有四位住户:beta_users(内测用户的邀请口令哈希,明文口令不落库)、
+ *   refresh_log(谁刷新了 = 共享入库的账)、view_snapshots(取数快照入库,跨重启存活)、
+ *   page_accounts(页面账户:用户名 + 密码登录,只存 scrypt 哈希)。
  * - 配置与小账本进库;大运行产物(研究运行、上传资料)仍各走自己的磁盘契约,不塞进库。
  * - 切后端不搬数据:两边的 settings 各自独立(切过去等于安装级默认从头记,页面不受影响)。
  */
@@ -63,6 +64,18 @@ export const MIGRATIONS: Migration[] = [
             key        TEXT PRIMARY KEY,
             payload    TEXT NOT NULL,
             updated_at TEXT NOT NULL
+          );`,
+  },
+  {
+    // 页面账户(2026-12-12):用户名 + 密码登录页面(管理员在系统配置页建账户,owner 的 admin 账户由本人种)。
+    // 密码只存 scrypt 哈希(随机盐,盐在哈希串里);撤销 = 删行 —— 签了 created_at 的账户 cookie 随之失效。
+    version: 4,
+    sql: `CREATE TABLE IF NOT EXISTS page_accounts (
+            id            TEXT PRIMARY KEY,
+            username      TEXT NOT NULL UNIQUE,
+            password_hash TEXT NOT NULL,
+            role          TEXT NOT NULL DEFAULT 'member',
+            created_at    TEXT NOT NULL
           );`,
   },
 ];

@@ -2,14 +2,16 @@ import { useCallback, useEffect, useState } from "react";
 import { Copy, KeyRound, LoaderCircle, RefreshCw, UserPlus, Users, X } from "lucide-react";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { BTN_GHOST } from "@/components/ui/btnStyles";
-import { backend, type AccessMe, type AccessRole, type BetaUserRow, type RefreshLogRow } from "@/lib/backend";
+import { backend, type AccessMe, type AccessRole, type BetaUserRow, type PageAccountRow, type RefreshLogRow } from "@/lib/backend";
 
 /**
- * 系统配置 → 用户管理(2026-12-12,内测朋友用):管理员加人、撤销、提权降权、看刷新账本。
+ * 系统配置 → 用户管理(2026-12-12,内测朋友用):管理员加人、撤销、提权降权、看刷新账本;
+ * 同页还有「页面账户」(2026-12-12 起):用户名 + 密码登录页面的账户,管理员建与撤销。
  * 后端 /access/* 只对管理员放行;x-vra-role 由页面服务器的门附上,直连按部署者本人算。
  *
  * 🔴 邀请口令明文只在「添加」的响应里给这一次(库里只存哈希):界面显示后提醒部署者转给对方并收好,
  *    不落盘、不进 AI 上下文。撤销后最多晚一个缓存窗口(30 秒)失效。
+ * 🔴 页面账户的密码只存在请求里(库里只存 scrypt 哈希):表单用完即弃,不写进任何列表响应。
  * 🔴 分两层:AccessUsersPanel 只收数据与回调(界面测试渲染它断言看得到的内容),
  *    AccessUsersCard 负责取数与动作 —— 渲染测试只跑首屏,useEffect 不发请求。
  */
@@ -33,18 +35,35 @@ export interface AccessUsersPanelProps {
   onSetRole: (id: string, role: AccessRole) => void;
   onCloseToken: () => void;
   onRefresh: () => void;
+  /** 页面账户(用户名 + 密码登录):名单与动作 */
+  accounts: PageAccountRow[];
+  accountsLoading: boolean;
+  onAddAccount: (username: string, password: string, role: AccessRole) => void;
+  onRevokeAccount: (id: string) => void;
 }
 
-export function AccessUsersPanel({ me, users, loading, error, rows, newToken, busy, onAdd, onRevoke, onSetRole, onCloseToken, onRefresh }: AccessUsersPanelProps) {
+export function AccessUsersPanel({ me, users, loading, error, rows, newToken, busy, onAdd, onRevoke, onSetRole, onCloseToken, onRefresh,
+  accounts, accountsLoading, onAddAccount, onRevokeAccount }: AccessUsersPanelProps) {
   const [name, setName] = useState("");
   const [role, setRole] = useState<AccessRole>("member");
   /** 撤销按两次才生效(和删流水一个规矩):第一次变成「再按一次撤销」 */
   const [confirmRevoke, setConfirmRevoke] = useState<string | null>(null);
+  const [acctUser, setAcctUser] = useState("");
+  const [acctPass, setAcctPass] = useState("");
+  const [acctRole, setAcctRole] = useState<AccessRole>("member");
+  const [confirmRevokeAcct, setConfirmRevokeAcct] = useState<string | null>(null);
 
   const submit = () => {
     const n = name.trim();
     if (!n || busy) return;
     onAdd(n, role);
+  };
+
+  const submitAccount = () => {
+    const u = acctUser.trim();
+    // 与后端同一条规矩:用户名 1–40 位安全字符、密码至少 8 位 —— 界面先拦一道,后端还会再验
+    if (!u || acctPass.length < 8 || busy) return;
+    onAddAccount(u, acctPass, acctRole);
   };
 
   return (
@@ -167,6 +186,82 @@ export function AccessUsersPanel({ me, users, loading, error, rows, newToken, bu
         </div>
       )}
 
+      {/* 页面账户:用户名 + 密码登录登录页(2026-12-12 起);密码只存哈希,撤销 = 删行,cookie 随之失效 */}
+      <div className="mt-6 border-t border-border/60 pt-4">
+        <div className="mb-1 flex items-center gap-2">
+          <KeyRound className="h-4 w-4 text-primary" />
+          <h4 className="text-sm font-semibold">页面账户</h4>
+        </div>
+        <p className="mb-3 text-xs leading-relaxed text-muted-foreground">
+          用用户名 + 密码登录登录页 —— 给自己或信得过的人。密码只存哈希,名单里看不到;
+          撤销后这个账户的 cookie 最多 30 秒内失效(门的验证缓存窗口)。
+        </p>
+        <div className="mb-3 flex flex-wrap items-end gap-2">
+          <div>
+            <label className="mb-1 block text-xs text-muted-foreground" htmlFor="vra-new-account-user">用户名</label>
+            <input id="vra-new-account-user" value={acctUser} onChange={(e) => setAcctUser(e.target.value)} maxLength={40}
+              placeholder="字母、数字、_ . -" aria-label="页面账户用户名" autoComplete="off"
+              className="w-40 rounded-lg border border-border bg-background/60 px-3 py-2 text-sm outline-none focus:border-primary/50" />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs text-muted-foreground" htmlFor="vra-new-account-pass">密码</label>
+            <input id="vra-new-account-pass" type="password" value={acctPass} onChange={(e) => setAcctPass(e.target.value)}
+              aria-label="页面账户密码" autoComplete="new-password"
+              className="w-40 rounded-lg border border-border bg-background/60 px-3 py-2 text-sm outline-none focus:border-primary/50" />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs text-muted-foreground" htmlFor="vra-new-account-role">角色</label>
+            <select id="vra-new-account-role" value={acctRole} onChange={(e) => setAcctRole(e.target.value === "admin" ? "admin" : "member")}
+              className="rounded-lg border border-border bg-background/60 px-3 py-2 text-sm outline-none focus:border-primary/50">
+              <option value="member">普通用户</option>
+              <option value="admin">管理员</option>
+            </select>
+          </div>
+          <button onClick={submitAccount} disabled={busy || !acctUser.trim() || acctPass.length < 8}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-primary/15 px-4 py-2 text-sm font-medium text-primary ring-1 ring-primary/30 hover:bg-primary/25 disabled:cursor-not-allowed disabled:opacity-60">
+            {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <UserPlus className="h-4 w-4" />} 添加账户
+          </button>
+        </div>
+        {accountsLoading && !error ? (
+          <p className="flex items-center gap-2 py-2 text-sm text-muted-foreground"><LoaderCircle className="h-4 w-4 animate-spin" /> 正在读页面账户…</p>
+        ) : accounts.length === 0 && !error ? (
+          <p className="py-2 text-sm text-muted-foreground">还没有页面账户 —— 在上面加一个。</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[480px] text-sm">
+              <thead>
+                <tr className="text-left text-xs text-muted-foreground">
+                  <th className="py-1.5 pr-3 font-medium">用户名</th>
+                  <th className="py-1.5 pr-3 font-medium">角色</th>
+                  <th className="py-1.5 pr-3 font-medium">加入</th>
+                  <th className="py-1.5 text-right font-medium">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {accounts.map((a) => (
+                  <tr key={a.id} className="border-t border-border/40">
+                    <td className="py-2 pr-3 font-mono">{a.username}</td>
+                    <td className="py-2 pr-3">
+                      <span className={a.role === "admin" ? "rounded bg-primary/15 px-1.5 py-0.5 text-[11px] text-primary" : "rounded bg-muted/60 px-1.5 py-0.5 text-[11px] text-muted-foreground"}>
+                        {roleLabel(a.role)}
+                      </span>
+                    </td>
+                    <td className="py-2 pr-3 text-xs text-muted-foreground">{fmtWhen(a.created_at)}</td>
+                    <td className="py-2 text-right">
+                      <button onClick={() => { if (confirmRevokeAcct === a.id) { setConfirmRevokeAcct(null); onRevokeAccount(a.id); } else setConfirmRevokeAcct(a.id); }}
+                        disabled={busy}
+                        className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs text-destructive ring-1 ring-destructive/30 hover:bg-destructive/10 disabled:opacity-60 ${confirmRevokeAcct === a.id ? "bg-destructive/10" : ""}`}>
+                        {confirmRevokeAcct === a.id ? "再按一次撤销" : "撤销"}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
       {/* 刷新账本:谁在什么时候真取了数(读快照不算) */}
       <details className="mt-4 rounded-xl border border-border/60 bg-card/20 p-3">
         <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
@@ -203,9 +298,10 @@ export function AccessUsersPanel({ me, users, loading, error, rows, newToken, bu
   );
 }
 
-/** 容器:替面板取数(用户列表 + 刷新账本)并把动作接回后端;数据没到就显示「正在读」 */
+/** 容器:替面板取数(用户列表 + 页面账户 + 刷新账本)并把动作接回后端;数据没到就显示「正在读」 */
 export function AccessUsersCard({ me }: { me: AccessMe }) {
   const [users, setUsers] = useState<BetaUserRow[] | null>(null);
+  const [accounts, setAccounts] = useState<PageAccountRow[] | null>(null);
   const [rows, setRows] = useState<RefreshLogRow[] | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -213,8 +309,8 @@ export function AccessUsersCard({ me }: { me: AccessMe }) {
 
   const load = useCallback(async () => {
     try {
-      const [u, l] = await Promise.all([backend.accessUsers(), backend.accessRefreshLog()]);
-      setUsers(u.users); setRows(l.rows); setError("");
+      const [u, l, a] = await Promise.all([backend.accessUsers(), backend.accessRefreshLog(), backend.accessAccounts()]);
+      setUsers(u.users); setRows(l.rows); setAccounts(a.accounts); setError("");
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   }, []);
   useEffect(() => { void load(); }, [load]);
@@ -242,6 +338,10 @@ export function AccessUsersCard({ me }: { me: AccessMe }) {
       onSetRole={(id, r) => void run(() => backend.accessSetRole(id, r).then(() => undefined))}
       onCloseToken={() => setNewToken(null)}
       onRefresh={() => void load()}
+      accounts={accounts ?? []}
+      accountsLoading={accounts === null && !error}
+      onAddAccount={(u, p, r) => void run(() => backend.accessAddAccount(u, p, r).then(() => undefined))}
+      onRevokeAccount={(id) => void run(() => backend.accessRevokeAccount(id).then(() => undefined))}
     />
   );
 }
