@@ -237,6 +237,8 @@ export interface PortfolioData {
   legacy_closed: ClosedPosition[];
   legacy_closed_invalid: number;
   legacy_realized_totals: { currency: CurrencyCode; pnl: number }[];
+  /** 服务端的今天(YYYY-MM-DD):记一笔的默认日期用它,浏览器时区差一天时服务端说了算 */
+  today: string;
   updated: string; last_refresh: string | null;
 }
 
@@ -649,6 +651,7 @@ async function assemble(view: HoldingsView, migration: MigrationResult | null, r
     legacy_closed: legacyClosed,
     legacy_closed_invalid: closedRecords.length - legacyClosed.length,
     legacy_realized_totals: [...legacyRealized].map(([currency, pnl]) => ({ currency, pnl: round2(pnl)! })),
+    today: view.today,
     updated: new Date().toISOString(),
     last_refresh: refresh ? new Date().toISOString() : null,
   };

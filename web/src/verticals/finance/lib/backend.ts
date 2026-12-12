@@ -301,6 +301,20 @@ export const backend = {
   settings: (signal?: AbortSignal) => call<Record<string, string>>("/settings", { signal }),
   /** 写一条安装级设置;失败由调用方自己吞(浏览器里的本地选择不受影响) */
   settingPut: (key: string, value: string) => call<{ ok: boolean }>(`/settings/${encodeURIComponent(key)}`, { method: "PUT", body: JSON.stringify({ value }) }),
+  /** 我是谁(门 / 代理附头;直连按部署者本人算):设置页据此决定显不显示「用户管理」 */
+  accessMe: (signal?: AbortSignal) => call<AccessMe>("/access/me", { signal }),
+  /** 内测用户列表(只认管理员) */
+  accessUsers: (signal?: AbortSignal) => call<{ users: BetaUserRow[] }>("/access/users", { signal }),
+  /** 加一个内测用户;明文邀请口令只在响应里给这一次(库里存哈希),调用方显示后别再存 */
+  accessAddUser: (displayName: string, role: AccessRole = "member") => call<{ user: BetaUserRow; token: string }>("/access/users", {
+    method: "POST", body: JSON.stringify({ display_name: displayName, role }),
+  }),
+  /** 撤销(幂等:再撤一次也是 ok) */
+  accessRevokeUser: (id: string) => call<{ ok: boolean }>(`/access/users/${encodeURIComponent(id)}/revoke`, { method: "POST" }),
+  /** 提权 / 降权 */
+  accessSetRole: (id: string, role: AccessRole) => call<{ ok: boolean }>(`/access/users/${encodeURIComponent(id)}/role`, { method: "POST", body: JSON.stringify({ role }) }),
+  /** 刷新账本:谁真取过数(只认管理员) */
+  accessRefreshLog: (limit = 50, signal?: AbortSignal) => call<{ rows: RefreshLogRow[] }>(`/access/refresh-log?limit=${limit}`, { signal }),
   localAgents: () => call<LocalAgentStatus[]>("/local-agents"),
   /** WorkBuddy 装在自动检测找不到的位置时手动指定(#50);null = 恢复自动检测。返回重新检测后的状态 */
   setCodeBuddyPath: (path: string | null) => call<LocalAgentStatus>("/local-agents/codebuddy/path", {
@@ -744,6 +758,17 @@ export interface LocalAgentStatus {
   /** 存着一个手动指定的位置(哪怕已经找不到了):据此给出「恢复自动检测」 */
   saved_path?: boolean;
 }
+
+/**
+ * 内测用户(2026-12-12,远程模式给朋友进门用):admin 能加人、撤销、提权降权、看刷新账本;
+ * member 只能用。后端 /access/* 只对管理员放行 —— 页面按 /access/me 的角色决定显不显示这一页。
+ */
+export type AccessRole = "admin" | "member";
+/** 当前是谁:actor = "owner"(部署者本人)或邀请口令里的名字 */
+export interface AccessMe { actor: string; role: AccessRole }
+export interface BetaUserRow { id: string; display_name: string; role: AccessRole; revoked: boolean; created_at: string; last_seen_at: string | null }
+/** 刷新账本一行:谁在什么时候真取了哪个端点(定时任务记 "schedule") */
+export interface RefreshLogRow { id: string; actor: string; endpoint: string; outcome: "ok" | "failed" | string; created_at: string }
 
 /** 一段产出里数字的着落。三档分开报 —— 混成一个数等于什么都没说 */
 export interface DebateNumberAudit {

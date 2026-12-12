@@ -74,6 +74,22 @@ export interface TradeForm {
 export const emptyTradeForm = (type: TradeType = "buy"): TradeForm =>
   ({ type, symbol: "", name: "", date: "", shares: "", price: "", fee: "", amount: "", ratio: "", note: "" });
 
+/** 本机今天的 YYYY-MM-DD(记一笔的默认日期用) */
+export const todayIso = (): string => {
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+};
+
+/**
+ * 「记一笔」的空白表单:日期默认今天 —— 记的大多是当天的流水,原来空着每次都要重填。
+ * 服务端给了 today 就用服务端的(浏览器时区和服务端差一天时,服务端说了算)。
+ * 🔴 与 emptyTradeForm 分开:CSV 导入每行自带日期、坏日期要报错,不能悄悄默认成今天。
+ */
+export const blankTradeForm = (type: TradeType = "buy", today?: string | null): TradeForm =>
+  ({ type, symbol: "", name: "", date: today && isRealDay(today) ? today : todayIso(),
+     shares: "", price: "", fee: "", amount: "", ratio: "", note: "" });
+
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 export const isRealDay = (s: string) => {
   if (!DAY.test(s)) return false;

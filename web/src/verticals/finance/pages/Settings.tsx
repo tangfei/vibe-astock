@@ -1,18 +1,19 @@
-import { Check, Cpu, Database, KeyRound, LoaderCircle, Palette, RefreshCw, ShieldCheck, Sparkles, Terminal, Trash2, Wrench, X } from "lucide-react";
+import { Check, Cpu, Database, KeyRound, LoaderCircle, Palette, RefreshCw, ShieldCheck, Sparkles, Terminal, Trash2, Users, Wrench, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { useAiPage } from "../../../core/ai/pageContext";
 import { GlassCard } from "@/components/ui/GlassCard";
-import { backend, friendlyAgentError, type LocalAgentStatus, type ProductInfo } from "@/lib/backend";
+import { backend, friendlyAgentError, type AccessMe, type LocalAgentStatus, type ProductInfo } from "@/lib/backend";
 import { API_MODELS, PROVIDER_BASE, SUBSCRIPTION_MODELS, apiPresetForSaved, isCliProvider, modelNameForPreset, providerOfModel, type ProviderId } from "@/lib/ai-models";
 import { clearLlm, loadUserLlm, saveLlm } from "@/lib/llm";
 import { LLM_KEY } from "@/lib/llmStore";
 import { testAndSaveAi } from "@/lib/aiConnection";
 import { useAiRuntime } from "@/hooks/useAiRuntime";
 import { SecContactCard } from "@/components/SecContactCard";
-import { PageTabs } from "../components/ui/PageTabs";
+import { PageTabs, type PageTab } from "../components/ui/PageTabs";
 import { BTN_GHOST, BTN_GHOST_DANGER } from "@/components/ui/btnStyles";
 import { BrandingCard } from "../components/BrandingCard";
+import { AccessUsersCard } from "../components/AccessUsers";
 import { API_PORT } from "@/lib/brand";
 
 /**
@@ -133,8 +134,10 @@ export function Settings() {
   const runtime = useAiRuntime();
   // 默认页 = 品牌与外观(Simon 2026-12-12:换族、看双色签是这页最常来的事);
   // 没接 AI 的首次使用卡两张页都顶着,入门不会被默认页藏住
-  const [tab, setTab] = useState<"brand" | "ai">("brand");
+  const [tab, setTab] = useState<"brand" | "ai" | "users">("brand");
   const [info, setInfo] = useState<ProductInfo | null>(null);
+  /** 当前身份(远程模式由门附头,直连按部署者本人算):读到 admin 才给「用户管理」页;读不到不给 */
+  const [me, setMe] = useState<AccessMe | null>(null);
   const [agents, setAgents] = useState<LocalAgentStatus[]>([]);
   const [err, setErr] = useState("");
   const [agentErr, setAgentErr] = useState("");
@@ -175,6 +178,8 @@ export function Settings() {
     backend.product()
       .then(setInfo)
       .catch((e: unknown) => setErr(e instanceof Error ? e.message : String(e)));
+    // 读不到身份就当不是管理员(失败关死):这一页只是入口,真正的门在后端 /access/*
+    backend.accessMe().then(setMe).catch(() => setMe(null));
     void refreshAgents();
   }, [refreshAgents]);
 
@@ -306,6 +311,12 @@ export function Settings() {
         { icon: ShieldCheck, title: "证据纪律", text: "结果经过校验与红线" },
       ];
 
+  const tabOptions: PageTab<"brand" | "ai" | "users">[] = [
+    { key: "brand", label: "品牌与外观", icon: Palette },
+    { key: "ai", label: "接入 AI", icon: Cpu },
+    ...(me?.role === "admin" ? [{ key: "users" as const, label: "用户管理", icon: Users }] : []),
+  ];
+
   return (
     <div>
       <PageHeader
@@ -313,7 +324,7 @@ export function Settings() {
         subtitle="品牌字标与 logo、AI 运行时都在这页配：改完立即生效，配置只存在这台机器上。"
       />
       <PageTabs value={tab} label="系统配置的分页"
-        options={[{ key: "brand", label: "品牌与外观", icon: Palette }, { key: "ai", label: "接入 AI", icon: Cpu }]}
+        options={tabOptions}
         onChange={setTab} />
       {/* 首次使用卡在分页之上、两张页都可见:默认页改成品牌与外观后,入门指引不被藏住 */}
       {!configured && <GlassCard glow className="mb-5 border-primary/35 bg-primary/[0.06]">
@@ -321,7 +332,8 @@ export function Settings() {
         <h2 className="mt-1 text-xl font-extrabold">先连接 AI</h2>
         <p className="mt-1 text-sm text-muted-foreground">有 Codex、Claude Code 或 WorkBuddy / CodeBuddy 就选订阅接入；只有模型 API 就选 API 接入。连接一次，以后直接使用。</p>
       </GlassCard>}
-      {tab === "brand" ? <BrandingCard /> : (<>
+      {/* 「用户管理」只在读到管理员身份时出现;me 丢了(比如恰好这时刷新失败)就不渲染内容,页签也随 tabOptions 消失 */}
+      {tab === "brand" ? <BrandingCard /> : tab === "users" ? (me ? <AccessUsersCard me={me} /> : null) : (<>
 
       {err && (
         <GlassCard className="border-destructive/40">

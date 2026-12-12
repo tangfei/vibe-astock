@@ -4,7 +4,7 @@ import test from "node:test";
 import { api, ApiError, SAVED_REFRESH_FAILED } from "../src/verticals/finance/lib/api.ts";
 import { backend, type FetchResult } from "../src/verticals/finance/lib/backend.ts";
 import {
-  cnyTotal, emptyTradeForm, fxFromEnvelope, isRealDay, tradeDetail, tradeRecord,
+  blankTradeForm, cnyTotal, emptyTradeForm, fxFromEnvelope, isRealDay, todayIso, tradeDetail, tradeRecord,
   type HoldingsView, type MigrationResult, type Trade, type TradeForm,
 } from "../src/verticals/finance/lib/holdings.ts";
 
@@ -16,6 +16,16 @@ test("「记一笔 / 导入」默认开不开只在第一次拿到数据时定�
   assert.match(page, /\}, \[data\]\);/);
   assert.match(page, /aria-controls="portfolio-entry"/);
   assert.match(page, /<div id="portfolio-entry" hidden=\{!entryShown\}>/);
+});
+
+test("记一笔的空白表单:日期默认今天;服务端的 today 优先,不对就落回本机今天", () => {
+  const t = todayIso();
+  assert.match(t, /^\d{4}-\d{2}-\d{2}$/, "todayIso 给 YYYY-MM-DD");
+  assert.equal(blankTradeForm().date, t, "默认就是今天,不用每次重填");
+  assert.equal(blankTradeForm("opening", "2026-09-01").date, "2026-09-01", "服务端今天优先(跨时区差一天时服务端说了算)");
+  assert.equal(blankTradeForm("buy", "2026-02-30").date, t, "服务端给的不对就落回本机今天");
+  assert.equal(blankTradeForm("buy", null).date, t);
+  assert.equal(blankTradeForm().symbol, "");
 });
 
 test("记一笔:每类只交自己的字段;不对的写原因,空着不当 0", () => {
@@ -208,7 +218,7 @@ test("写进台账以后重读持仓失败：报「已经记下」而不是「�
     await assert.rejects(api.addTrade(form({ type: "buy", shares: "100", price: "12" }), "fifo"), (e) => e instanceof ApiError && e.code === "internal");
   } finally { s.restore(); }
   const page = fs.readFileSync(new URL("../src/verticals/finance/pages/Portfolio.tsx", import.meta.url), "utf8");
-  assert.match(page, /if \(e instanceof ApiError && e\.code === SAVED_REFRESH_FAILED\) setForm\(emptyTradeForm\(form\.type\)\);/, "已经记下就清表单");
+  assert.match(page, /if \(e instanceof ApiError && e\.code === SAVED_REFRESH_FAILED\) \{ setForm\(blankTradeForm\(form\.type, data\?\.today\)\); setFormErr\(e\.message\); \}/, "已经记下就清表单,话贴在表单底下");
   assert.match(page, /setErr\(savedButStale\(e\) \?\? "删除流水失败，请重试"\)/);
   assert.match(page, /setErr\(savedButStale\(e\) \?\? "删除清仓记录失败，请重试"\)/);
 });

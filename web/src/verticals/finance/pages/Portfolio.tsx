@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { Plus, ShieldCheck, RefreshCw, Loader2, Trash2, AlertCircle, Archive, ChevronDown } from "lucide-react";
+import { Plus, ShieldCheck, RefreshCw, Loader2, Trash2, AlertCircle, Archive, CalendarDays, ChevronDown } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PageTabs } from "@/components/ui/PageTabs";
 import { BTN_GHOST, BTN_GHOST_DANGER } from "@/components/ui/btnStyles";
@@ -8,7 +8,7 @@ import { useAiPage } from "../../../core/ai/pageContext";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { api, ApiError, SAVED_REFRESH_FAILED, type Holding, type PortfolioData } from "@/lib/api";
 import {
-  COST_METHOD_KEY, FIELDS_OF, TRADE_TYPES, TRADE_TYPE_LABELS, emptyTradeForm, readCostMethod, tradeDetail,
+  COST_METHOD_KEY, FIELDS_OF, TRADE_TYPES, TRADE_TYPE_LABELS, blankTradeForm, readCostMethod, tradeDetail,
   type CostMethod, type MigrationResult, type TradeForm, type TradeType,
 } from "@/lib/holdings";
 import { cn } from "@/lib/utils";
@@ -106,7 +106,9 @@ export function Portfolio({ tabs }: { tabs?: ReactNode } = {}) {
   const [data, setData] = useState<PortfolioData | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const [form, setForm] = useState<TradeForm>(() => emptyTradeForm());
+  const [form, setForm] = useState<TradeForm>(() => blankTradeForm());
+  /** 记一笔的报错就显示在表单底下:原来挂在页面远处,填了一屏表单才看见头上红条 */
+  const [formErr, setFormErr] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmDel, setConfirmDel] = useState<string | null>(null);
   const [confirmLegacy, setConfirmLegacy] = useState<{ id: string; action: "adopt" | "discard" } | null>(null);
@@ -114,7 +116,7 @@ export function Portfolio({ tabs }: { tabs?: ReactNode } = {}) {
   /** 「记一笔 / 导入」面板：没点过就跟着数据走 —— 一笔流水都没有时展开，有了就收起，省得每次打开先翻过一大块表单 */
   const [entryOpen, setEntryOpen] = useState<boolean | null>(null);
   const [subPick, setSub] = useState<Sub>("perf");
-  const set = (patch: Partial<TradeForm>) => setForm((f) => ({ ...f, ...patch }));
+  const set = (patch: Partial<TradeForm>) => { setFormErr(null); setForm((f) => ({ ...f, ...patch })); };
   const [notice, setNotice] = useState<MigrationResult | null>(null);
   const [imported, setImported] = useState<TradeImportDone | null>(null);
   const seq = useRef(0);
@@ -149,14 +151,15 @@ export function Portfolio({ tabs }: { tabs?: ReactNode } = {}) {
   const pickMethod = (m: CostMethod) => { saveMethod(m); setMethod(m); };
 
   const addTrade = async () => {
-    setSaving(true); setErr(null);
+    setSaving(true); setFormErr(null); setErr(null);
     try {
       await accept(api.addTrade(form, method));
-      setForm(emptyTradeForm(form.type));
+      setForm(blankTradeForm(form.type, data?.today));
     } catch (e) {
+      // 报错贴在表单底下(改一格就消),不再挂到页面远处
       // 已经写进台账、只是重读失败：照样清表单，别让人再点一次记成两笔
-      if (e instanceof ApiError && e.code === SAVED_REFRESH_FAILED) setForm(emptyTradeForm(form.type));
-      setErr(e instanceof ApiError ? e.message : "记录失败");
+      if (e instanceof ApiError && e.code === SAVED_REFRESH_FAILED) { setForm(blankTradeForm(form.type, data?.today)); setFormErr(e.message); }
+      else setFormErr(e instanceof ApiError ? e.message : "记录失败");
     } finally {
       setSaving(false);
     }
@@ -419,7 +422,8 @@ export function Portfolio({ tabs }: { tabs?: ReactNode } = {}) {
       {/* 录入：收起时用 hidden 藏着而不是卸载 —— 填了一半的表单、选好的导入文件都还在 */}
       <div id="portfolio-entry" hidden={!entryShown}>
       <PositionImport existingCodes={holdings.map(h => h.code)} onFill={values => {
-        setForm({ ...emptyTradeForm("opening"), symbol: values.symbol, shares: values.shares, price: values.cost });
+        setFormErr(null);
+        setForm({ ...blankTradeForm("opening", data?.today), symbol: values.symbol, shares: values.shares, price: values.cost });
       }} />
       <GlassCard className="mb-4">
         <h3 className="mb-3 text-sm font-semibold">记一笔</h3>
@@ -439,11 +443,16 @@ export function Portfolio({ tabs }: { tabs?: ReactNode } = {}) {
           </div>
           <div>
             <label className="mb-1 block text-xs text-muted-foreground">日期</label>
-            <div className="flex gap-1">
-              <input aria-label="流水日期" value={form.date} onChange={e => set({ date: e.target.value })} placeholder="YYYY-MM-DD" maxLength={10} className={cn(input, "w-36")} />
-              <input type="date" aria-label="用日历选择日期" title="用日历选择日期"
-                value={/^\d{4}-\d{2}-\d{2}$/.test(form.date) ? form.date : ""} onChange={e => set({ date: e.target.value })}
-                className="w-10 rounded-lg border border-border bg-background/60 p-2 text-transparent outline-none focus:border-primary/50" />
+            {/* 一个框:手输在前、日历图标在后,透明的原生日期框铺在图标上 —— 点图标开日历,不再并排两个框 */}
+            <div className={cn(input, "flex w-36 items-center gap-1 p-0 pr-1.5 focus-within:border-primary/50")}>
+              <input aria-label="流水日期" value={form.date} onChange={e => set({ date: e.target.value })} placeholder="YYYY-MM-DD" maxLength={10}
+                className="w-full min-w-0 bg-transparent px-3 py-2 text-sm outline-none" autoComplete="off" />
+              <span className="relative shrink-0">
+                <CalendarDays className="pointer-events-none h-4 w-4 text-muted-foreground" aria-hidden />
+                <input type="date" aria-label="用日历选择日期" title="用日历选择日期"
+                  value={/^\d{4}-\d{2}-\d{2}$/.test(form.date) ? form.date : ""} onChange={e => set({ date: e.target.value })}
+                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
+              </span>
             </div>
           </div>
           {fields.map((k) => {
@@ -464,6 +473,12 @@ export function Portfolio({ tabs }: { tabs?: ReactNode } = {}) {
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />} 记录
           </button>
         </div>
+        {formErr && (
+          <div role="alert" className="mt-2 flex items-start gap-1.5 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+            <AlertCircle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
+            <span>{formErr}</span>
+          </div>
+        )}
         <label className="mt-3 block text-xs text-muted-foreground">备注（选填）
           <input aria-label="流水备注" value={form.note} onChange={e => set({ note: e.target.value })} maxLength={1000}
             placeholder="当时的判断、要留意什么…" className={cn(input, "mt-1 block w-full")} />
