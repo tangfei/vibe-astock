@@ -68,21 +68,21 @@ export interface SectorHeatResult {
   source: string;
 }
 
-// ── 信封读取 ──
-interface Evidence { field?: unknown; value?: unknown; record_key?: unknown; note?: unknown }
-interface Envelope { status?: unknown; evidence?: unknown; extra?: unknown; missing?: unknown }
+// ── 信封读取(export:quant/ 视图层共用同一份读法,不写第二份)──
+export interface Evidence { field?: unknown; value?: unknown; record_key?: unknown; note?: unknown }
+export interface Envelope { status?: unknown; evidence?: unknown; extra?: unknown; missing?: unknown }
 
-function evidenceOf(env: Envelope | null): Evidence[] {
+export function evidenceOf(env: Envelope | null): Evidence[] {
   return env && Array.isArray(env.evidence) ? (env.evidence as Evidence[]) : [];
 }
-function extraOf<T>(env: Envelope | null, key: string): T | null {
+export function extraOf<T>(env: Envelope | null, key: string): T | null {
   const extra = env?.extra;
   if (!extra || typeof extra !== "object") return null;
   const v = (extra as Record<string, unknown>)[key];
   return v === undefined || v === null ? null : (v as T);
 }
-const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
-function numAt(evs: Evidence[], field: string, key?: string): number | null {
+export const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+export function numAt(evs: Evidence[], field: string, key?: string): number | null {
   for (const e of evs) {
     if (e.field !== field) continue;
     if (key === undefined ? e.record_key != null : e.record_key !== key) continue;
@@ -91,7 +91,7 @@ function numAt(evs: Evidence[], field: string, key?: string): number | null {
   }
   return null;
 }
-function textAt(evs: Evidence[], field: string, key?: string): string | null {
+export function textAt(evs: Evidence[], field: string, key?: string): string | null {
   for (const e of evs) {
     if (e.field !== field) continue;
     if (key === undefined ? e.record_key != null : e.record_key !== key) continue;

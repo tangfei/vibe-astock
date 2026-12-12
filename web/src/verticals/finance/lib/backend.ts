@@ -272,7 +272,7 @@ async function ensureSelectedLocalAgentReady(llm: unknown, signal?: AbortSignal)
   throw new ApiError(message, 409, code);
 }
 
-export type ShortlineViewId = "shortline_history" | "shortline_verify" | "shortline_samples" | "shortline_structure" | "shortline_sector_heat" | "shortline_board_flow" | "shortline_stock_flow" | "index_contrib" | "shortline_weekly" | "shortline_review" | "shortline_weekly_review" | "market_treemap";
+export type ShortlineViewId = "shortline_history" | "shortline_verify" | "shortline_samples" | "shortline_structure" | "shortline_sector_heat" | "shortline_board_flow" | "shortline_stock_flow" | "index_contrib" | "shortline_weekly" | "shortline_review" | "shortline_weekly_review" | "market_treemap" | "quant_crowding" | "quant_flows";
 
 /** AI 复盘 / AI 周报开工:先确认选中的本地订阅能用,再带上 AI 配置发给后端 */
 async function startShortlineAi<T>(view: "shortline_review" | "shortline_weekly_review", date: string, signal?: AbortSignal): Promise<T> {
@@ -426,8 +426,9 @@ export const backend = {
   /** 涨停分档:复盘那天(业务日)的涨停股按行业分档;refresh=true 当天的池不用缓存 */
   /**
    * 短线(Vibe AStock)的视图:情绪历史 / 明日验证 / 涨停样本统计 / 结构变化 / 近 5 天 / 板块热度 /
-   * 行业资金流 / 个股资金流 / 指数贡献 / 市场云图。结果的类型在 `shortline/viewTypes.ts`;后端见 orchestrator/src/finance/shortline/。
-   * 查询参数按存在与否逐个带:当下口径的视图(资金流、云图、指数贡献)不发 date,回看历史的才发;
+   * 行业资金流 / 个股资金流 / 指数贡献 / 市场云图;量化研究两个视图 quant_crowding(拥挤与趋同)/ quant_flows(资金与杠杆动向),
+   * 结果类型分别见 `shortline/viewTypes.ts` 与 `quant/viewTypes.ts`。
+   * 查询参数按存在与否逐个带:当下口径的视图(资金流、云图、指数贡献、量化研究)不发 date,回看历史的才发;
    * index(指数贡献看哪个指数)、metric(云图面积口径)也一样,没给就不写在地址里。
    */
   shortlineView: <T>(id: ShortlineViewId, query: { date?: string; days?: number; refresh?: boolean; index?: string; metric?: string }, signal?: AbortSignal) => {

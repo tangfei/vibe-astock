@@ -27,6 +27,7 @@ export const HOME_FEATURE_GROUPS = [
     { to: "/backtest", title: "回测", detail: "验证历史表现与策略假设" },
     { to: "/candidates", title: "候选池", detail: "按你设的条件逐只核对，不排名" },
     { to: "/strategy-screen", title: "策略筛选", detail: "按你的框架逐只核门槛、打分，每项给算式" },
+    { to: "/quant", title: "量化研究", detail: "成交额集中度、拥挤分位与两融 / 龙虎榜 / ETF 份额动向 —— 结构读数，不是信号" },
   ] },
   { title: "我的股票", detail: "自选、持仓和它们的事件", features: [
     { to: "/my-stocks", title: "自选与持仓", detail: "自选总览、持仓台账与收益" },

@@ -106,7 +106,9 @@ test("本机记住的规则:坏数据退回默认;范围、区域、权重逐项
 test("导航与首页目录:策略筛选在候选池之后", () => {
   const tools = NAV_SECTIONS.find((s) => s.label === "研究工具")!;
   const tos = tools.pages.map((p) => p.to);
-  assert.deepEqual(tos.slice(-2), ["/candidates", "/strategy-screen"]);
+  // 12-11:量化研究跟在策略筛选之后,倒数第一;候选池 → 策略筛选的相邻关系不变
+  assert.deepEqual(tos.slice(-3, -1), ["/candidates", "/strategy-screen"]);
+  assert.equal(tos.at(-1), "/quant");
   assert.deepEqual(tools.pages.find((p) => p.to === "/strategy-screen"), { to: "/strategy-screen", label: "策略筛选", icon: "ListChecks" });
   const home = HOME_FEATURE_GROUPS.find((g) => g.title === "研究工具")!;
   assert.ok(home.features.some((f) => f.to === "/strategy-screen"));

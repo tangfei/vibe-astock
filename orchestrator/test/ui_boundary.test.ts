@@ -163,8 +163,8 @@ test("个股深挖只有一个入口、多空辩论是研究工具下单独一�
   assert.match(routerSrc, /path:\s*"\/debate"\s*,\s*lazy:/);
   assert.doesNotMatch(routerSrc, /<Moved\s+to="\/research"\s+tab="debate"/);
   const tools = NAV_SECTIONS.find((s) => s.label === "研究工具");
-  // 12-10 策略筛选是候选池的打分延伸，放在研究工具最后（候选池之后）
-  assert.deepEqual(tools?.pages.map((p) => [p.to, p.label]), [["/research", "个股深挖"], ["/debate", "多空辩论"], ["/backtest", "回测"], ["/candidates", "候选池"], ["/strategy-screen", "策略筛选"]]);
+  // 12-10 策略筛选是候选池的打分延伸(候选池之后);12-11 量化研究(纯市场读数)排研究工具最后
+  assert.deepEqual(tools?.pages.map((p) => [p.to, p.label]), [["/research", "个股深挖"], ["/debate", "多空辩论"], ["/backtest", "回测"], ["/candidates", "候选池"], ["/strategy-screen", "策略筛选"], ["/quant", "量化研究"]]);
   assert.equal(NAV_SECTIONS.flatMap((s) => s.pages).filter((p) => p.to === "/research").length, 1, "个股深挖在侧栏里只有一个入口");
   const labels = NAV_SECTIONS.flatMap((s) => [s.label, ...s.pages.map((p) => p.label)]);
   assert.ok(!labels.includes("深度研究"), "深度研究是个股深挖的分页,不占侧栏");

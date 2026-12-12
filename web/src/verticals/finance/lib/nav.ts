@@ -7,7 +7,8 @@
  * 板块名单和图标在 `data/sectors.json`，这个文件不读 JSON —— 侧栏用 `withSectors()` 把名单拼进来，README 栏目表把各板块合成一行。
  *
  * 顺序按炒股的人每天的先后（Simon 2026-10-09 定）：先看自己的股票怎么样（首页），再复盘，再看产业资讯、做产业研究，
- * 最后才是研究工具；候选池、策略筛选放研究工具最后(策略筛选是候选池的打分延伸,2026-12-10 加)。
+ * 最后才是研究工具；候选池、策略筛选放研究工具最后(策略筛选是候选池的打分延伸,2026-12-10 加;
+ * 量化研究 2026-12-11 加,排在策略筛选之后 —— 纯市场读数:成交额集中度、拥挤分位与资金杠杆动向)。
  * Vibe AStock 偏短线（Simon 2026-10-10 定）：复盘一组里情绪复盘排第一，点「复盘」直接进情绪复盘；
  * 首页和复盘之间加「盯盘」一组（实时动态 / 竞价与盘中），盘中先看这里；
  * 复盘后面接「交易日志」（一个页面，页内再分交易记录 / 风险与纪律 / 复查 / 模式卡）：复完盘对照自己的单子。
@@ -58,6 +59,7 @@ export const NAV_SECTIONS: NavSection[] = [
     { to: "/backtest", label: "回测", icon: "FlaskConical" },
     { to: "/candidates", label: "候选池", icon: "ListFilter" },
     { to: "/strategy-screen", label: "策略筛选", icon: "ListChecks" },
+    { to: "/quant", label: "量化研究", icon: "Activity" },
   ] },
   { label: "我的股票", icon: "Star", pages: [
     { to: "/my-stocks", label: "自选与持仓", icon: "Wallet" },

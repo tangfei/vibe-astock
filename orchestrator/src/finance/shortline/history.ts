@@ -108,11 +108,11 @@ export const validDate = (d: string) => DATE_RE.test(d) && !Number.isNaN(Date.pa
 /** 和 Python round(x, n) 对齐到同一个十进制位(按 double 的真实值舍入) */
 export const roundTo = (x: number, n: number) => Number(x.toFixed(n));
 
-/** value 在 hist 里的分位(0~1):小于等于它的比例。样本不足或值缺失给 null */
-export function percentile(value: number | null, hist: (number | null)[]): number | null {
+/** value 在 hist 里的分位(0~1):小于等于它的比例。样本不足或值缺失给 null;min 是各业务自己的最小样本天数(默认 MIN_SAMPLES) */
+export function percentile(value: number | null, hist: (number | null)[], min = MIN_SAMPLES): number | null {
   if (value === null) return null;
   const vals = hist.filter((v): v is number => v !== null);
-  if (vals.length < MIN_SAMPLES) return null;
+  if (vals.length < min) return null;
   return roundTo(vals.filter((v) => v <= value).length / vals.length, 3);
 }
 
