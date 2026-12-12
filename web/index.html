@@ -12,7 +12,7 @@
       // 旧值 dark / light 与认不出的族分别回落墨夜 / 宣纸(和 useTheme 的迁移同一套规则);
       // 模式认 dark / light,没存过或坏值取族的默认模式。类名必须和 useTheme.applyThemeClasses 挂的一致。
       try {
-        var defaults = { moye: "dark", dailan: "dark", xuanzhi: "light", qingci: "light", yuebai: "light", xiangye: "light" };
+        var defaults = { moye: "dark", dailan: "dark", xuanzhi: "light", qingci: "light", yuebai: "light", xiangye: "light", songyan: "dark", jianghong: "light", ziwan: "dark" };
         var id = localStorage.getItem("vr-theme");
         if (!defaults[id]) id = id === "light" ? "xuanzhi" : "moye";
         var scheme = localStorage.getItem("vr-scheme");

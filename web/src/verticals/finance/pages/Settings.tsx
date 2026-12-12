@@ -131,7 +131,9 @@ function ActionRow(
 
 export function Settings() {
   const runtime = useAiRuntime();
-  const [tab, setTab] = useState<"brand" | "ai">("ai");
+  // 默认页 = 品牌与外观(Simon 2026-12-12:换族、看双色签是这页最常来的事);
+  // 没接 AI 的首次使用卡两张页都顶着,入门不会被默认页藏住
+  const [tab, setTab] = useState<"brand" | "ai">("brand");
   const [info, setInfo] = useState<ProductInfo | null>(null);
   const [agents, setAgents] = useState<LocalAgentStatus[]>([]);
   const [err, setErr] = useState("");
@@ -313,13 +315,13 @@ export function Settings() {
       <PageTabs value={tab} label="系统配置的分页"
         options={[{ key: "brand", label: "品牌与外观", icon: Palette }, { key: "ai", label: "接入 AI", icon: Cpu }]}
         onChange={setTab} />
-      {tab === "brand" ? <BrandingCard /> : (<>
-
+      {/* 首次使用卡在分页之上、两张页都可见:默认页改成品牌与外观后,入门指引不被藏住 */}
       {!configured && <GlassCard glow className="mb-5 border-primary/35 bg-primary/[0.06]">
         <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-primary">首次使用</p>
         <h2 className="mt-1 text-xl font-extrabold">先连接 AI</h2>
         <p className="mt-1 text-sm text-muted-foreground">有 Codex、Claude Code 或 WorkBuddy / CodeBuddy 就选订阅接入；只有模型 API 就选 API 接入。连接一次，以后直接使用。</p>
       </GlassCard>}
+      {tab === "brand" ? <BrandingCard /> : (<>
 
       {err && (
         <GlassCard className="border-destructive/40">

@@ -8,7 +8,7 @@
      Vibe-Research · 静默数据台（2026-10 方向 B · 2026-12 苹果风打磨）
      默认 = 暗色：中性石墨底（不带蓝），橙色只做主色和当前项；
      每块数据一个方框面板（底色 + 1px 线框 + 8px 圆角），不用玻璃、光晕、模糊。
-     风格族 = 六套 token（lib/themes.ts 登记），每族两面：.theme-<id> 是明亮侧，
+     风格族 = 九套 token（lib/themes.ts 登记），每族两面：.theme-<id> 是明亮侧，
      .theme-<id>.dark 叠在明亮侧之上管黑暗。两个键各管一件事：vr-theme 记族
      （theme-<id> 类）、vr-scheme 记模式（dark / light 类）；<html> 同时挂两类——
      模式类管 color-scheme 和 AI 面板的取色范围，族类管整套配色；
@@ -395,6 +395,174 @@
     --chart-grid: 42 9% 15%;
     --chart-text: 40 7% 60%;
     --chart-axis: 42 9% 26%;
+  }
+
+  /* ---- 松烟 · 明亮:雾松纸底 + 深松绿,林间的安静 ---- */
+  .theme-songyan {
+    --background: 150 8% 95%;          /* 雾松纸底:中性带一点松青倾向 */
+    --foreground: 160 12% 13%;
+    --card: 150 10% 98%;
+    --card-foreground: 160 12% 13%;
+
+    --primary: 158 45% 27%;             /* 深松绿:主按钮、当前项、链接,白字约 7:1 */
+    --primary-foreground: 0 0% 100%;
+    --accent: 152 42% 25%;
+    --accent-foreground: 0 0% 100%;
+
+    --muted: 150 7% 90%;
+    --muted-foreground: 158 8% 34%;
+    --destructive: 4 74% 45%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 150 7% 82%;
+
+    --success: 155 90% 24%;             /* 跌 */
+    --danger: 4 74% 45%;                /* 涨 */
+    --warning: 34 100% 30%;
+    --info: 158 45% 27%;
+
+    --chart-grid: 150 7% 88%;
+    --chart-text: 158 7% 38%;
+    --chart-axis: 150 7% 76%;
+  }
+
+  /* ---- 松烟 · 黑暗:松烟墨炭底,松青提亮 ---- */
+  .theme-songyan.dark {
+    --background: 160 10% 7%;
+    --foreground: 150 10% 88%;
+    --card: 160 9% 10%;
+    --card-foreground: 150 10% 88%;
+
+    --primary: 156 45% 46%;             /* 松青提亮:深字压亮松约 6:1 */
+    --primary-foreground: 160 12% 8%;
+    --accent: 152 42% 42%;
+    --accent-foreground: 160 12% 8%;
+
+    --muted: 160 8% 14%;
+    --muted-foreground: 152 7% 62%;
+    --destructive: 359 87% 62%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 160 8% 18%;
+
+    --success: 151 71% 42%;             /* 跌 */
+    --danger: 359 87% 62%;              /* 涨 */
+    --warning: 42 93% 46%;
+    --info: 156 45% 46%;
+
+    --chart-grid: 160 8% 14%;
+    --chart-text: 152 7% 58%;
+    --chart-axis: 160 8% 24%;
+  }
+
+  /* ---- 绛红 · 明亮:绛红压暖纸底,庄重的阅读面 ---- */
+  .theme-jianghong {
+    --background: 15 12% 95%;          /* 暖纸底:中性带一点绛调 */
+    --foreground: 355 12% 13%;
+    --card: 15 15% 98%;
+    --card-foreground: 355 12% 13%;
+
+    --primary: 356 55% 34%;             /* 绛红:白字约 6.5:1 */
+    --primary-foreground: 0 0% 100%;
+    --accent: 352 50% 31%;
+    --accent-foreground: 0 0% 100%;
+
+    --muted: 15 9% 90%;
+    --muted-foreground: 355 8% 35%;
+    --destructive: 4 74% 45%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 15 8% 82%;
+
+    --success: 155 90% 24%;             /* 跌 */
+    --danger: 4 74% 45%;                /* 涨 */
+    --warning: 34 100% 30%;
+    --info: 356 55% 34%;
+
+    --chart-grid: 15 8% 88%;
+    --chart-text: 355 7% 38%;
+    --chart-axis: 15 8% 76%;
+  }
+
+  /* ---- 绛红 · 黑暗:绛墨炭底,亮绯提色 ---- */
+  .theme-jianghong.dark {
+    --background: 355 10% 8%;
+    --foreground: 350 10% 89%;
+    --card: 355 9% 11%;
+    --card-foreground: 350 10% 89%;
+
+    --primary: 354 52% 55%;             /* 亮绯:深字压亮绯约 5:1 */
+    --primary-foreground: 355 12% 9%;
+    --accent: 352 48% 50%;
+    --accent-foreground: 355 12% 9%;
+
+    --muted: 355 8% 15%;
+    --muted-foreground: 350 7% 63%;
+    --destructive: 359 87% 62%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 355 8% 19%;
+
+    --success: 151 71% 42%;             /* 跌 */
+    --danger: 359 87% 62%;              /* 涨 */
+    --warning: 42 93% 46%;
+    --info: 354 52% 55%;
+
+    --chart-grid: 355 8% 15%;
+    --chart-text: 350 7% 59%;
+    --chart-axis: 355 8% 25%;
+  }
+
+  /* ---- 紫菀 · 明亮:灰紫纸底 + 干玫瑰紫,安静不甜 ---- */
+  .theme-ziwan {
+    --background: 320 8% 95%;          /* 灰紫纸底:中性带一点藕荷倾向 */
+    --foreground: 320 10% 14%;
+    --card: 320 10% 98%;
+    --card-foreground: 320 10% 14%;
+
+    --primary: 322 32% 36%;             /* 干玫瑰紫:白字约 6:1,灰调不甜 */
+    --primary-foreground: 0 0% 100%;
+    --accent: 318 30% 33%;
+    --accent-foreground: 0 0% 100%;
+
+    --muted: 320 7% 90%;
+    --muted-foreground: 320 7% 36%;
+    --destructive: 4 74% 45%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 320 7% 82%;
+
+    --success: 155 90% 24%;             /* 跌 */
+    --danger: 4 74% 45%;                /* 涨 */
+    --warning: 34 100% 30%;
+    --info: 322 32% 36%;
+
+    --chart-grid: 320 7% 88%;
+    --chart-text: 320 6% 38%;
+    --chart-axis: 320 7% 76%;
+  }
+
+  /* ---- 紫菀 · 黑暗:墨紫炭底,藕荷提亮 ---- */
+  .theme-ziwan.dark {
+    --background: 320 9% 8%;
+    --foreground: 320 9% 89%;
+    --card: 320 8% 11%;
+    --card-foreground: 320 9% 89%;
+
+    --primary: 320 35% 58%;             /* 藕荷:深字压藕荷约 5:1 */
+    --primary-foreground: 320 10% 9%;
+    --accent: 318 32% 54%;
+    --accent-foreground: 320 10% 9%;
+
+    --muted: 320 7% 15%;
+    --muted-foreground: 320 6% 63%;
+    --destructive: 359 87% 62%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 320 7% 19%;
+
+    --success: 151 71% 42%;             /* 跌 */
+    --danger: 359 87% 62%;              /* 涨 */
+    --warning: 42 93% 46%;
+    --info: 320 35% 58%;
+
+    --chart-grid: 320 7% 15%;
+    --chart-text: 320 6% 59%;
+    --chart-axis: 320 7% 25%;
   }
 
 @layer base {

@@ -36,11 +36,12 @@ test("侧栏两级：一级栏目固定顺序、二级收进组里、系统配�
   assert.match(read("verticals/finance/pages/Intel.tsx"), /navigate\(`\/intel\/\$\{key\}`\)/);
   assert.match(read("verticals/finance/pages/Signals.tsx"), /navigate\(`\/signals\/\$\{key\}`\)/);
   assert.match(read("verticals/finance/pages/Sectors.tsx"), /to=\{`\/sectors\/\$\{s\.key\}`\}/);
-  // 一级文字进第一个页面，并且总把二级弹开（之前用三角收起过的也弹开）；三角只展开 / 收起；展开状态按栏目记住，没点过就跟着当前页走
+  // 一级行 = 二级的开关（2026-12-12 Simon：开着点收起、关着点弹开，组外弹开时进总览页、已在组里只弹开不拽回去）；三角同语义不跳页；展开状态按栏目记住，没点过就跟着当前页走
   assert.match(layout, /const isOpen = \(s: NavSection\) => openGroups\[s\.label\] \?\? here\?\.section === s;/);
   assert.match(layout, /const groupKey = \(label: string\) => `vr-nav3-\$\{label\}`;/);
-  assert.match(layout, /const openGroup = \(s: NavSection\) => \{/, "点一级栏目弹开二级：openGroup 是独立开关，不改三角的收起语义");
-  assert.match(layout, /onClick=\{\(\) => \{ picked\(\); openGroup\(s\); \}\}/, "点一级栏目文字就弹开它的二级（收起过的也弹开）");
+  assert.match(layout, /const openGroup = \(s: NavSection\) => \{/, "弹开而不跳页：openGroup 只管「开」半边，「关」半边走 toggleGroup");
+  assert.match(layout, /if \(isOpen\(s\)\) \{ e\.preventDefault\(\); toggleGroup\(s\); return; \}/, "点一级行：开着就收起、留在当前页（不跳页也不关手机抽屉）");
+  assert.match(layout, /openGroup\(s\);\s*\n\s*if \(here\?\.section === s\) e\.preventDefault\(\);\s*\n\s*else picked\(\);/, "关着就弹开：已在组里只弹开，组外才跟 Link 进总览页");
   const toggle = layout.slice(layout.indexOf("const toggleGroup ="), layout.indexOf("};", layout.indexOf("const toggleGroup =")));
   assert.doesNotMatch(toggle, /setMobileOpen/, "手机抽屉里展开 / 收起组不关抽屉");
   // 侧栏收成图标时，点一级图标弹出二级；Escape 关掉并把焦点还给图标

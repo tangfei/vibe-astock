@@ -30,12 +30,12 @@ const SLOTS = [
   "border", "success", "danger", "warning", "info", "chart-grid", "chart-text", "chart-axis",
 ];
 
-test("风格族登记:六族、顺序固定、id 唯一、默认模式两暗四明、明暗双签齐全", () => {
-  assert.equal(THEMES.length, 6);
-  assert.deepEqual(THEMES.map((t) => t.id), ["moye", "dailan", "xuanzhi", "qingci", "yuebai", "xiangye"], "族顺序固定(与 index.css 块序、首屏 defaults 一致)");
+test("风格族登记:九族、顺序固定、id 唯一、默认模式四暗五明、明暗双签齐全", () => {
+  assert.equal(THEMES.length, 9);
+  assert.deepEqual(THEMES.map((t) => t.id), ["moye", "dailan", "xuanzhi", "qingci", "yuebai", "xiangye", "songyan", "jianghong", "ziwan"], "族顺序固定(与 index.css 块序、首屏 defaults 一致;12-12 加的三族排最后)");
   assert.equal(new Set(THEMES.map((t) => t.id)).size, THEMES.length, "id 不重复");
-  assert.equal(THEMES.filter((t) => t.defaultScheme === "dark").length, 2, "两族默认黑暗");
-  assert.equal(THEMES.filter((t) => t.defaultScheme === "light").length, 4, "四族默认明亮");
+  assert.equal(THEMES.filter((t) => t.defaultScheme === "dark").length, 4, "四族默认黑暗(松烟、紫菀 12-12 加入)");
+  assert.equal(THEMES.filter((t) => t.defaultScheme === "light").length, 5, "五族默认明亮(绛红 12-12 加入)");
   for (const t of THEMES) {
     assert.ok(t.label && t.blurb, `${t.id} 有名有描述`);
     for (const mode of ["light", "dark"] as const) {
@@ -190,7 +190,7 @@ test("跨文件同步:THEMES 名单 == 首屏 defaults == index.css 族块,每�
   assert.deepEqual(root, slotsOf(".theme-moye.dark"), ":root 与 .theme-moye.dark 逐字同值");
 });
 
-test("系统配置 → 品牌与外观:六族都看得见、恰好选中一个且是刚设的、明暗双签与模式切换在", async () => {
+test("系统配置 → 品牌与外观:九族都看得见、恰好选中一个且是刚设的、明暗双签与模式切换在", async () => {
   await withRenderer(async (r) => {
     const store = await r.load("/src/verticals/finance/hooks/useTheme.ts");
     store.setThemeId("qingci");
@@ -203,7 +203,7 @@ test("系统配置 → 品牌与外观:六族都看得见、恰好选中一个�
     assert.ok(text.includes("明亮") && text.includes("黑暗"), "模式切换两档可见");
     assert.ok(text.includes("立即生效"), "说清点一下就用、不用保存");
     assert.match(html, /role="radiogroup"/, "是一组单选");
-    assert.equal((html.match(/background:#/g) ?? []).length, 36, "六族 × 明暗双签 × 三格全部渲染");
+    assert.equal((html.match(/background:#/g) ?? []).length, 54, "九族 × 明暗双签 × 三格全部渲染");
 
     const checked = html.match(/aria-checked="true"/g) || [];
     assert.equal(checked.length, 1, "恰好选中一个");

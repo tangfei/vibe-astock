@@ -75,6 +75,31 @@ export const THEMES: ThemeDef[] = [
       dark: { bg: "#171512", card: "#1F1D19", accent: "#EEB82F" },
     },
   },
+  // 2026-12-12 加三族(Simon:有设计感、去 ai 味 —— 中性底都带一点倾向的色,不配紫罗兰白底那套默认感)
+  {
+    id: "songyan", label: "松烟", defaultScheme: "dark",
+    blurb: "松烟墨绿夜底 + 松青提亮,林间的安静;明亮侧是雾松纸底 + 深松绿",
+    swatch: {
+      light: { bg: "#F1F4F2", card: "#FAFCFB", accent: "#26644D" },
+      dark: { bg: "#101614", card: "#18201D", accent: "#52B48E" },
+    },
+  },
+  {
+    id: "jianghong", label: "绛红", defaultScheme: "light",
+    blurb: "绛红压暖纸底,庄重的阅读面;夜侧是绛墨炭 + 亮绯",
+    swatch: {
+      light: { bg: "#F6F2F1", card: "#FCFAFA", accent: "#8E3039" },
+      dark: { bg: "#171112", card: "#201718", accent: "#C75F6E" },
+    },
+  },
+  {
+    id: "ziwan", label: "紫菀", defaultScheme: "dark",
+    blurb: "紫菀灰紫夜底 + 藕荷提亮,安静不甜;明亮侧是灰紫纸底 + 干玫瑰紫",
+    swatch: {
+      light: { bg: "#F4F1F4", card: "#FBFAFB", accent: "#6E4468" },
+      dark: { bg: "#151115", card: "#1E181E", accent: "#A87BA0" },
+    },
+  },
 ];
 
 /** 认不出的 id（旧值、手改的坏值）一律回默认族，不抛错 */

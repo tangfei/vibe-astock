@@ -78,7 +78,8 @@ export function Layout() {
     setOpenGroups((prev) => ({ ...prev, [s.label]: next }));
     storageSet(groupKey(s.label), next ? "open" : "closed");
   };
-  /** 点一级栏目就把它弹开（之前用三角收起过的也弹开）；三角仍是独立的展开 / 收起开关。2026-12-11 Simon：点击就要弹开，收起后再点文字却不动是合理的反面 */
+  /** 弹开一个组而不跳页：行点击的「开」半边（已在组里时）、三角收起后的回弹都用它。
+      「关」半边走 toggleGroup。2026-12-12 Simon：一级行点击 = 二级开和关，不再只有三角能收 */
   const openGroup = (s: NavSection) => {
     setOpenGroups((prev) => (prev[s.label] === true ? prev : { ...prev, [s.label]: true }));
     storageSet(groupKey(s.label), "open");
@@ -235,8 +236,15 @@ export function Layout() {
     const rowHover = inSection ? "" : "group-hover:bg-muted/50 group-hover:text-foreground";
     return <div key={s.label}>
       <div className="group flex items-center">
-        {/* 一级文字进这组的总览页或第一个页面，并且总把它的二级弹开（三角收起过的也弹开）；三角是独立的展开 / 收起开关，不跳页 */}
-        <Link to={sectionHome(s)} aria-label={s.label} aria-describedby={describedBy} onClick={() => { picked(); openGroup(s); }}
+        {/* 一级行 = 二级的开关（Simon 2026-12-12）：开着点就收起、留在当前页；关着点就弹开，
+            还没进这组才跟 Link 去总览页，已在组里只弹开不拽回去；三角是独立开关，不跳页 */}
+        <Link to={sectionHome(s)} aria-label={s.label} aria-describedby={describedBy}
+          onClick={(e) => {
+            if (isOpen(s)) { e.preventDefault(); toggleGroup(s); return; }
+            openGroup(s);
+            if (here?.section === s) e.preventDefault();
+            else picked();
+          }}
           aria-current={s.overview && here?.page.to === s.overview.to ? "page" : undefined}
           data-section-active={inSection ? (open ? "open" : "closed") : undefined}
           className={cn(linkBase, "flex-1 gap-2.5 px-2.5 py-1.5", inSection ? "font-medium" : cn(idle, rowHover))}>
