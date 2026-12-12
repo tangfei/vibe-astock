@@ -12,6 +12,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { createApiServer, resolveToken, isLoopbackHost } from "../src/api.ts";
 import { ServiceError, assertArgs, chatSend, debateStart, fetchEndpoint, guidedToolTurn, ingestFiles, ledgerList, ledgerSnapshot, ledgerUpsert, getEvidence, getReport, knowledgeRecall, listEndpoints, listRuns, listTools, runToolRequest, redact, researchEnv, researchRuntimeEnv, researchStatus, safePath, startResearch, translateHeadlines, type ServiceContext, displayUrl } from "../src/service.ts";
 import { writeJson } from "../src/fsutil.ts";
+import { closeStore, closeAllStoresSync } from "../src/persist/db.ts";
 import { reserveResearch, readResearchControl, updateResearchControl } from "../src/research_control.ts";
 import { detectPython } from "../src/init.ts";
 import { addReport } from "../src/report_library.ts";
@@ -44,7 +45,7 @@ test("远程访问模式下页面不能修改 WorkBuddy 位置(保存会在这�
     assert.deepEqual(fs.readdirSync(dataRoot), [], "拒绝时不写任何文件");
     // 本机模式照常走参数检查
     await assert.rejects(setCodeBuddyLocation({ dataRoot }, 42, { PATH: "" }), (e: unknown) => e instanceof ServiceError && e.code === "bad_agent_path");
-  } finally { fs.rmSync(dataRoot, { recursive: true, force: true }); }
+  } finally { closeAllStoresSync(); fs.rmSync(dataRoot, { recursive: true, force: true }); }
 });
 
 test("研究失败状态提供固定恢复提示，未知码不透传磁盘自由文本", () => {
@@ -62,7 +63,7 @@ test("研究失败状态提供固定恢复提示，未知码不透传磁盘自�
     assert.equal(researchStatus(ctx, "failure-status").failure, null);
     writeJson(path.join(dir, "manifest.json"), { status: "complete", finished_at: "2026-09-06T01:00:00Z", failure_code: "quota" });
     assert.equal(researchStatus(ctx, "failure-status").failure, null);
-  } finally { fs.rmSync(ctx.dataRoot, { recursive: true, force: true }); }
+  } finally { closeAllStoresSync(); fs.rmSync(ctx.dataRoot, { recursive: true, force: true }); }
 });
 
 /** 假的 Claude Code CLI:记下 stdin(用户层)与参数(系统提示)后给出固定回答;用 CLAUDE_BIN 指过去 */
@@ -86,7 +87,7 @@ test("界面选定来源的辩论沿用内部材料上限，而不是普通消�
   const oldBin = process.env.CLAUDE_BIN;
   t.after(() => {
     if (oldBin === undefined) delete process.env.CLAUDE_BIN; else process.env.CLAUDE_BIN = oldBin;
-    fs.rmSync(root, { recursive: true, force: true });
+    closeAllStoresSync(); fs.rmSync(root, { recursive: true, force: true });
   });
   const ctx: ServiceContext = { repoRoot: REPO, dataRoot: root, python: PY, node: process.execPath };
   const cli = fakeClaudeCli(root, "资料不足，无法下结论。");
@@ -124,7 +125,7 @@ test("研究取消 HTTP 接口：拒绝无鉴权和多余字段，重复请求�
     assert.equal((await (await post({ run_id: "cancel-http" })).json()).status, "cancelled");
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
-    fs.rmSync(ctx.repoRoot, { recursive: true, force: true });
+    await dropCtx(ctx, ctx.repoRoot);
   }
 });
 
@@ -176,6 +177,12 @@ json.dump(env, open(os.path.join(out,'fetch',ep+'.json'),'w')); print(json.dumps
   return { repoRoot: repo, dataRoot, python: PY, node: process.execPath };
 }
 
+/** 收摊:先关库再删目录 —— 取数快照进了库(state.db),句柄不关 Windows 上 rmSync 会 EBUSY;没开过库时无害 */
+async function dropCtx(ctx: ServiceContext, target: string): Promise<void> {
+  await closeStore(ctx).catch(() => {});
+  fs.rmSync(target, { recursive: true, force: true });
+}
+
 test("普通工具仅继承取数基础环境，不继承模型 key 或 VRA 私密配置", async () => {
   const ctx = fakeCtx();
   const { runTool } = await import("../src/service.ts");
@@ -193,7 +200,7 @@ test("普通工具仅继承取数基础环境，不继承模型 key 或 VRA 私�
     for (const k of keys) assert.equal(result[k], false, `${k} 不属于普通工具环境`);
   } finally {
     keys.forEach((k, i) => { if (previous[i] === undefined) delete process.env[k]; else process.env[k] = previous[i]; });
-    fs.rmSync(ctx.repoRoot, { recursive: true, force: true });
+    await dropCtx(ctx, ctx.repoRoot);
   }
 });
 
@@ -219,7 +226,7 @@ test("工具只拿到自己声明的凭据变量:事件回看拿 SEC 联系方�
     assert.deepEqual(await runTool(ctx, "calc", {}), { sec: null }, "环境变量里有也不给没声明的工具");
   } finally {
     if (previous === undefined) delete process.env.VRA_SEC_CONTACT; else process.env.VRA_SEC_CONTACT = previous;
-    fs.rmSync(ctx.repoRoot, { recursive: true, force: true });
+    await dropCtx(ctx, ctx.repoRoot);
   }
 });
 
@@ -249,7 +256,7 @@ test("测试 PID 信号不得把空文件或零当作进程号", () => {
     }
     fs.writeFileSync(file, String(process.pid));
     assert.equal(readTestPid(file), process.pid);
-  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  } finally { closeAllStoresSync(); fs.rmSync(root, { recursive: true, force: true }); }
 });
 
 test("断开 /debate 取数请求会结束子进程，不继续取下一源或创建空辩论", async () => {
@@ -277,7 +284,7 @@ test("断开 /debate 取数请求会结束子进程，不继续取下一源或�
     if (pid) { try { process.kill(pid, "SIGKILL"); } catch { /* 已退出 */ } }
     server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));
-    fs.rmSync(ctx.repoRoot, { recursive: true, force: true });
+    await dropCtx(ctx, ctx.repoRoot);
   }
 });
 
@@ -330,7 +337,7 @@ test("断开 /debate/advance：后台默认与界面 API 来源都把取消传�
     model.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));
     await new Promise<void>(resolve => model.close(() => resolve()));
-    fs.rmSync(root, { recursive: true, force: true });
+    closeAllStoresSync(); fs.rmSync(root, { recursive: true, force: true });
   }
 });
 
@@ -419,7 +426,7 @@ test("研究列表兼容真实画像 extra.name，优先证据名称且不猜测
     assert.equal(listRuns(ctx).find(r => r.run_id === "r1")?.name, "腾讯控股", "坏名字跳过,看下一份");
     fs.rmSync(g); fs.rmSync(q);
     assert.equal(listRuns(ctx).find(r => r.run_id === "r1")?.name, null, "都没有就是不知道");
-  } finally { fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
+  } finally { closeAllStoresSync(); fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }  // 这条只读运行目录,不开库
 });
 
 test("报告与查看器只开放已结束且状态一致的运行，未校验草稿不经 HTTP 泄露且保留原件", async (t) => {
@@ -433,7 +440,7 @@ test("报告与查看器只开放已结束且状态一致的运行，未校验�
   fs.writeFileSync(path.join(dir, "viewer.html"), `<pre>${draft}</pre>`);
   const server = createApiServer(ctx, { token: TOKEN });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
-  t.after(async () => { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); });
+  t.after(async () => { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await dropCtx(ctx, ctx.repoRoot); });
   const base = `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}`;
   const headers = { Authorization: `Bearer ${TOKEN}`, Cookie: `${API_COOKIE}=${TOKEN}` };
   for (const patch of [
@@ -1141,7 +1148,7 @@ test("single-flight 取消只影响该订阅者;全部取消后可立即重试",
     const fresh = fetchEndpoint(ctx, req);
     assert.ok((await settled).every(r => r.status === "rejected"));
     assert.equal((await fresh).exit_code, 0, "旧任务收尾不能删除或取消新任务");
-  } finally { fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
+  } finally { await dropCtx(ctx, ctx.repoRoot); }
 });
 
 test("🔴 cache_only 没快照就报错,绝不偷偷联网", async () => {
@@ -1210,7 +1217,7 @@ test("普通对话通过所选本机订阅或模型 API 来源实际到达无工
   t.after(() => {
     if (oldBin === undefined) delete process.env.CLAUDE_BIN; else process.env.CLAUDE_BIN = oldBin;
     globalThis.fetch = oldFetch;
-    fs.rmSync(root, { recursive: true, force: true });
+    closeAllStoresSync(); fs.rmSync(root, { recursive: true, force: true });
   });
   const ctx: ServiceContext = { repoRoot: REPO, dataRoot: root, python: PY, node: process.execPath };
   const NO_TOOLS = /使用本轮实际提供的工具主动完成请求|list_endpoints/;
@@ -1311,7 +1318,7 @@ test("全局 direct 模式让普通对话与标题翻译走同一份已验证 AP
     assert.match(userOf(2), /"zh"/, "提示词里要真的带上字段定义");
   } finally {
     globalThis.fetch = oldFetch;
-    fs.rmSync(root, { recursive: true, force: true });
+    closeAllStoresSync(); fs.rmSync(root, { recursive: true, force: true });
   }
 });
 
@@ -1335,7 +1342,7 @@ test("🔴 直连资料问答只接受本轮真实 id 与页码", async () => {
     assert.deepEqual(ok.report_sources, [{ id: report.id, name: report.name, page: null }]);
   } finally {
     globalThis.fetch = oldFetch;
-    fs.rmSync(root, { recursive: true, force: true });
+    closeAllStoresSync(); fs.rmSync(root, { recursive: true, force: true });
   }
 });
 
@@ -1384,7 +1391,7 @@ test("全局 direct 模式在任何副作用前拒绝需要 Agent 的能力", as
     assert.equal(calc.result?.value, 20);
     assert.deepEqual(fs.readdirSync(root), [], "被拒绝的直连请求不能留下运行产物");
   } finally {
-    fs.rmSync(root, { recursive: true, force: true });
+    closeAllStoresSync(); fs.rmSync(root, { recursive: true, force: true });
   }
 });
 
@@ -1419,7 +1426,7 @@ test("Claude / CodeBuddy 业务入口保留参数与模式门控，不再因来�
     }
     assert.deepEqual(fs.readdirSync(root), [], "被拒绝的 Claude 请求不能留下运行产物");
   } finally {
-    fs.rmSync(root, { recursive: true, force: true });
+    closeAllStoresSync(); fs.rmSync(root, { recursive: true, force: true });
   }
 });
 
@@ -1466,6 +1473,6 @@ setInterval(()=>{},1000);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     if (oldBin === undefined) delete process.env.CLAUDE_BIN; else process.env.CLAUDE_BIN = oldBin;
-    fs.rmSync(root, { recursive: true, force: true });
+    closeAllStoresSync(); fs.rmSync(root, { recursive: true, force: true });
   }
 });

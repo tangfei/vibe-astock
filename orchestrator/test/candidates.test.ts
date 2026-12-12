@@ -17,6 +17,7 @@ import {
   type CandidateResult, type QuoteRow,
 } from "../src/finance/candidates.ts";
 import { METRICS as UI_METRICS, UNIVERSES as UI_UNIVERSES } from "../../web/src/verticals/finance/lib/candidates.ts";
+import { closeAllStoresSync } from "../src/persist/db.ts";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const PY = process.env.VRA_PYTHON ?? detectPython(REPO) ?? detectPython(path.join(REPO, "..")) ?? "python3";
@@ -160,7 +161,7 @@ test("指数成分:读落盘全表;raw_ref 不合法或文件没了就退回信�
     assert.deepEqual(indexMembers(ctx, env("raw/gone.json"), "mcp/default"), fallback);
     assert.deepEqual(indexMembers(ctx, env(name), "../outside"), fallback);
     assert.deepEqual(indexMembers(ctx, undefined, "mcp/default"), { members: [], total: null, as_of: null, full: false });
-  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  } finally { closeAllStoresSync(); fs.rmSync(root, { recursive: true, force: true }); }
 });
 
 // ── 整条链路:假取数器(读仓库根目录的 cfg.json,每次调用记一行 calls.log) ──
@@ -269,7 +270,7 @@ test("候选池:指数成分全表 → 每 50 只一批取行情 → 按代码�
     const text = JSON.stringify(r, null, 1);
     assert.equal(complianceGate(text).ok, true, JSON.stringify(complianceGate(text).hits.slice(0, 3)));
     assert.doesNotMatch(text, /推荐|买入|卖出|评级|目标价|排名|得分|score|rank/i);
-  } finally { fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
+  } finally { closeAllStoresSync(); fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
 });
 
 test("全部A股范围:名单取东财全市场行业分组(与云图同源),按代码去重排好;声明总数对不上写缺口;没取到写缺口、不假装没有股票", async () => {
@@ -289,14 +290,14 @@ test("全部A股范围:名单取东财全市场行业分组(与云图同源),按
     assert.deepEqual(r.rows.map((x) => x.symbol), ["600000", "600001", "600002"], "按代码排");
     assert.equal(ctx.calls().filter((c) => c.ep === "em_stock_industry_map").length, 1, "名单只取一次");
     assert.deepEqual(r.gaps, []);
-  } finally { fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
+  } finally { closeAllStoresSync(); fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
 
   const ctx2 = fakeCtx();
   try {
     ctx2.setCfg({ map_groups: groups, map_count: 9, quotes });
     const r = await run(ctx2, { universe: "all", pe_ttm_min: "0" });
     assert.ok(r.gaps.some((g) => g.includes("声明共 9 只,读到 3 只")), JSON.stringify(r.gaps));
-  } finally { fs.rmSync(ctx2.repoRoot, { recursive: true, force: true }); }
+  } finally { closeAllStoresSync(); fs.rmSync(ctx2.repoRoot, { recursive: true, force: true }); }
 
   const ctx3 = fakeCtx();
   try {
@@ -306,7 +307,7 @@ test("全部A股范围:名单取东财全市场行业分组(与云图同源),按
     assert.deepEqual(r.rows, [], "没取到就空着,不假装全市场没有股票");
     assert.ok(r.gaps.some((g) => /全部A股名单没取到/.test(g)), JSON.stringify(r.gaps));
     assert.deepEqual(quoteCalls(ctx3), [], "名单没取到就不打行情");
-  } finally { fs.rmSync(ctx3.repoRoot, { recursive: true, force: true }); }
+  } finally { closeAllStoresSync(); fs.rmSync(ctx3.repoRoot, { recursive: true, force: true }); }
 });
 
 test("候选池:「重新取数」只重取行情,不重取成分文件;不刷新时整条走缓存", async () => {
@@ -323,7 +324,7 @@ test("候选池:「重新取数」只重取行情,不重取成分文件;不刷�
     await run(ctx, { ...qy, refresh: "1" });
     assert.equal(ctx.calls().filter((c) => c.ep === "index_constituents").length, 1);
     assert.equal(quoteCalls(ctx).length, 6);
-  } finally { fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
+  } finally { closeAllStoresSync(); fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
 });
 
 test("候选池:一批行情没取到 → 那 50 只记缺数据、写进 gaps;没返回的只数单独写明", async () => {
@@ -339,7 +340,7 @@ test("候选池:一批行情没取到 → 那 50 只记缺数据、写进 gaps;�
     assert.equal(r.counts.missing, 51);
     assert.ok(r.gaps.includes("腾讯行情没取到 50 只(tencent HTTP 502 Bad Gateway)"), JSON.stringify(r.gaps));
     assert.ok(r.gaps.includes("腾讯行情没有返回 1 只:000100(代码可能已变更)"), JSON.stringify(r.gaps));
-  } finally { fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
+  } finally { closeAllStoresSync(); fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
 });
 
 test("候选池:几乎全都没有成交时,停牌那条记缺数据(开盘前);少数没有成交才算停牌", async () => {
@@ -355,7 +356,7 @@ test("候选池:几乎全都没有成交时,停牌那条记缺数据(开盘前);
     assert.equal(r2.counts.unmet, 2);
     assert.equal(r2.counts.met, 118);
     assert.ok(!r2.gaps.some((g) => /停牌/.test(g)));
-  } finally { fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
+  } finally { closeAllStoresSync(); fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
 });
 
 test("候选池:成分没取到、只读到前 30 只、只数对不上,都写进 gaps", async () => {
@@ -378,7 +379,7 @@ test("候选池:成分没取到、只读到前 30 只、只数对不上,都写�
     assert.deepEqual(r3.gaps, ["创业板指成分文件写的是 121 只,读到 120 只"]);
     assert.deepEqual(ctx.calls().filter((c) => c.ep === "index_constituents").map((c) => [c.sym, c.args]),
       [["000905", { provider: "csi" }], ["000852", { provider: "csi" }], ["399006", { provider: "cni" }]]);
-  } finally { fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
+  } finally { closeAllStoresSync(); fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
 });
 
 test("候选池:自选里的基金 / 债券、港股 / 美股不核对,写明原因;重复的只算一次", async () => {
@@ -399,7 +400,7 @@ test("候选池:自选里的基金 / 债券、港股 / 美股不核对,写明原
     assert.ok(pre.gaps.includes("这次行情里几乎都没有成交(开盘前或非交易时段),停牌这一条、成交额没法判断,记为缺数据"), JSON.stringify(pre.gaps));
     const empty = await run(ctx, { universe: "position", pe_ttm_max: "20" });
     assert.deepEqual([empty.rows, empty.gaps, empty.quotes.fetched_at], [[], [], null]);
-  } finally { fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
+  } finally { closeAllStoresSync(); fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
 });
 
 test("候选池:「我的持仓」按交易流水重放算(卖光的不算),没迁成流水的旧持有记录照样算", async () => {
@@ -413,7 +414,7 @@ test("候选池:「我的持仓」按交易流水重放算(卖光的不算),没�
     const r = await run(ctx, { universe: "position", pe_ttm_max: "20" });
     assert.deepEqual(r.rows.map((x) => x.symbol).sort(), ["600519", "601318"]);
     assert.equal(r.universe.size, 2);
-  } finally { fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
+  } finally { closeAllStoresSync(); fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
 });
 
 test("候选池:没有的范围、一个条件都没设、区间写错,都报参数错误且不联网", async () => {
@@ -425,5 +426,5 @@ test("候选池:没有的范围、一个条件都没设、区间写错,都报参
     await assert.rejects(() => run(ctx, { universe: "hs300", exclude_st: "0", exclude_halted: "true" }), bad);
     await assert.rejects(() => run(ctx, { universe: "hs300", pb_min: "3", pb_max: "1" }), bad);
     assert.equal(ctx.calls().length, 0);
-  } finally { fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
+  } finally { closeAllStoresSync(); fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
 });

@@ -14,6 +14,7 @@ import { SNAPSHOT_SCHEMA, snapshotKey } from "../src/snapshot.ts";
 import {
   ANN_MAX_AGE_MS, calibration, dueCriteria, factsFromAnnouncements, judgedList, sinceDay, verdictDue, verdictLabel, verdictMessage, verdictReview, type VerdictItem,
 } from "../src/finance/verdicts.ts";
+import { closeAllStoresSync } from "../src/persist/db.ts";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const TODAY = "2026-10-08";
@@ -24,7 +25,7 @@ const ann = (period: string, title: string) => ({ field: "announcement_title", v
 function withRoot(fn: (ctx: ServiceContext) => Promise<void>) {
   return async () => {
     const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), "vra-verdict-"));
-    try { await fn({ repoRoot: REPO, dataRoot, python: "false", node: process.execPath }); } finally { fs.rmSync(dataRoot, { recursive: true, force: true }); }
+    try { await fn({ repoRoot: REPO, dataRoot, python: "false", node: process.execPath }); } finally { closeAllStoresSync(); fs.rmSync(dataRoot, { recursive: true, force: true }); }
   };
 }
 

@@ -143,8 +143,9 @@ export function closeDigestMessage(page: PageResult, indices: unknown, day: stri
 
 async function closeDigest(j: JobContext): Promise<JobResult> {
   const [page, idx] = await Promise.all([
-    pageQuery(j.ctx, { query: "review", refresh: true, signal: j.signal }),
-    fetchEndpoint(j.ctx, { endpoint: "tx_quotes_batch", consistency: { mode: "fresh" }, signal: j.signal }).then((r) => r.envelope).catch(() => undefined),
+    // actor "schedule":定时任务的刷新也进刷新账本(谁刷的 = 界面的人或 "schedule")
+    pageQuery(j.ctx, { query: "review", refresh: true, signal: j.signal, actor: "schedule" }),
+    fetchEndpoint(j.ctx, { endpoint: "tx_quotes_batch", consistency: { mode: "fresh" }, signal: j.signal, actor: "schedule" }).then((r) => r.envelope).catch(() => undefined),
   ]);
   if (page.blocks.every((b) => b.status === "missing" || b.status === "failed") && !idx) throw new Error("复盘数据和指数都没取到");
   return { messages: [closeDigestMessage(page, idx, j.day)] };
@@ -254,7 +255,7 @@ async function watchChanges(j: JobContext): Promise<JobResult> {
   // 一批失败不影响别的批;失败的那几只照常列进「没取到行情」
   const batches: (typeof watch)[] = [];
   for (let i = 0; i < watch.length; i += QUOTE_BATCH) batches.push(watch.slice(i, i + QUOTE_BATCH));
-  const quoteEnvs = await pool(batches, 2, (b) => fetchEndpoint(j.ctx, { endpoint: "tx_quotes_batch", args: { codes: b.map((w) => quoteCodeOf(w.symbol)) }, consistency: { mode: "fresh" }, signal: j.signal })
+  const quoteEnvs = await pool(batches, 2, (b) => fetchEndpoint(j.ctx, { endpoint: "tx_quotes_batch", args: { codes: b.map((w) => quoteCodeOf(w.symbol)) }, consistency: { mode: "fresh" }, signal: j.signal, actor: "schedule" })
     .then((r) => r.envelope as Env).catch(() => undefined));
   const quoteOk = quoteEnvs.filter((e): e is Env => !!e && e.status !== "failed");
   const quotes = quoteOk.length ? { evidence: quoteOk.flatMap((e) => evs(e)) } : undefined;

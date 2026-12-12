@@ -14,6 +14,7 @@ import { CONTRIB_INDEXES, contributions, indexContrib } from "../src/finance/ind
 import { detectPython } from "../src/init.ts";
 import { ServiceError, type ServiceContext } from "../src/service.ts";
 import { listViews } from "../src/views.ts";
+import { closeAllStoresSync } from "../src/persist/db.ts";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const PY = process.env.VRA_PYTHON ?? detectPython(REPO) ?? detectPython(path.join(REPO, "..")) ?? "python3";
@@ -76,7 +77,7 @@ function fakeCtx(): ServiceContext & { setCfg(c: unknown): void; calls(): Call[]
     calls: () => { try { return fs.readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as Call); } catch { return []; } },
   };
 }
-const cleanup = (ctx: ServiceContext) => fs.rmSync(ctx.repoRoot, { recursive: true, force: true });
+const cleanup = (ctx: ServiceContext) => { closeAllStoresSync(); fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); };
 
 // ── 夹具:5 只成分(权重 40/25/20/10/5),丁停牌无报价,戊没在名单里核对前先都在 ──
 const WEIGHTS = {

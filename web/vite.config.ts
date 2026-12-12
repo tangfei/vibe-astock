@@ -5,7 +5,7 @@ import path from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type ProxyOptions } from "vite";
 import { apiTokenPath } from "./vite-token";
-import { remoteAccessMiddlewares } from "./remote-access";
+import { gateActor, gateRole, remoteAccessMiddlewares, type TokenVerifier } from "./remote-access";
 import { API_PORT, UI_PORT } from "./src/verticals/finance/lib/brand";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -15,7 +15,6 @@ const lan = process.env.VRA_LAN === "1";
 // 远程访问模式(scripts/start --remote，给云端 Agent 部署后发链接给使用者)：先打包，再由 vite preview 对外，
 // 每个请求都要过访问口令(见 remote-access.ts)。不把开发服务器直接暴露到公网。
 const remote = process.env.VRA_REMOTE === "1";
-const remoteGate = remote ? remoteAccessMiddlewares(process.env.VRA_ACCESS_TOKEN, { publicUrl: process.env.VRA_PUBLIC_URL || null }) : [];
 
 /** 启动器选好的端口经环境变量传进来（见 orchestrator/src/startup_ports.ts）；没给就用 brand 里的默认端口 */
 function envPort(name: string, fallback: number): number {
@@ -48,17 +47,54 @@ function apiToken(): string {
   return "";
 }
 
+/**
+ * 门上验邀请口令:问本机 API 的 /access/verify(2026-12-12 起内测用户带名字与角色进门)。
+ * 问不到(API 没起 / 超时 / 401)一律不认 —— 主口令在门本地比对,不受这里影响。
+ */
+const verifyInvite: TokenVerifier = async (token) => {
+  try {
+    const bearer = apiToken();
+    const r = await fetch(`http://127.0.0.1:${apiPort}/access/verify`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}) },
+      body: JSON.stringify({ token }),
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (!r.ok) return null;
+    const b = await r.json() as { ok?: unknown; actor?: unknown; role?: unknown };
+    return b.ok === true && typeof b.actor === "string" && b.actor !== ""
+      ? { ok: true, actor: b.actor, role: b.role === "admin" ? "admin" : "member" }
+      : null;
+  } catch {
+    return null;
+  }
+};
+
+// 门要晚于 apiPort / apiToken 定义(verifyInvite 请求时才读它们,构造 remoteGate 时就要拿到函数引用)
+const remoteGate = remote ? remoteAccessMiddlewares(process.env.VRA_ACCESS_TOKEN, { publicUrl: process.env.VRA_PUBLIC_URL || null, verify: remote ? verifyInvite : undefined }) : [];
+
 const apiProxy: Record<string, ProxyOptions> = {
   "/api": {
     target: `http://127.0.0.1:${apiPort}`,
     changeOrigin: false,
     rewrite: (p) => p.replace(/^\/api/, ""),
     configure(proxy) {
-      proxy.on("proxyReq", (proxyReq) => {
+      proxy.on("proxyReq", (proxyReq, req) => {
         // LAN / 远程请求已经通过前置同源检查，此处才归一化为后端认可的回环 Origin。
         if (lan || remote) proxyReq.setHeader("origin", `http://127.0.0.1:${uiPort}`);
-        // 访问 cookie 只给页面服务器看，不往后端带。
-        if (remote) proxyReq.removeHeader("cookie");
+        if (remote) {
+          // 访问 cookie 只给页面服务器看，不往后端带。
+          proxyReq.removeHeader("cookie");
+          // 身份走头:门验过后贴在请求上;名字是中文,HTTP 头只认 Latin-1 —— 百分号编码,后端解回来。
+          // 🔴 先删客户端自带的:不删的话朋友能伪造 x-vra-actor 顶掉别人的名字(甚至 admin)。
+          proxyReq.removeHeader("x-vra-actor");
+          proxyReq.removeHeader("x-vra-role");
+          const actor = gateActor(req);
+          if (actor) {
+            proxyReq.setHeader("x-vra-actor", encodeURIComponent(actor));
+            proxyReq.setHeader("x-vra-role", gateRole(req) === "admin" ? "admin" : "member");
+          }
+        }
         const token = apiToken();
         if (token) proxyReq.setHeader("Authorization", `Bearer ${token}`);
         // 后端 crossSiteReject 只接受本机 Origin;浏览器带的是 127.0.0.1:<页面端口>,本机、放行。

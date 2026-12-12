@@ -17,6 +17,7 @@ import {
   controllerStateOf, deepIndicatorsOf, DEFAULT_RULES, gatesOf, parseStrategyRules, regionClusterOf, scoresOf, strategyScreen,
   tier1GateStates, totalsOf, totalShown, verdictOfGates, type DeepBundle, type StockIndicators,
 } from "../src/finance/strategy_screen.ts";
+import { closeAllStoresSync } from "../src/persist/db.ts";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const PY = process.env.VRA_PYTHON ?? detectPython(REPO) ?? detectPython(path.join(REPO, "..")) ?? "python3";
@@ -380,7 +381,7 @@ test("整条链路:全过的排前并给满分口径;PE 不过的不深筛;前 N
     assert.match(r.etf_note, /561580/);
     assert.match(r.framing, /不是买卖建议/);
     assert.ok(r.sources.some((s) => s.includes("中债")));
-  } finally { fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
+  } finally { closeAllStoresSync(); fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
 });
 
 test("缺数据纪律:国债没取到 → 利差门槛与维度记缺数据并写缺口;分红历史失败 → 分红门槛缺数据", async () => {
@@ -400,7 +401,7 @@ test("缺数据纪律:国债没取到 → 利差门槛与维度记缺数据并�
     assert.ok(r.gaps.some((g) => /10 年国债收益率没取到/.test(g)), JSON.stringify(r.gaps));
     assert.ok(r.gaps.some((g) => /分红送转没取到/.test(g)));
     assert.equal(r.benchmark.bond_10y, null);
-  } finally { fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
+  } finally { closeAllStoresSync(); fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
 });
 
 test("深筛上限:行情层过的多于 deep_cap → 截断写缺口,被截住的记缺数据", async () => {
@@ -420,7 +421,7 @@ test("深筛上限:行情层过的多于 deep_cap → 截断写缺口,被截住�
     assert.equal(c.deep, false);
     assert.equal(c.gates.find((g) => g.id === "div_yield")!.state, "missing");
     assert.equal(c.verdict, "missing");
-  } finally { fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
+  } finally { closeAllStoresSync(); fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
 });
 
 test("从没分红是不满足不是缺数据;规则覆盖生效(pe_max 放宽、top_n、权重)", async () => {
@@ -448,7 +449,7 @@ test("从没分红是不满足不是缺数据;规则覆盖生效(pe_max 放宽�
     assert.equal(c.scores.find((s) => s.id === "spread")!.weight, 40);
     assert.deepEqual(r.top, ["600003"], "top_n=1");
     assert.equal(r.rules.top_n, 1);
-  } finally { fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
+  } finally { closeAllStoresSync(); fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
 });
 
 test("坏查询:范围不存在、规则不是 JSON、权重全 0 都报 bad_query", async () => {
@@ -458,5 +459,5 @@ test("坏查询:范围不存在、规则不是 JSON、权重全 0 都报 bad_que
     await assert.rejects(run(ctx, { universe: "nope" }), bad);
     await assert.rejects(run(ctx, { rules: "{坏" }), bad);
     await assert.rejects(run(ctx, { rules: JSON.stringify({ scoring: { weights: { spread: 0, valuation: 0, dividend: 0, cashflow: 0, reform: 0, region_liquidity: 0 } } }) }), bad);
-  } finally { fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
+  } finally { closeAllStoresSync(); fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
 });

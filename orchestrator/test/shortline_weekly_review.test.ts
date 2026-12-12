@@ -17,6 +17,7 @@ import {
 import { detectPython } from "../src/init.ts";
 import { ServiceError, ledgerInsertMany, ledgerList, type ServiceContext } from "../src/service.ts";
 import { listViews } from "../src/views.ts";
+import { closeAllStoresSync } from "../src/persist/db.ts";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const PY = process.env.VRA_PYTHON ?? detectPython(REPO) ?? detectPython(path.join(REPO, "..")) ?? "python3";
@@ -142,7 +143,7 @@ function fakeCtx(): ServiceContext & { setCfg(c: Cfg): void; calls(): Call[]; wr
       records: rs.map((r, i) => ({ id: `v${i}`, kind: "verification", created_at: r.updated_at, ...r })) })),
   };
 }
-const cleanup = (ctx: ServiceContext) => fs.rmSync(ctx.repoRoot, { recursive: true, force: true });
+const cleanup = (ctx: ServiceContext) => { closeAllStoresSync(); fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); };
 
 const K = ["2026-09-21", "2026-09-22", "2026-09-23", "2026-09-24", "2026-09-25", "2026-09-28", "2026-09-29", "2026-09-30", "2026-10-08", "2026-10-09"];
 const day = (lu: number, br: number) => ({ limit_up_count: lu, ladder_highest: 4, broken_rate: br, money_effect_median_ret: 1.5, loss_deep5_count: 6, promotion_rate: 0.25 });

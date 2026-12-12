@@ -12,6 +12,7 @@ import { eventCalendar } from "../src/finance/events.ts";
 import { heldFromLedger, replayTrades, tradeOf, type CostMethod, type Trade } from "../src/finance/holdings.ts";
 import { convertOne, holdingsAct, holdingsPerf, holdingsView, legacyAct } from "../src/finance/holdings_view.ts";
 import { createApiServer } from "../src/api.ts";
+import { closeAllStoresSync } from "../src/persist/db.ts";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 let n = 0;
@@ -209,7 +210,7 @@ test("台账:交易流水种类已注册;日期 / 类型必填,数量、比例�
       assert.throws(() => ledgerUpsert(ctx, { kind: "trade", record }), (e: unknown) => e instanceof ServiceError, JSON.stringify(record));
     }
     assert.equal(ledgerList(ctx, "trade").trade!.length, 1);
-  } finally { fs.rmSync(dataRoot, { recursive: true, force: true }); }
+  } finally { closeAllStoresSync(); fs.rmSync(dataRoot, { recursive: true, force: true }); }
 });
 
 test("事件日历:持有按流水重放算,卖光的只算自选;没迁的旧持有记录照样算持有", async () => {
@@ -223,13 +224,13 @@ test("事件日历:持有按流水重放算,卖光的只算自选;没迁的旧�
     ledgerUpsert(ctx, { kind: "position", record: { symbol: "601318", name: "中国平安", shares: 10, cost: 50 } });
     const r = await eventCalendar(ctx, { days: "30" }, new AbortController().signal, new Date("2026-10-08T09:00:00Z"));
     assert.deepEqual(r.symbols.map((s) => [s.symbol, s.name, s.origin]), [["300308", "中际旭创", ["持有"]], ["601318", "中国平安", ["持有"]], ["000858", "五粮液", ["自选"]]]);
-  } finally { fs.rmSync(dataRoot, { recursive: true, force: true }); }
+  } finally { closeAllStoresSync(); fs.rmSync(dataRoot, { recursive: true, force: true }); }
 });
 
 function withRoot(fn: (ctx: ServiceContext) => Promise<void>) {
   return async () => {
     const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), "vra-hold-"));
-    try { await fn({ repoRoot: REPO, dataRoot, python: "false", node: process.execPath }); } finally { fs.rmSync(dataRoot, { recursive: true, force: true }); }
+    try { await fn({ repoRoot: REPO, dataRoot, python: "false", node: process.execPath }); } finally { closeAllStoresSync(); fs.rmSync(dataRoot, { recursive: true, force: true }); }
   };
 }
 const NOW = new Date("2026-10-09T06:00:00Z"); // 新加坡 14:00

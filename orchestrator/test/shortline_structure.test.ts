@@ -12,6 +12,7 @@ import { followthrough, leadersOf, peakDrawdown, shortlineWeekly } from "../src/
 import { detectPython } from "../src/init.ts";
 import { ServiceError, ledgerInsertMany, type ServiceContext } from "../src/service.ts";
 import { listViews } from "../src/views.ts";
+import { closeAllStoresSync } from "../src/persist/db.ts";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const PY = process.env.VRA_PYTHON ?? detectPython(REPO) ?? detectPython(path.join(REPO, "..")) ?? "python3";
@@ -149,7 +150,7 @@ function fakeCtx(): ServiceContext & { setCfg(c: Cfg): void; calls(): Call[]; cl
     clearCalls: () => fs.rmSync(log, { force: true }),
   };
 }
-const cleanup = (ctx: ServiceContext) => fs.rmSync(ctx.repoRoot, { recursive: true, force: true });
+const cleanup = (ctx: ServiceContext) => { closeAllStoresSync(); fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); };
 const NOW = new Date("2026-10-10T08:00:00Z");
 const sig = () => new AbortController().signal;
 

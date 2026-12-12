@@ -5,10 +5,15 @@ import { isValidAccessToken } from "../orchestrator/src/access_token.ts";
 import { ACCESS_COOKIE } from "../orchestrator/src/brand.ts";
 
 /**
- * 远程访问模式(`scripts/start --remote`)的两道门,只装在对外的页面服务器上;本机模式与 VRA_LAN 不受影响。
+ * 远程访问模式(`scripts/start --remote`)的门,只装在对外的页面服务器上;本机模式与 VRA_LAN 不受影响。
  *
  * 1. 访问口令门:**每个请求**(页面、脚本、`/api`)都要带有效的访问 cookie。
+ *    口令有两种,都换成同一种 HttpOnly cookie:
+ *    - **主口令**(部署者自己,`--rotate-access` 前一直有效):门上本地比对,过了就是 owner / admin;
+ *    - **邀请口令**(2026-12-12 起管理员在系统配置页给内测用户发的):门上问本机 API 的 /access/verify
+ *      (注入的 verify,30 秒缓存),过了带上名字与角色 —— 代理把它们变成 x-vra-actor / x-vra-role 头给后端。
  *    分享链接 `/?access=<口令>` 换成 HttpOnly cookie 后 303 跳回去掉口令的同一地址。
+ *    没口令时给一张**登录页**(贴口令换 cookie),不再只是一句「去要链接」。
  *    SameSite=Lax:从聊天软件点开链接(跨站顶层跳转)能带上,别的网站发起的 POST / fetch 带不上。
  * 2. 来源校验:浏览器给了 Sec-Fetch-Site 就按它判(只认 same-origin / none;
  *    例外:从网页聊天 / 邮件点开链接是跨站的**整页打开**,GET/HEAD 且不是 /api 的放行);
@@ -23,6 +28,17 @@ export type Middleware = (req: IncomingMessage, res: ServerResponse, next: Next)
 
 export { ACCESS_COOKIE };
 export const ACCESS_PARAM = "access";
+
+/** API /access/verify 的回答:actor = "owner" 或用户名字;role 决定后端让不让管用户 / 看刷新账本 */
+export interface VerifyResult { ok: true; actor: string; role: "admin" | "member" }
+
+/** 门上注入的验口令函数(vite.config 接本机 API):回 null / 抛错 = 不认 */
+export type TokenVerifier = (token: string) => Promise<VerifyResult | null>;
+
+/** 门在请求上贴的身份;代理读它转成 x-vra-actor / x-vra-role 头(名字百分号编码,HTTP 头只认 Latin-1) */
+type Identified = IncomingMessage & { vraActor?: string; vraRole?: "admin" | "member" };
+export const gateActor = (req: IncomingMessage): string | undefined => (req as Identified).vraActor;
+export const gateRole = (req: IncomingMessage): "admin" | "member" | undefined => (req as Identified).vraRole;
 
 const digest = (value: string) => createHash("sha256").update(value, "utf8").digest();
 
@@ -41,27 +57,55 @@ function firstValue(value: string | string[] | undefined): string {
 
 const NO_STORE = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff" };
 
-const DENY_HTML = '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
-  + '<meta name="viewport" content="width=device-width,initial-scale=1"><title>需要访问链接</title>'
-  + '<style>body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;max-width:560px;margin:15vh auto;padding:0 20px;color:#1f2328;line-height:1.7}</style>'
-  + "</head><body><h1>需要访问链接</h1>"
-  + "<p>这个 Vibe AStock 页面只对拿到访问链接的人开放。请用部署者发给你的<strong>完整链接</strong>打开(链接里带 <code>access=…</code>)。</p>"
-  + "<p>以前能打开、现在打不开:多半是部署者换了新链接,请向对方要新的。</p></body></html>";
+/** 没口令时给的登录页:主口令 / 邀请口令都往这里贴,后端 /api/access/login 验过就种 cookie 再重开 */
+const LOGIN_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>需要访问链接或邀请口令</title>
+<style>body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;max-width:560px;margin:15vh auto;padding:0 20px;color:#1f2328;line-height:1.7}
+h1{font-size:22px}form{display:flex;gap:8px;margin:20px 0}input{flex:1;padding:10px 12px;border:1px solid #d0d7de;border-radius:8px;font-size:14px}
+button{padding:10px 18px;border:0;border-radius:8px;background:#0969da;color:#fff;font-size:14px;cursor:pointer}button:hover{background:#0860c9}
+#vra-msg{min-height:1.7em;color:#57606a;font-size:14px}.hint{color:#57606a;font-size:13px}code{background:#f6f8fa;padding:1px 5px;border-radius:4px}</style>
+</head><body><h1>需要访问链接或邀请口令</h1>
+<p>这个 Vibe AStock 页面只对拿到访问链接的人开放。把部署者发给你的<strong>完整链接里 <code>access=</code> 后面那串</strong>,或单独发给你的<strong>邀请口令</strong>贴进来。</p>
+<form id="vra-login"><input id="vra-token" type="password" autocomplete="off" spellcheck="false" placeholder="访问口令 / 邀请口令" aria-label="访问口令"><button type="submit">打开</button></form>
+<p id="vra-msg" role="status"></p>
+<p class="hint">以前能打开、现在打不开:多半是部署者换了新链接,请向对方要新的。</p>
+<script>
+(function () {
+  var f = document.getElementById("vra-login"), m = document.getElementById("vra-msg");
+  f.addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var t = document.getElementById("vra-token").value.trim();
+    if (!t) { m.textContent = "先把口令填上"; return; }
+    m.textContent = "验证中…";
+    fetch("/api/access/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: t }) })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (b) { return { r: r, b: b }; }); })
+      .then(function (x) {
+        if (x.r.ok && x.b.ok) { location.reload(); return; }
+        m.textContent = x.b.message || (x.r.status === 429 ? "尝试太频繁,请过一分钟再试" : "口令不对:向部署者要完整链接或邀请口令");
+      })
+      .catch(function () { m.textContent = "连不上后台,请让部署者检查一下服务"; });
+  });
+})();
+</script></body></html>`;
 
 function deny(req: IncomingMessage, res: ServerResponse): void {
   if (String(req.url ?? "").startsWith("/api/")) {
     res.writeHead(401, { ...NO_STORE, "Content-Type": "application/json; charset=utf-8" });
-    res.end(JSON.stringify({ error: "access_required", message: "访问链接无效或已失效:请用部署者发给你的完整链接重新打开页面。" }));
+    res.end(JSON.stringify({ error: "access_required", message: "访问链接无效或已失效:请用部署者发给你的完整链接重新打开页面,或在登录页贴入口令。" }));
     return;
   }
   res.writeHead(401, { ...NO_STORE, "Content-Type": "text/html; charset=utf-8" });
-  res.end(DENY_HTML);
+  res.end(LOGIN_HTML);
 }
 
 export interface AccessGateOptions {
   /** 部署者给的公网根地址(`--public-url`,经 VRA_PUBLIC_URL 传进来):是 https 就一律给 cookie 加 Secure */
   publicUrl?: string | null;
   maxAgeSec?: number;
+  /** 邀请口令的验证(vite.config 接本机 API 的 /access/verify):不注入就只认主口令 */
+  verify?: TokenVerifier;
+  /** 验过 / 验不过的缓存时长:同一口令 30 秒内不重复问 API(撤销最多晚一个窗口生效) */
+  verifyTtlMs?: number;
 }
 
 const LOOPBACK_HOST = /^(?:(?:[a-z0-9-]+\.)*localhost|127(?:\.\d{1,3}){3}|\[::1\])(?::\d+)?$/i;
@@ -89,25 +133,69 @@ export function createAccessGate(token: string, opts: AccessGateOptions = {}): M
   const maxAgeSec = opts.maxAgeSec ?? 30 * 24 * 3600;
   const expected = digest(token);
   const matches = (value: string | null) => value !== null && timingSafeEqual(digest(value), expected);
+  const verifyTtlMs = opts.verifyTtlMs ?? 30_000;
+  /** 邀请口令的验证结果缓存:token → 回答(没验过 / 验不过都缓存,30 秒内同一口令只问一次 API) */
+  const verified = new Map<string, { r: VerifyResult | null; at: number }>();
+
+  const checkInvite = async (value: string): Promise<VerifyResult | null> => {
+    if (!opts.verify) return null;
+    const hit = verified.get(value);
+    if (hit && Date.now() - hit.at < verifyTtlMs) return hit.r;
+    let r: VerifyResult | null = null;
+    try { r = await opts.verify(value); } catch { r = null; }
+    const out = r && r.ok ? r : null;
+    if (verified.size > 1000) verified.clear();
+    verified.set(value, { r: out, at: Date.now() });
+    return out;
+  };
+
+  /** 门验过后把身份贴在请求上;代理转成 x-vra-actor / x-vra-role 头给后端 */
+  const admit = (req: IncomingMessage, actor: string, role: "admin" | "member"): void => {
+    const g = req as Identified;
+    g.vraActor = actor;
+    g.vraRole = role;
+  };
+
+  /** 口令换 cookie:303 跳回去掉口令的同一地址(开头多个斜杠收成一个,只跳本站) */
+  const exchange = (req: IncomingMessage, res: ServerResponse, url: URL, value: string): void => {
+    url.searchParams.delete(ACCESS_PARAM);
+    const secure = requestIsHttps(req, opts.publicUrl);
+    const location = `/${url.pathname.replace(/^\/+/, "")}${url.search}`;
+    res.writeHead(303, {
+      ...NO_STORE,
+      "Set-Cookie": `${ACCESS_COOKIE}=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAgeSec}${secure ? "; Secure" : ""}`,
+      Location: location,
+    });
+    res.end();
+  };
+
   return (req, res, next) => {
     let url: URL;
     try { url = new URL(req.url ?? "/", "http://gate.invalid"); }
     catch { deny(req, res); return; }
+    // 登录页的表单直接 POST 后端换 cookie(后端有自己的暴力尝试闸门):不要求先有 cookie
+    if (url.pathname === "/api/access/login" && String(req.method ?? "GET").toUpperCase() === "POST") { next(); return; }
     if (url.searchParams.has(ACCESS_PARAM)) {
-      if (!matches(url.searchParams.get(ACCESS_PARAM))) { deny(req, res); return; }
-      url.searchParams.delete(ACCESS_PARAM);
-      const secure = requestIsHttps(req, opts.publicUrl);
-      // 开头多个斜杠会被浏览器当成「换一个网站」(//evil.example):收成一个,只跳本站
-      const location = `/${url.pathname.replace(/^\/+/, "")}${url.search}`;
-      res.writeHead(303, {
-        ...NO_STORE,
-        "Set-Cookie": `${ACCESS_COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAgeSec}${secure ? "; Secure" : ""}`,
-        Location: location,
-      });
-      res.end();
+      const value = String(url.searchParams.get(ACCESS_PARAM) ?? "");
+      if (matches(url.searchParams.get(ACCESS_PARAM))) { exchange(req, res, url, token); return; }
+      // 邀请口令:问 API(30 秒缓存);合格才换 cookie —— 值先过字符集检查,拼进 Set-Cookie 没有注入面
+      if (opts.verify && isValidAccessToken(value)) {
+        return checkInvite(value).then((r) => {
+          if (r) { admit(req, r.actor, r.role); exchange(req, res, url, value); }
+          else deny(req, res);
+        }).catch(() => deny(req, res));
+      }
+      deny(req, res);
       return;
     }
-    if (matches(cookieValue(req, ACCESS_COOKIE))) { next(); return; }
+    const cookie = cookieValue(req, ACCESS_COOKIE);
+    if (matches(cookie)) { admit(req, "owner", "admin"); next(); return; }
+    if (opts.verify && cookie !== null && isValidAccessToken(cookie)) {
+      return checkInvite(cookie).then((r) => {
+        if (r) { admit(req, r.actor, r.role); next(); }
+        else deny(req, res);
+      }).catch(() => deny(req, res));
+    }
     deny(req, res);
   };
 }
@@ -156,9 +244,9 @@ export function createRemoteOriginGuard(): Middleware {
 }
 
 /** 远程模式要装的中间件(按顺序:先口令、再来源);口令不合格当场失败,不留一个没门的公网页面 */
-export function remoteAccessMiddlewares(token: string | undefined, opts: { publicUrl?: string | null } = {}): Middleware[] {
+export function remoteAccessMiddlewares(token: string | undefined, opts: { publicUrl?: string | null; verify?: TokenVerifier } = {}): Middleware[] {
   if (!isValidAccessToken(token)) {
     throw new Error("远程访问模式缺少有效的访问口令:请用 scripts/start --remote 启动(或设 VRA_ACCESS_TOKEN,至少 32 位,只能用字母、数字、- 和 _)");
   }
-  return [createAccessGate(token, { publicUrl: opts.publicUrl }), createRemoteOriginGuard()];
+  return [createAccessGate(token, { publicUrl: opts.publicUrl, verify: opts.verify }), createRemoteOriginGuard()];
 }

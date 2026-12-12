@@ -13,6 +13,7 @@ import { ServiceError, type ServiceContext } from "../src/service.ts";
 import { listViews } from "../src/views.ts";
 import { TIMING_LABEL, earningsBrief, parseAppoint, parseForecasts, timingOf, yahooBars } from "../src/finance/earnings_brief.ts";
 import { TIMING_LABEL as UI_TIMING_LABEL } from "../../web/src/verticals/finance/lib/earningsBrief.ts";
+import { closeAllStoresSync } from "../src/persist/db.ts";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const PY = process.env.VRA_PYTHON ?? detectPython(REPO) ?? detectPython(path.join(REPO, "..")) ?? "python3";
@@ -138,7 +139,7 @@ function fakeCtx(): ServiceContext & { setCfg(c: Record<string, unknown>): void;
   };
 }
 const run = (ctx: ServiceContext, query: Record<string, string>, now: string) => earningsBrief(ctx, query, new AbortController().signal, new Date(now));
-const cleanup = (ctx: ServiceContext) => fs.rmSync(ctx.repoRoot, { recursive: true, force: true });
+const cleanup = (ctx: ServiceContext) => { closeAllStoresSync(); fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); };
 const near = (a: number | null | undefined, b: number) => assert.ok(a !== null && a !== undefined && Math.abs(a - b) < 1e-9, `${a} ≠ ${b}`);
 
 const appoint = (name: string, period: string, actual: string | null, extra: Record<string, unknown> = {}) =>

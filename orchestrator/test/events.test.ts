@@ -11,6 +11,7 @@ import { listViews, runView } from "../src/views.ts";
 import {
   CN_MAX, addDays, disclosureEvents, dividendEvents, earningsEvents, eventCalendar, isCnFundOrBond, ledgerEvents, lockupEvents, macroEvents, quoteNames, reportName,
 } from "../src/finance/events.ts";
+import { closeAllStoresSync } from "../src/persist/db.ts";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const name = (s: string) => ({ "600519": "贵州茅台", "300308": "中际旭创", AAPL: "苹果" } as Record<string, string>)[s] ?? "";
@@ -165,6 +166,6 @@ test("整合:来源全取不到时每一项都进 gaps,台账照常出;港股如
     assert.ok(r3.gaps.includes(`A 股只查了前 ${CN_MAX} 只(持有优先),另有 3 只没查`), r3.gaps.filter((g) => g.startsWith("A 股")).join());
     assert.ok(r3.gaps.some((g) => g.startsWith("中际旭创 300308 预约披露")), "持有的排在前面,一定被查到");
   } finally {
-    fs.rmSync(dataRoot, { recursive: true, force: true });
+    closeAllStoresSync(); fs.rmSync(dataRoot, { recursive: true, force: true });
   }
 });

@@ -14,6 +14,7 @@ import { listViews } from "../src/views.ts";
 import { SNAPSHOT_SCHEMA, snapshotKey } from "../src/snapshot.ts";
 import { TIERS, TIERS_SOURCE, buildTiers, parsePool, parseReasons, reviewTiers, sealTime, tierOf, type ZtStock } from "../src/finance/review_tiers.ts";
 import { TIERS as UI_TIERS } from "../../web/src/verticals/finance/lib/reviewTiers.ts";
+import { closeAllStoresSync } from "../src/persist/db.ts";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const PY = process.env.VRA_PYTHON ?? detectPython(REPO) ?? detectPython(path.join(REPO, "..")) ?? "python3";
@@ -159,7 +160,7 @@ const run = (ctx: ServiceContext, query: Record<string, string>, now: string) =>
 const zt = (c: string, hybk: string, lbc = 1, n = `股${c}`): Row => ({ c, n, hybk, lbc });
 const many = (prefix: string, hybk: string, k: number) => Array.from({ length: k }, (_, i) => zt(`${prefix}${String(i).padStart(2, "0")}`, hybk));
 const eps = (calls: Call[], ep: string) => calls.filter((c) => c.ep === ep);
-const cleanup = (ctx: ServiceContext) => fs.rmSync(ctx.repoRoot, { recursive: true, force: true });
+const cleanup = (ctx: ServiceContext) => { closeAllStoresSync(); fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); };
 
 test("视图已注册;日期必须是真实的 YYYY-MM-DD,refresh 只认 1", async () => {
   assert.ok(listViews().some((v) => v.id === "review_tiers" && v.label === "涨停分档"));

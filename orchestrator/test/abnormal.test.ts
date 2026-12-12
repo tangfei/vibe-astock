@@ -15,6 +15,7 @@ import {
   abnormalLines, abnormalWatch, BOARD_RULES, boardOf, critRatio, klineBars, proximity, RULE_SOURCE,
   type AbnormalResult, type AbnormalRow, type Bar, type Crit, type Proximity,
 } from "../src/finance/abnormal.ts";
+import { closeAllStoresSync } from "../src/persist/db.ts";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const PY = process.env.VRA_PYTHON ?? detectPython(REPO) ?? detectPython(path.join(REPO, "..")) ?? "python3";
@@ -218,7 +219,7 @@ test("日 K 全表:只读本次 raw/ 下的落盘文件;日期 / 收盘价不合
     assert.deepEqual(klineBars(ctx, env(name), "../outside"), []);
     assert.deepEqual(klineBars(ctx, env("raw/other_1.json"), "mcp/default"), []);
     assert.deepEqual(klineBars(ctx, undefined, "mcp/default"), []);
-  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  } finally { closeAllStoresSync(); fs.rmSync(root, { recursive: true, force: true }); }
 });
 
 // ── 整条链路:假取数器(读仓库根目录的 cfg.json,每次调用记一行 calls.log) ──
@@ -283,7 +284,7 @@ test("视图已注册;refresh 只认 1", async () => {
     // 自选为空:什么都不取,也不写「换手率那条没算」
     const empty = await run(ctx);
     assert.deepEqual([empty.rows, empty.gaps, empty.as_of, empty.intraday, ctx.calls()], [[], [], null, false, []]);
-  } finally { fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
+  } finally { closeAllStoresSync(); fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
 });
 
 test("异动接近度:按板块取基准指数,逐只推算;不适用、没取到、停牌、新股都如实写明", async () => {
@@ -333,7 +334,7 @@ test("异动接近度:按板块取基准指数,逐只推算;不适用、没取�
     assert.equal(complianceGate(JSON.stringify(r)).ok, true);
     // 收盘前:最后一根是今天 ⇒ 盘中估算
     assert.equal((await run(ctx, {}, "2026-10-08T02:00:00Z")).intraday, true);
-  } finally { fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
+  } finally { closeAllStoresSync(); fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
 });
 
 test("自选里没有沪深主板时,不写换手率那条", async () => {
@@ -345,7 +346,7 @@ test("自选里没有沪深主板时,不写换手率那条", async () => {
     const r = await run(ctx);
     assert.deepEqual(r.gaps, ["港股 / 美股 腾讯控股 00700.HK:不适用 A 股的异常波动标准"]);
     assert.equal(r.rows[0]!.result!.level, 0);
-  } finally { fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
+  } finally { closeAllStoresSync(); fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
 });
 
 const crit = (days: number, up: number | null, down: number | null, limit: [number, number], reached: "up" | "down" | null = null): Crit => ({ days, up, down, limit, reached });

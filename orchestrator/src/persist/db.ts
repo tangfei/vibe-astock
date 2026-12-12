@@ -10,7 +10,9 @@
  *   (TEXT PRIMARY KEY、ON CONFLICT … DO UPDATE 都支持;占位符不同:SQLite 用 ?、PG 用 $1)。
  * - 第一个住户是 settings 表(key-value):vr-theme(主题 id)等安装级默认值;
  *   浏览器里的按浏览器覆盖仍走 localStorage(web 侧 useTheme:本地选择优先,没有才跟安装级)。
- * - 只存设置类小字符串,不存运行产物(那些各有自己的磁盘契约)。
+ * - 2026-12-12 起还有三位住户:beta_users(内测用户的邀请口令哈希,明文口令不落库)、
+ *   refresh_log(谁刷新了 = 共享入库的账)、view_snapshots(取数快照入库,跨重启存活)。
+ * - 配置与小账本进库;大运行产物(研究运行、上传资料)仍各走自己的磁盘契约,不塞进库。
  * - 切后端不搬数据:两边的 settings 各自独立(切过去等于安装级默认从头记,页面不受影响)。
  */
 import fs from "node:fs";
@@ -31,6 +33,38 @@ export const MIGRATIONS: Migration[] = [
             updated_at TEXT NOT NULL
           );`,
   },
+  {
+    // 内测用户管理(2026-12-12):口令只存哈希;刷新记录归到具体的人(谁刷新了 = 共享入库的账)。
+    // role:admin 能管用户与看刷新账本,member 只能刷数(2026-12-12 Simon:用户分管理员和普通用户)
+    version: 2,
+    sql: `CREATE TABLE IF NOT EXISTS beta_users (
+            id           TEXT PRIMARY KEY,
+            token_hash   TEXT NOT NULL UNIQUE,
+            display_name TEXT NOT NULL,
+            role         TEXT NOT NULL DEFAULT 'member',
+            revoked      INTEGER NOT NULL DEFAULT 0,
+            created_at   TEXT NOT NULL,
+            last_seen_at TEXT
+          );
+          CREATE TABLE IF NOT EXISTS refresh_log (
+            id         TEXT PRIMARY KEY,
+            actor      TEXT NOT NULL,
+            endpoint   TEXT NOT NULL,
+            outcome    TEXT NOT NULL,
+            created_at TEXT NOT NULL
+          );
+          CREATE INDEX IF NOT EXISTS refresh_log_created_idx ON refresh_log (created_at);`,
+  },
+  {
+    // 取数快照入库(2026-12-12):页面打开读上次结果的那份数据进库,跨重启存活、可查询;
+    // 旧的 .local/snapshots/ 文件在第一次用到时一次性搬进来(搬完文件层不再是来源)
+    version: 3,
+    sql: `CREATE TABLE IF NOT EXISTS view_snapshots (
+            key        TEXT PRIMARY KEY,
+            payload    TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+          );`,
+  },
 ];
 
 const SCHEMA_MIGRATIONS_SQL = `CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -38,15 +72,27 @@ const SCHEMA_MIGRATIONS_SQL = `CREATE TABLE IF NOT EXISTS schema_migrations (
             applied_at TEXT NOT NULL
           )`;
 
-/** 打开并跑完迁移的后端实例:三个入口都是异步的(PG 天生异步;SQLite 侧把同步调用包成 Promise) */
+/** 打开并跑完迁移的后端实例:入口都是异步的(PG 天生异步;SQLite 侧把同步调用包成 Promise) */
 interface Store {
   all(): Promise<Record<string, string>>;
   get(key: string): Promise<string | null>;
   set(key: string, value: string): Promise<void>;
+  /** 跑一条查询、回所有行(SQLite 原生 ?;PG 侧自动换成 $n) */
+  rows(sql: string, params?: unknown[]): Promise<Record<string, unknown>[]>;
+  /** 跑一条写入,不回行 */
+  run(sql: string, params?: unknown[]): Promise<void>;
   close(): Promise<void>;
 }
 
+/** ? 占位符换成 $1..$n(PG 的写法);SQLite 认 ? ,原样用 */
+function pgSql(sql: string): string {
+  let i = 0;
+  return sql.replace(/\?/g, () => `$${++i}`);
+}
+
 const stores = new Map<string, Promise<Store>>();
+/** 已经打开的实例(closeAllStoresSync 要同步拿到句柄):openStore 解出后加入,close 系列移除 */
+const opened = new Set<Store>();
 
 function pgUrl(): string | null {
   const u = process.env.VRA_PG_URL?.trim();
@@ -90,6 +136,12 @@ function openSqliteStore(dataRoot: string): Store {
         "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) " +
         "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
       ).run(key, value, new Date().toISOString());
+    },
+    async rows(sql, params = []) {
+      return db.prepare(sql).all(...(params as never[])) as Record<string, unknown>[];
+    },
+    async run(sql, params = []) {
+      db.prepare(sql).run(...(params as never[]));
     },
     async close() {
       db.close();
@@ -144,6 +196,13 @@ async function openPgStore(url: string): Promise<Store> {
         [key, value, new Date().toISOString()],
       );
     },
+    async rows(sql, params = []) {
+      const { rows: out } = await pool.query(pgSql(sql), params);
+      return out as Record<string, unknown>[];
+    },
+    async run(sql, params = []) {
+      await pool.query(pgSql(sql), params);
+    },
     async close() {
       await pool.end();
     },
@@ -159,10 +218,12 @@ export async function openStore(ctx: { dataRoot: string }): Promise<Store> {
     hit = pg ? openPgStore(pg) : (async (): Promise<Store> => openSqliteStore(ctx.dataRoot))();
     stores.set(key, hit);
   }
-  return hit.catch((e: unknown) => {
+  const store = await hit.catch((e: unknown) => {
     stores.delete(key); // 打开失败不进缓存:下次(比如 pg 刚起来)重新开
     throw e;
   });
+  opened.add(store);
+  return store;
 }
 
 /** 关掉并丢缓存(测试重开库用;生产一路复用连接) */
@@ -171,7 +232,26 @@ export async function closeStore(ctx: { dataRoot: string }): Promise<void> {
   const key = pg ? `pg:${pg}` : `sqlite:${path.join(ctx.dataRoot, "state.db")}`;
   const hit = stores.get(key);
   stores.delete(key);
-  if (hit) await (await hit).close();
+  if (hit) {
+    const store = await hit;
+    opened.delete(store);
+    await store.close();
+  }
+}
+
+/**
+ * 同步关掉所有已打开的库。🔴 Windows 上 state.db 还被 SQLite 握着句柄时 `rmSync` 临时目录会 EBUSY ——
+ * 测试清理先调这个再删目录(同步函数,finally / 同步测试体里都能用)。
+ * SQLite 的 close 本来就是同步的;PG 的 close 是网络收尾,fire-and-forget,不占文件。
+ * 生产不在中途调:连接一路复用,进程退出自然释放。
+ */
+export function closeAllStoresSync(): void {
+  const all = [...opened];
+  opened.clear();
+  stores.clear();
+  for (const store of all) {
+    try { void store.close().catch(() => { /* 已经坏了就丢 */ }); } catch { /* 同上 */ }
+  }
 }
 
 /** 全部安装级设置;没设过的键不出现 */

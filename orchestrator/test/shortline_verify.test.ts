@@ -14,6 +14,7 @@ import { detectPython } from "../src/init.ts";
 import type { LedgerRecord } from "../src/ledger.ts";
 import { ServiceError, ledgerList, type ServiceContext } from "../src/service.ts";
 import { listViews } from "../src/views.ts";
+import { closeAllStoresSync } from "../src/persist/db.ts";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const PY = process.env.VRA_PYTHON ?? detectPython(REPO) ?? detectPython(path.join(REPO, "..")) ?? "python3";
@@ -182,7 +183,7 @@ function fakeCtx(): ServiceContext & { setCfg(c: Cfg): void; calls(): Call[]; wr
       records: rs.map((r, i) => ({ id: `v${i}`, kind: "verification", created_at: r.updated_at ?? "2026-09-01T20:00:00.000+08:00", updated_at: "2026-09-01T20:00:00.000+08:00", ...r })) })),
   };
 }
-const cleanup = (ctx: ServiceContext) => fs.rmSync(ctx.repoRoot, { recursive: true, force: true });
+const cleanup = (ctx: ServiceContext) => { closeAllStoresSync(); fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); };
 const run = (ctx: ServiceContext, q: Record<string, string>, now: string) => shortlineVerify(ctx, q, new AbortController().signal, new Date(now));
 const act = (ctx: ServiceContext, body: Record<string, unknown>, now: string) => shortlineVerifyAct(ctx, body, new AbortController().signal, new Date(now));
 const day = (lu: number, br = 0.2) => ({ limit_up_count: lu, ladder_highest: 5, broken_rate: br, money_effect_median_ret: 1.0, loss_deep5_count: 5, promotion_rate: 0.25 });

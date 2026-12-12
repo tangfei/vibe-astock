@@ -21,6 +21,7 @@ import { computeExcursion, eligibility, excursionSummary, settledFetch, type Exc
 import { MIN_PER_VERSION, modeChanged, modesPerformance, versionAt, type ModeCard, type ModeVersion } from "../src/finance/journal/modes.ts";
 import type { JournalRow } from "../src/finance/journal/rows.ts";
 import { journalAct, journalExcursion, journalView, type JournalView } from "../src/finance/journal/view.ts";
+import { closeAllStoresSync } from "../src/persist/db.ts";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const PY = process.env.VRA_PYTHON ?? detectPython(REPO) ?? detectPython(path.join(REPO, "..")) ?? "python3";
@@ -124,7 +125,7 @@ test("模式卡业绩:按入场日落在哪个版本分段,归属看当时那版
 function withRoot(fn: (ctx: ServiceContext) => Promise<void>) {
   return async () => {
     const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), "vra-journal-review-"));
-    try { await fn({ repoRoot: REPO, dataRoot, python: "false", node: process.execPath }); } finally { fs.rmSync(dataRoot, { recursive: true, force: true }); }
+    try { await fn({ repoRoot: REPO, dataRoot, python: "false", node: process.execPath }); } finally { closeAllStoresSync(); fs.rmSync(dataRoot, { recursive: true, force: true }); }
   };
 }
 const NOW = new Date("2026-10-09T06:00:00Z"); // 北京时间 10-09 14:00
@@ -296,7 +297,7 @@ function fakeCtx(): ServiceContext & { setCfg(c: Cfg): void; calls(): Call[] } {
     calls: () => { try { return fs.readFileSync(path.join(repo, "calls.log"), "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as Call); } catch { return []; } },
   };
 }
-const cleanup = (ctx: ServiceContext) => fs.rmSync(ctx.repoRoot, { recursive: true, force: true });
+const cleanup = (ctx: ServiceContext) => { closeAllStoresSync(); fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); };
 const fill = (symbol: string, type: string, date: string, shares: number, price: number, extra: Record<string, unknown> = {}) => ({ symbol, type, date, shares, price, fee: 5, ...extra });
 
 /**

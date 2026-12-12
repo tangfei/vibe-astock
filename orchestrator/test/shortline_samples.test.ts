@@ -11,6 +11,7 @@ import { SEAL_UNKNOWN, STRATEGIES, dayContext, entryScore, regimeCuts, regimeOf,
 import { detectPython } from "../src/init.ts";
 import { ServiceError, type ServiceContext } from "../src/service.ts";
 import { listViews } from "../src/views.ts";
+import { closeAllStoresSync } from "../src/persist/db.ts";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const PY = process.env.VRA_PYTHON ?? detectPython(REPO) ?? detectPython(path.join(REPO, "..")) ?? "python3";
@@ -146,7 +147,7 @@ function fakeCtx(): ServiceContext & { setCfg(c: Cfg): void; calls(): Call[] } {
     calls: () => { try { return fs.readFileSync(path.join(repo, "calls.log"), "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as Call); } catch { return []; } },
   };
 }
-const cleanup = (ctx: ServiceContext) => fs.rmSync(ctx.repoRoot, { recursive: true, force: true });
+const cleanup = (ctx: ServiceContext) => { closeAllStoresSync(); fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); };
 const run = (ctx: ServiceContext, q: Record<string, string>, now = "2026-10-10T08:00:00Z") => shortlineSamples(ctx, q, new AbortController().signal, new Date(now));
 // 9 月 14 日起 15 个交易日(跳过周末与国庆)
 const K = ["2026-09-14", "2026-09-15", "2026-09-16", "2026-09-17", "2026-09-18", "2026-09-21", "2026-09-22", "2026-09-23", "2026-09-24", "2026-09-25",

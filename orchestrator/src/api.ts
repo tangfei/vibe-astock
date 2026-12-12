@@ -5,6 +5,9 @@
  * 用法:node orchestrator/src/api.ts [--port <API_PORT,见 brand.ts>] [--host 127.0.0.1]
  * 路由:GET /endpoints[?layer=&market=&q=]  POST /fetch {endpoint, symbol?, args?, session?}  POST /research {symbol, market?, stages?, endpoints?, knowledge?}
  *      GET /runs  GET /runs/:id/status|manifest|report|evidence[?field=&q=]|viewer  GET /knowledge/:market/:symbol  GET /health
+ *      内测用户与刷新账本(2026-12-12):POST /access/verify|/access/login(页面服务器的门 / 登录页调,回 actor 与 role);
+ *      GET /access/me、GET /access/users|/access/refresh-log、POST /access/users|/access/users/:id/revoke|:id/role(只认管理员:门附的 x-vra-role = admin,直连按部署者本人算)。
+ *      显式刷新(refresh)按 actor 记一行刷新账本:界面刷新由代理附 x-vra-actor,定时任务传 "schedule"。
  * 薄 UI(M4):GET /login?token=<token> 用 token 换 HttpOnly+SameSite=Strict Cookie 并跳 /ui;GET /ui(运行列表)/ GET /ui/runs/:id(报告 + 查看器链接)。
  *      Cookie 只对白名单只读 GET 有效(COOKIE_GET_ROUTES:/ui、/ui/runs/:id、/runs、/runs/:id/viewer|report|status);其余 GET 与所有 POST 只认 Bearer(防 CSRF);所有响应带 SECURITY_HEADERS。
  */
@@ -33,7 +36,9 @@ import "./finance/register_tasks.ts";
 import "./branding.ts";
 import { VIEWER_CSP } from "./viewer.ts";
 import { loadSavedAgentPaths } from "./local_agent_runtime.ts";
-import { API_COOKIE, API_PORT, PRODUCT_NAME } from "./brand.ts";
+import { ACCESS_COOKIE, API_COOKIE, API_PORT, PRODUCT_NAME } from "./brand.ts";
+import { isValidAccessToken } from "./access_token.ts";
+import { createBetaUser, listBetaUsers, listRefreshLog, loginRateLimited, logRefresh, revokeBetaUser, setBetaUserRole, verifyAccessToken } from "./persist/access_users.ts";
 
 function send(res: http.ServerResponse, code: number, body: unknown, type = "application/json; charset=utf-8", htmlCsp = HTML_CSP): void {
   const data = typeof body === "string" ? body : JSON.stringify(body);
@@ -146,6 +151,43 @@ function cookieToken(req: http.IncomingMessage): string | null {
   return m ? m[1] : null;
 }
 
+// ---- 内测用户与刷新账本(2026-12-12)----
+
+/** 访问 cookie 的寿命:30 天,与页面服务器的口令门同值(见 web/remote-access.ts) */
+const ACCESS_COOKIE_MAX_AGE_SECONDS = 30 * 24 * 3600;
+
+/**
+ * 这次请求是谁:页面服务器的门 / 代理带上 `x-vra-actor`(主口令 = "owner",邀请口令 = 用户的名字);
+ * 没带头的直连(本机 CLI / MCP / 测试)按 owner 算 —— 本机持有 Bearer 令牌的就是部署者本人。
+ * 🔴 名字是中文,HTTP 头只认 Latin-1 —— 门上头时**百分号编码**,这里解回来;解不动就原样用(老链接 / 手拼的头)。
+ */
+function actorOf(req: http.IncomingMessage): string {
+  const raw = req.headers["x-vra-actor"];
+  let s = String(Array.isArray(raw) ? raw[0] ?? "" : raw ?? "").trim().slice(0, 128);
+  try { s = decodeURIComponent(s); } catch { /* 解不动就原样 */ }
+  s = s.slice(0, 64);
+  return s && !/[\x00-\x1f\x7f]/.test(s) ? s : "owner";
+}
+
+
+/**
+ * 这次请求的角色:`x-vra-role`(门 / 代理附 "admin" / "member");
+ * 没带头的直连(本机 CLI / MCP / 测试)按 admin 算 —— 本机持有 Bearer 令牌的就是部署者本人。
+ */
+function roleOf(req: http.IncomingMessage): "admin" | "member" {
+  const raw = req.headers["x-vra-role"];
+  const s = String(Array.isArray(raw) ? raw[0] ?? "" : raw ?? "").trim();
+  return s === "admin" || s === "member" ? s : "admin";
+}
+
+/** 这次请求是不是经 https 到站的(云平台代理会转 x-forwarded-proto / forwarded / x-forwarded-ssl):登录 cookie 据此决定加不加 Secure */
+function requestIsHttps(req: http.IncomingMessage): boolean {
+  if (String(req.headers["x-forwarded-proto"] ?? "").split(",")[0]!.trim().toLowerCase() === "https") return true;
+  if (/(?:^|[;,\s])proto="?https"?/i.test(String(req.headers.forwarded ?? ""))) return true;
+  if (String(req.headers["x-forwarded-ssl"] ?? "").toLowerCase() === "on") return true;
+  return false;
+}
+
 function uiIndex(ctx: ServiceContext): string {
   const rows = listRuns(ctx, 200).map((r) => `<tr><td><a href="/ui/runs/${esc(r.run_id)}">${esc(r.run_id)}</a></td><td>${esc(r.symbol)}</td><td><span class="tag ${esc(r.status)}">${esc(r.status)}</span></td><td>${esc(r.started_at)}</td><td>${esc(r.finished_at)}</td><td><a href="/runs/${esc(r.run_id)}/viewer">查看器</a></td></tr>`).join("");
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>${PRODUCT_NAME} · 运行列表</title><style>${UI_CSS}</style></head><body><header><h1>${PRODUCT_NAME} · 运行列表</h1><div>本机只读页面,只列出运行记录。</div></header><main><table><thead><tr><th>run_id</th><th>主体</th><th>状态</th><th>开始</th><th>结束</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="6">(尚无运行;用 node orchestrator/src/run.ts 跑一次)</td></tr>'}</tbody></table></main></body></html>`;
@@ -202,6 +244,59 @@ export function createApiServer(ctx: ServiceContext, opts: { token: string; cook
       if (req.method === "GET" && /^\/ui\/runs\/[^/]+$/.test(url.pathname)) { const t = uiRun(ctx, decodeURIComponent(url.pathname.split("/")[3])); return t === null ? send(res, 404, { error: "no such run" }) : send(res, 200, t, "text/html; charset=utf-8", UI_CSP); }
       const parts = url.pathname.split("/").filter(Boolean);
       const q = Object.fromEntries(url.searchParams.entries());
+      // ---- 访问口令:verify 给页面服务器的门调(每个未缓存的 cookie 问一次),login 给登录页的表单 ----
+      // 两条共用一个暴力尝试闸门(口令 32 位起步,猜不动,但门还是留一道);verify 不写 cookie,login 写
+      if (req.method === "POST" && (url.pathname === "/access/verify" || url.pathname === "/access/login")) {
+        if (loginRateLimited()) return send(res, 429, { error: "rate_limited", message: "尝试太频繁,请过一分钟再试" });
+        const b = await readBody(req);
+        const token = typeof b.token === "string" ? b.token : "";
+        // cookie 值只可能是验通过的口令(主口令 / 邀请口令都是 [A-Za-z0-9_-]),拼进 Set-Cookie 没有注入面;这里再挡一道
+        if (!isValidAccessToken(token)) return send(res, url.pathname === "/access/verify" ? 401 : 400, { ok: false, error: "bad_token", message: "口令不合格:至少 32 位,只能用字母、数字、- 和 _" });
+        const v = await verifyAccessToken(ctx, token);
+        if (!v.ok || !v.actor || !v.role) return send(res, 401, { ok: false, error: "bad_token", message: "口令不对:向部署者要完整链接或邀请口令" });
+        if (url.pathname === "/access/verify") return send(res, 200, { ok: true, actor: v.actor, role: v.role });
+        const secure = requestIsHttps(req);
+        res.writeHead(200, {
+          "Content-Type": "application/json; charset=utf-8", ...SECURITY_HEADERS,
+          "Set-Cookie": `${ACCESS_COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${ACCESS_COOKIE_MAX_AGE_SECONDS}${secure ? "; Secure" : ""}`,
+        });
+        res.end(JSON.stringify({ ok: true, actor: v.actor, role: v.role }));
+        return undefined;
+      }
+      // ---- 我是谁:设置页据此决定显不显示用户管理(门 / 代理附头;直连按部署者本人算) ----
+      if (req.method === "GET" && url.pathname === "/access/me") {
+        return send(res, 200, { actor: actorOf(req), role: roleOf(req) });
+      }
+      // ---- 内测用户管理 / 刷新账本:只对管理员开放(部署者本人,或被他提权的内测用户) ----
+      // actor / role 由页面服务器的代理从门的结果附上;远程模式下普通朋友带的是自己的名字与 member,这里 403
+      const adminOnly = () => roleOf(req) === "admin" ? null : send(res, 403, { error: "admin_only", message: "用户管理与刷新账本只对管理员开放" });
+      if (url.pathname === "/access/users") {
+        const denied = adminOnly(); if (denied !== null) return denied;
+        if (req.method === "GET") return send(res, 200, { users: await listBetaUsers(ctx) });
+        if (req.method === "POST") {
+          const b = await readBody(req);
+          const name = typeof b.display_name === "string" ? b.display_name.trim() : "";
+          if (!name || name.length > 40) return send(res, 400, { error: "bad_name", message: "给内测用户起个名字(最多 40 字)" });
+          const role = b.role === undefined || b.role === "member" ? "member" : b.role === "admin" ? "admin" : null;
+          if (role === null) return send(res, 400, { error: "bad_role", message: "角色只能是 admin 或 member" });
+          // 明文邀请口令只在这一次响应里交还(库里只存哈希),界面提醒部署者转给对方后自己收好
+          return send(res, 200, await createBetaUser(ctx, name, role));
+        }
+      }
+      if (parts[0] === "access" && parts[1] === "users" && parts[3] === "revoke" && parts.length === 4 && req.method === "POST") {
+        const denied = adminOnly(); if (denied !== null) return denied;
+        return (await revokeBetaUser(ctx, parts[2]!)) ? send(res, 200, { ok: true }) : send(res, 404, { error: "no_such_user" });
+      }
+      if (parts[0] === "access" && parts[1] === "users" && parts[3] === "role" && parts.length === 4 && req.method === "POST") {
+        const denied = adminOnly(); if (denied !== null) return denied;
+        const b = await readBody(req);
+        if (b.role !== "admin" && b.role !== "member") return send(res, 400, { error: "bad_role", message: "角色只能是 admin 或 member" });
+        return (await setBetaUserRole(ctx, parts[2]!, b.role)) ? send(res, 200, { ok: true }) : send(res, 404, { error: "no_such_user" });
+      }
+      if (req.method === "GET" && url.pathname === "/access/refresh-log") {
+        const denied = adminOnly(); if (denied !== null) return denied;
+        return send(res, 200, { rows: await listRefreshLog(ctx, q.limit ? Number(q.limit) : undefined) });
+      }
       if (req.method === "GET" && url.pathname === "/health") return send(res, 200, { ok: true, version: productVersion() });
       // 安装级设置(persist/db.ts:默认 SQLite state.db,设了 VRA_PG_URL 切 PostgreSQL;schema_migrations 迁移):GET 读全量、PUT 写单键;鉴权同其余路由
       if (req.method === "GET" && url.pathname === "/settings") return send(res, 200, await allSettings(ctx));
@@ -229,14 +324,14 @@ export function createApiServer(ctx: ServiceContext, opts: { token: string; cook
       if (req.method === "GET" && url.pathname === "/endpoints") return send(res, 200, listEndpoints(ctx, { layer: q.layer, market: q.market, q: q.q, enabled_only: q.enabled_only === "1", for_ui: q.all !== "1" }));
       // 界面查询:页面按**名字**要一屏数据,不点名物理端点(见 service.pageQuery)
       if (req.method === "GET" && parts[0] === "page" && parts[1] && parts.length === 2) {
-        return await withRequestAbort(req, res, async (signal) => send(res, 200, await pageQuery(ctx, { query: parts[1], symbol: q.symbol, refresh: q.refresh === "1", ...(q.mode ? { mode: q.mode } : {}), signal })));
+        return await withRequestAbort(req, res, async (signal) => send(res, 200, await pageQuery(ctx, { query: parts[1], symbol: q.symbol, refresh: q.refresh === "1", ...(q.mode ? { mode: q.mode } : {}), signal, ...(q.refresh === "1" ? { actor: actorOf(req) } : {}) })));
       }
       // 用户在界面上拨过某个块参数的那次查询走 POST:参数是结构化的,塞查询串会变成字符串猜类型。
       // ⚠️ 能拨哪些键由垂类的 `userArgs` 白名单说了算,这里不放宽(见 service.pickUserArgs)。
       if (req.method === "POST" && parts[0] === "page" && parts[1] && parts.length === 2) {
         return await withRequestAbort(req, res, async (signal) => {
           const b = (await readBody(req)) as { symbol?: string; refresh?: boolean; blockArgs?: Record<string, Record<string, unknown>>; mode?: string };
-          return send(res, 200, await pageQuery(ctx, { query: parts[1], symbol: b?.symbol, refresh: b?.refresh === true, blockArgs: b?.blockArgs, ...(b?.mode !== undefined ? { mode: b.mode } : {}), signal }));
+          return send(res, 200, await pageQuery(ctx, { query: parts[1], symbol: b?.symbol, refresh: b?.refresh === true, blockArgs: b?.blockArgs, ...(b?.mode !== undefined ? { mode: b.mode } : {}), signal, ...(b?.refresh === true ? { actor: actorOf(req) } : {}) }));
         });
       }
       // 多空辩论:开一场 → 逐个阶段推进(一次一个,界面据此逐段显示)
@@ -280,7 +375,9 @@ export function createApiServer(ctx: ServiceContext, opts: { token: string; cook
       if (req.method === "POST" && url.pathname === "/fetch") {
         return await withRequestAbort(req, res, async (signal) => {
           const b = await readBody(req);
-          return send(res, 200, await fetchEndpoint(ctx, { ...b, signal } as never));
+          // 显式刷新才进刷新账本(谁 / 哪个端点 / 成没成);普通取数不记 —— 账本记的是「有人刷新了」
+          const refresh = b?.refresh === true || (b?.consistency as { mode?: unknown } | undefined)?.mode === "fresh";
+          return send(res, 200, await fetchEndpoint(ctx, { ...b, signal, ...(refresh ? { actor: actorOf(req) } : {}) } as never));
         });
       }
       // 统一任务入口：客户端只提交高层 task；路由器自行决定 deterministic / Quick / Deep。
@@ -401,7 +498,19 @@ export function createApiServer(ctx: ServiceContext, opts: { token: string; cook
 
       // ---- 垂类视图(views.ts):按名字要一屏整理好的只读数据 ----
       if (req.method === "GET" && parts[0] === "view" && parts[1] && parts.length === 2) {
-        return await withRequestAbort(req, res, async (signal) => send(res, 200, await runView(ctx, parts[1], q, signal)));
+        return await withRequestAbort(req, res, async (signal) => {
+          // 视图自己按 query.refresh 决定取不取新数,账本在这里记一行(一屏一行,块内取数不另记)
+          const refreshActor = q.refresh === "1" ? actorOf(req) : "";
+          const label = `view:${parts[1]}`;
+          try {
+            const out = await runView(ctx, parts[1], q, signal);
+            if (refreshActor) await logRefresh(ctx, refreshActor, label, "ok");
+            return send(res, 200, out);
+          } catch (e) {
+            if (refreshActor) await logRefresh(ctx, refreshActor, label, "failed");
+            throw e;
+          }
+        });
       }
       if (req.method === "POST" && parts[0] === "view" && parts[1] && parts.length === 2) {
         // 每个视图自己的请求体上限(branding 带 logo:256KB 原图 base64 后 ~342KB,默认 256KB 会 413)

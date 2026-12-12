@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ChatError, chatSend } from "../src/chat.ts";
+import { closeAllStoresSync } from "../src/persist/db.ts";
 
 const ENV = (evidence: Record<string, unknown>[]) => ({ script: "t", evidence });
 
@@ -64,7 +65,7 @@ for (const agent of ["claude", "codebuddy"] as const) {
   test(`${agent} 经真实聊天路由跑完五阶段辩论，不混用来源`, async (t) => {
     resetDebates();
     const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), "vra-debate-local-"));
-    t.after(() => fs.rmSync(dataRoot, { recursive: true, force: true }));
+    t.after(() => { closeAllStoresSync(); fs.rmSync(dataRoot, { recursive: true, force: true }); });
     const opts = { repoRoot: fileURLToPath(new URL("../../", import.meta.url)), dataRoot };
     const id = `local-${agent}`;
     startDebate({ id, symbol: "300308", sourceFingerprint: agent,
@@ -354,6 +355,6 @@ print(json.dumps({'script':ep,'status':'partial','extra':{'degraded':'复权因�
     assert.ok(partial.length > 0, st.gaps.join(" | "));
     assert.ok(partial.every((g) => /:partial — 复权因子没取到$/.test(g)), partial.join(" | "));
   } finally {
-    fs.rmSync(repo, { recursive: true, force: true });
+    closeAllStoresSync(); fs.rmSync(repo, { recursive: true, force: true });
   }
 });

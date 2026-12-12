@@ -8,6 +8,7 @@ import { fetchEnv } from "../src/config.ts";
 import { localSubscriptionEnv } from "../src/local_agent_runtime.ts";
 import { researchEnv, startResearch, type ServiceContext } from "../src/service.ts";
 import "../src/finance/register.ts";
+import { closeAllStoresSync } from "../src/persist/db.ts";
 
 test("fetch environment fixes UTF-8 independently of source encoding and preserves explicit overrides", () => {
   for (const source of [{}, { PYTHONIOENCODING: "gbk", PYTHONUTF8: "0", UNRELATED_SECRET: "do-not-forward" }]) {
@@ -44,7 +45,7 @@ test("研究子进程:带空格的路径照样拉得起;v1 的 engine 字段明�
       assert.ok(argv.includes("--no-agent"));
       assert.equal(argv.includes("--execution-mode") || argv.includes("--engine"), false, "v2 不再有执行模式 / 引擎参数");
     }
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { closeAllStoresSync(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 test("no-bytecode / no-user-site policy survives fetch, research and local-agent environment isolation", () => {
   const source = { PATH: process.env.PATH, PYTHONDONTWRITEBYTECODE: "1", PYTHONNOUSERSITE: "1", UNRELATED_SECRET: "do-not-forward" };
@@ -60,5 +61,5 @@ test("no-bytecode / no-user-site policy survives fetch, research and local-agent
       execFileSync(python, ["-c", "import probe; assert probe.value == 1"], { cwd: dir, env });
       assert.equal(fs.existsSync(path.join(dir, "__pycache__")), false);
     }
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { closeAllStoresSync(); fs.rmSync(dir, { recursive: true, force: true }); }
 });

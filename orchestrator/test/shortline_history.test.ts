@@ -11,6 +11,7 @@ import { detectPython } from "../src/init.ts";
 import { ServiceError, type ServiceContext } from "../src/service.ts";
 import { listViews } from "../src/views.ts";
 import { DAYS_MAX, MIN_SAMPLES, READINGS, SOURCE_RETENTION_DAYS, contextFor, diffFor, percentile, shortlineHistory, valuesOf, type Values } from "../src/finance/shortline/history.ts";
+import { closeAllStoresSync } from "../src/persist/db.ts";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const PY = process.env.VRA_PYTHON ?? detectPython(REPO) ?? detectPython(path.join(REPO, "..")) ?? "python3";
@@ -149,7 +150,7 @@ function fakeCtx(): ServiceContext & { setCfg(c: Cfg): void; calls(): Call[] } {
   };
 }
 const run = (ctx: ServiceContext, query: Record<string, string>, now: string) => shortlineHistory(ctx, query, new AbortController().signal, new Date(now));
-const cleanup = (ctx: ServiceContext) => fs.rmSync(ctx.repoRoot, { recursive: true, force: true });
+const cleanup = (ctx: ServiceContext) => { closeAllStoresSync(); fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); };
 const dailyCalls = (calls: Call[]) => calls.filter((c) => c.ep === "cn_shortline_daily").map((c) => c.args.date ?? "");
 const day = (lu: number) => ({ limit_up_count: lu, ladder_highest: 5, broken_rate: 0.2, money_effect_median_ret: 1.0, loss_deep5_count: 5, promotion_rate: 0.25 });
 

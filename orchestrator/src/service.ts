@@ -33,6 +33,7 @@ import { apiCapabilityOf, apiVerificationOf, loadProviderProfile, withOutputSche
 import { REGISTRY_REL, buildStagePlan, fetchArgv, loadRegistry, type EndpointDef } from "./registry.ts";
 import { productVersion } from "./version.ts";
 import { DEFAULT_CONSISTENCY, readSnapshot, snapshotKey, snapshotUsable, writeSnapshot, type Consistency } from "./snapshot.ts";
+import { logRefresh } from "./persist/access_users.ts";
 import { currentPlugin } from "./plugin.ts";
 import { ReportLibraryError, addReport, listReports as listStoredReports, removeReport, reportCitationErrors, reportCitations, reportContextAsync, reportFile, reportRecallPlan, reportText, type ReportRecord } from "./report_library.ts";
 import { GuidedToolError, guidedToolTurn as guidedToolTurnCore, type GuidedToolReply } from "./guided_tool.ts";
@@ -254,6 +255,11 @@ export interface FetchResult {
  *
  * 🔴 失败 / 空信封**不写快照**:否则一次网络抖动会被记住,下次打开还是那次失败,而且永远不会自愈。
  */
+/**
+ * 刷新账本包装:给了 `actor` 且这次是要真取(refresh / consistency fresh)才记一行
+ * (谁 / 哪个端点 / 成没成)。没给 actor 的调用方(界面普通打开、MCP、编排器内部)不记 ——
+ * 账本记的是「有人显式刷新了」,不是每次取数。
+ */
 export async function fetchEndpoint(
   ctx: ServiceContext,
   req: {
@@ -262,6 +268,33 @@ export async function fetchEndpoint(
     refresh?: boolean;
     consistency?: Consistency;
     signal?: AbortSignal;
+    /** 谁刷的(页面服务器经代理带上;定时任务传 "schedule")。不给 = 不记账 */
+    actor?: string;
+  },
+): Promise<FetchResult> {
+  const wantsFresh = req.refresh === true || req.consistency?.mode === "fresh";
+  if (!req.actor || !wantsFresh) return runFetchEndpoint(ctx, req);
+  try {
+    const r = await runFetchEndpoint(ctx, req);
+    // 成没成按「这次真取到没有」算:退出码非 0 或信封自报 failed 都记 failed(取不到就是取不到,不记成 ok)
+    const env = r.envelope as { status?: unknown } | undefined;
+    const ok = r.exit_code === 0 && env?.status !== "failed";
+    await logRefresh(ctx, req.actor, req.endpoint, ok ? "ok" : "failed");
+    return r;
+  } catch (e) {
+    await logRefresh(ctx, req.actor, req.endpoint, "failed");
+    throw e;
+  }
+}
+
+async function runFetchEndpoint(
+  ctx: ServiceContext,
+  req: {
+    endpoint: string; symbol?: string; args?: Record<string, unknown>; session?: string; timeout_ms?: number;
+    refresh?: boolean;
+    consistency?: Consistency;
+    signal?: AbortSignal;
+    actor?: string;
   },
 ): Promise<FetchResult> {
   if (req.signal?.aborted) throw new ServiceError("cancelled", "取数已取消");
@@ -293,7 +326,7 @@ export async function fetchEndpoint(
   // 端点自己声明的缓存上限(秒)。**调用方放宽不了** —— 它是数据本身的性质:
   // 产出里含"按此刻算出来"的字段时,缓存住就会被永久冻结(上午算的状态晚上还在读)。
   const epMaxAge = typeof ep.cache_max_age_sec === "number" ? ep.cache_max_age_sec * 1000 : null;
-  const hit = readSnapshot<FetchResult>(ctx.dataRoot, snapKey);
+  const hit = await readSnapshot<FetchResult>(ctx, snapKey);
   if (snapshotUsable(hit, consistency, epMaxAge)) {
     return { ...(hit as NonNullable<typeof hit>).payload, cached: true, fetched_at: (hit as NonNullable<typeof hit>).fetched_at };
   }
@@ -333,7 +366,7 @@ export async function fetchEndpoint(
     const result: FetchResult = { envelope, exit_code: p.status, out_dir: rel(ctx, outDir), duration_ms: dur, stderr_tail: redact(p.stderr || "", 300), cached: false, fetched_at: nowIso() };
     // 🔴 只有"真取到了"才写快照。判据取信封自己的 status 与证据条数 ——
     //    `failed` 或一条证据都没有,就是这次没取到,别让它变成用户下次打开看到的东西。
-    const snap = writeSnapshot(ctx.dataRoot, snapKey, { endpoint: ep.id, symbol }, result, (r) => {
+    const snap = await writeSnapshot(ctx, snapKey, { endpoint: ep.id, symbol }, result, (r) => {
       const env = r.envelope as { status?: unknown; evidence?: unknown };
       return r.exit_code === 0 && env.status !== "failed" && Array.isArray(env.evidence) && env.evidence.length > 0;
     });
@@ -990,10 +1023,27 @@ function envelopeWhy(envelope: unknown): string | undefined {
   return typeof why === "string" ? why.slice(0, 300) : undefined;
 }
 
+/** 刷新账本:显式刷新(refresh)且给了 actor 才记一行「谁刷了哪一屏」;块内取数不另记,一屏一行 */
 export async function pageQuery(
   ctx: ServiceContext,
-  req: { query: string; symbol?: string; refresh?: boolean; blockArgs?: Record<string, Record<string, unknown>>; mode?: string; signal?: AbortSignal },
+  req: { query: string; symbol?: string; refresh?: boolean; blockArgs?: Record<string, Record<string, unknown>>; mode?: string; signal?: AbortSignal; actor?: string },
   /** 只给测试换掉真实取数;生产路径一律是 fetchEndpoint */
+  deps: { fetch?: typeof fetchEndpoint } = {},
+): Promise<PageResult> {
+  if (!req.actor || !req.refresh) return runPageQuery(ctx, req, deps);
+  try {
+    const r = await runPageQuery(ctx, req, deps);
+    await logRefresh(ctx, req.actor, `page:${req.query}`, "ok");
+    return r;
+  } catch (e) {
+    await logRefresh(ctx, req.actor, `page:${String(req.query ?? "")}`, "failed");
+    throw e;
+  }
+}
+
+async function runPageQuery(
+  ctx: ServiceContext,
+  req: { query: string; symbol?: string; refresh?: boolean; blockArgs?: Record<string, Record<string, unknown>>; mode?: string; signal?: AbortSignal; actor?: string },
   deps: { fetch?: typeof fetchEndpoint } = {},
 ): Promise<PageResult> {
   const fetch = deps.fetch ?? fetchEndpoint;

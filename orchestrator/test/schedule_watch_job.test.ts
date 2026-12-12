@@ -11,6 +11,7 @@ import { detectPython } from "../src/init.ts";
 import type { JobResult } from "../src/notify.ts";
 import { FINANCE_SCHEDULE } from "../src/finance/schedule.ts";
 import { ledgerUpsert, type ServiceContext } from "../src/service.ts";
+import { closeAllStoresSync } from "../src/persist/db.ts";
 
 /**
  * 「自选变化」任务整条跑(审计第三轮 B5 / B6):假取数器读仓库根目录的 cfg.json,每次调用记一行 calls.log。不联网。
@@ -57,7 +58,7 @@ function fakeCtx(): ServiceContext & { setCfg(c: Cfg): void; calls(): { ep: stri
     repoRoot: repo, dataRoot, python: PY, node: process.execPath,
     setCfg: (c) => fs.writeFileSync(path.join(repo, "cfg.json"), JSON.stringify(c)),
     calls: () => { try { return fs.readFileSync(path.join(repo, "calls.log"), "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } },
-    done: () => fs.rmSync(repo, { recursive: true, force: true }),
+    done: () => { closeAllStoresSync(); fs.rmSync(repo, { recursive: true, force: true }); },
   };
 }
 
