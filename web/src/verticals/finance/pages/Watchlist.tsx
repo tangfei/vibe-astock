@@ -115,14 +115,15 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
 
   const put = (next: string[]) => { codesRef.current = next; setCodes(next); };
 
-  /** 并入自选并保存，返回实际新增几只。写失败就把列表退回台账里的真实状态，别让界面停在"看着加上了" */
-  const commit = (incoming: string[]): number => {
+  /** 并入自选并保存，返回实际新增几只。写失败就把列表退回台账里的真实状态，别让界面停在"看着加上了"。
+   *  `knownNames`：这批代码里已经认出来的名称（搜索命中的），新记录带上，别等行情补。 */
+  const commit = (incoming: string[], knownNames?: Record<string, string>): number => {
     const cur = codesRef.current;
     const fresh = incoming.filter((c, i) => !cur.includes(c) && incoming.indexOf(c) === i);
     if (!fresh.length) return 0;
     const next = [...cur, ...fresh];
     put(next);
-    void saveWatch(next).catch((e) => { put(loadWatch()); setHint(`没保存上：${e instanceof Error ? e.message : String(e)}`); });
+    void saveWatch(next, knownNames).catch((e) => { put(loadWatch()); setHint(`没保存上：${e instanceof Error ? e.message : String(e)}`); });
     return fresh.length;
   };
 
@@ -155,7 +156,10 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
       }
     }
     const { picks, notes: seen, pending: unsure } = collectPicks(plan.direct, items);
-    const added = commit(picks);
+    // 搜索认出来的名称跟着代码一起存（按名称加的本来就知道名字；直接敲代码的没有，灌缓存时从行情补）
+    const pickNames: Record<string, string> = {};
+    for (const it of items) if (it.pick?.name) pickNames[it.pick.symbol] = it.pick.name;
+    const added = commit(picks, pickNames);
     // 同一个词再粘一次：用新结果替换旧的待确认条目
     setPending((old) => [...unsure, ...old.filter((o) => !unsure.some((u) => u.query === o.query) && !items.some((i) => i.pick && i.query === o.query))]);
     setNotes(seen);
@@ -170,7 +174,8 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
   };
 
   const choose = (it: BatchItem, symbol: string) => {
-    const added = commit([symbol]);
+    const nm = it.matches.find((m) => m.symbol === symbol)?.name;
+    const added = commit([symbol], nm ? { [symbol]: nm } : undefined);
     setPending((old) => old.filter((o) => o.query !== it.query));
     setHint(added ? `已添加 ${symbol}` : `${symbol} 已在自选里`);
   };

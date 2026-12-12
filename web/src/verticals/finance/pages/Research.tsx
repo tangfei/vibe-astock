@@ -9,7 +9,7 @@ import { GlassCard } from "@/components/ui/GlassCard";
 import { useAiPage } from "../../../core/ai/pageContext";
 import { backend, ApiError, type RunListItem, type ResearchStatus } from "@/lib/backend";
 import { api, type Quote } from "@/lib/api";
-import { addWatch as addToWatch, loadWatch } from "@/lib/watchlist";
+import { addWatch as addToWatch, loadWatch, watchNameOf } from "@/lib/watchlist";
 import { ResearchReport } from "../components/ResearchReport";
 import { KlineCard } from "../components/KlineCard";
 import { EarningsBriefCard } from "../components/EarningsBriefCard";
@@ -121,8 +121,8 @@ export function Research() {
   const inWatch = !!chartSymbol && watchCodes.includes(chartSymbol);
   const addWatch = () => {
     if (!chartSymbol) return;
-    // 增量加一只：排队写，不拿缓存拼整张列表（连着加两只时会把上一只删掉）
-    const p = addToWatch(chartSymbol);
+    // 增量加一只：排队写，不拿缓存拼整张列表（连着加两只时会把上一只删掉）；手里有行情名就一并记下
+    const p = addToWatch(chartSymbol, stockName || undefined);
     setWatchCodes(loadWatch());
     void p.catch((e) => { setWatchCodes(loadWatch()); setPickErr(`没加进自选：${e instanceof Error ? e.message : String(e)}`); });
   };
@@ -477,12 +477,16 @@ export function Research() {
               <div className="mt-3">
                 <p className="mb-1.5 text-xs text-muted-foreground">从自选里挑一只：</p>
                 <div className="flex flex-wrap gap-1.5">
-                  {watchCodes.slice(0, 12).map((c) => (
-                    <button key={c} onClick={() => choose(c)}
-                      className="rounded-md border border-border px-2 py-1 text-xs hover:border-primary/50 hover:text-primary">
-                      {watchQuotes[c]?.name || c}{watchQuotes[c]?.name && <span className="ml-1 font-mono text-muted-foreground">{c}</span>}
-                    </button>
-                  ))}
+                  {watchCodes.slice(0, 12).map((c) => {
+                    // 名称：这页拉的行情 → 自选缓存（灌缓存时从台账 / 行情补的）→ 代码
+                    const nm = watchQuotes[c]?.name || watchNameOf(c);
+                    return (
+                      <button key={c} onClick={() => choose(c)}
+                        className="rounded-md border border-border px-2 py-1 text-xs hover:border-primary/50 hover:text-primary">
+                        {nm || c}{nm && <span className="ml-1 font-mono text-muted-foreground">{c}</span>}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}

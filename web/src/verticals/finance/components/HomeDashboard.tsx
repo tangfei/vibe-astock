@@ -6,7 +6,7 @@ import { MoveButtons, PRIVATE_SORT_TITLE, ReorderToggle, SortTh } from "@/compon
 import { BTN_GHOST, ICON_BTN } from "@/components/ui/btnStyles";
 import { api } from "@/lib/api";
 import { backend } from "@/lib/backend";
-import { loadWatch } from "@/lib/watchlist";
+import { loadWatch, watchDisplayName } from "@/lib/watchlist";
 import { readCostMethod, type HoldingsView } from "@/lib/holdings";
 import { homeHoldings, homeTotals, type HomeHolding } from "@/lib/homeDashboard";
 import { isMarketTrading } from "@/lib/marketSymbol";
@@ -147,7 +147,7 @@ function LiveNote({ polling, updatedAt, error }: { polling: boolean; updatedAt: 
   );
 }
 
-function WatchCard({ codes, quotes, live }: { codes: string[]; quotes: ReturnType<typeof useLiveQuotes>["quotes"]; live: ReturnType<typeof useLiveQuotes> }) {
+export function WatchCard({ codes, quotes, live }: { codes: string[]; quotes: ReturnType<typeof useLiveQuotes>["quotes"]; live: ReturnType<typeof useLiveQuotes> }) {
   const [all, setAll] = useState(false);
   const shown = all ? codes : codes.slice(0, WATCH_SHOWN);
   return (
@@ -171,7 +171,7 @@ function WatchCard({ codes, quotes, live }: { codes: string[]; quotes: ReturnTyp
                 return (
                   <tr key={c}>
                     <td className="min-w-[6.5rem] max-w-[10rem]">
-                      <Link to={`/research?symbol=${encodeURIComponent(c)}`} title="在个股深挖看走势、财报和事件回看" className="block truncate font-medium hover:text-primary">{q?.name || c}</Link>
+                      <Link to={`/research?symbol=${encodeURIComponent(c)}`} title="在个股深挖看走势、财报和事件回看" className="block truncate font-medium hover:text-primary">{watchDisplayName(c, q?.name)}</Link>
                       <span className="font-mono text-[10px] text-muted-foreground">{c}</span>
                     </td>
                     <td className={cn("whitespace-nowrap text-right font-mono tabular-nums", tone(q?.change_pct))}>{q?.price ?? "—"}</td>

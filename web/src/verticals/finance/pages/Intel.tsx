@@ -17,7 +17,7 @@ import { safeExternalUrl, telegraphNote } from "@/lib/telegraph";
 import { displayedHeadlineTranslation, hasChinese, headlineNeedsTranslation, loadHeadlineTranslationCache, saveHeadlineTranslationCache, splitHeadlineBatches } from "@/lib/headlineTranslation";
 import { storageObject } from "@/lib/storage";
 import { allFailedMessage, gatherWatchFeed } from "@/lib/watchFeed";
-import { loadWatch } from "@/lib/watchlist";
+import { loadWatch, watchNameOf } from "@/lib/watchlist";
 import { hasLlm, chatStream, translateHeadlineBatch } from "@/lib/llm";
 import { cn } from "@/lib/utils";
 
@@ -335,8 +335,9 @@ function WatchlistFeed({ kind }: { kind: "filings" | "news" }) {
     if (!cs.length) return { rows: [], failed: [] };
     setDepNote(null);
     {
-      // 股名（一次批量），失败则退回显示代码
+      // 股名：先用自选缓存里已补好的名称垫底，再一次批量行情覆盖；行情失败也还有缓存名，最后才退回代码
       const nameOf: Record<string, string> = {};
+      for (const c of cs) { const nm = watchNameOf(c); if (nm) nameOf[c] = nm; }
       try {
         const quotes = await api.quote(cs.join(","));
         for (const c of cs) if (quotes[c]?.name) nameOf[c] = quotes[c].name;
@@ -422,7 +423,7 @@ function WatchlistFeed({ kind }: { kind: "filings" | "news" }) {
       )}
 
       {failed.length > 0 && (
-        <p className="mb-2 text-xs text-warning">另有 {failed.length} 只这次没取到{what}：{failed.join("、")}。下面的列表里不含它们，不代表它们没有{what}。</p>
+        <p className="mb-2 text-xs text-warning">另有 {failed.length} 只这次没取到{what}：{failed.map((c) => watchNameOf(c) || c).join("、")}。下面的列表里不含它们，不代表它们没有{what}。</p>
       )}
 
       {depNote ? (
