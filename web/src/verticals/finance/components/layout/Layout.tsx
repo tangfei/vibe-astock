@@ -13,7 +13,7 @@ import { useTheme } from "@/hooks/useTheme";
 import { usePrivacyMode } from "@/hooks/usePrivacyMode";
 import { storageGet, storageSet } from "@/lib/storage";
 import { useAiRuntime } from "@/hooks/useAiRuntime";
-import { aiConnectionLabel } from "@/lib/aiConnection";
+import { aiConnectionLabel, aiDotClass } from "@/lib/aiConnection";
 import { useNotifyUnread } from "@/hooks/useNotifyUnread";
 import { NAV_SECTIONS, isGroup, navPageOf, navTitle, sectionHome, withSectors, type NavIcon, type NavSection } from "@/lib/nav";
 import sectorsData from "@/data/sectors.json";
@@ -47,8 +47,6 @@ export function Layout() {
   const { pathname } = useLocation();
   const navigation = useNavigation();
   const aiRuntime = useAiRuntime();
-  /** 接入状态点:runtime 说 ok 且有配置才算接入(和 aiConnectionLabel 同一判定) */
-  const aiConnected = aiRuntime.status === "ok" && aiRuntime.config !== null;
   const { theme, dark, toggle } = useTheme();
   const privacy = usePrivacyMode();
   const navRef = useRef<HTMLElement | null>(null);
@@ -84,6 +82,19 @@ export function Layout() {
     setOpenGroups((prev) => (prev[s.label] === true ? prev : { ...prev, [s.label]: true }));
     storageSet(groupKey(s.label), "open");
   };
+  // 当前页所在的模块保持打开（2026-12-12 Simon：打开到某页、它挂在侧栏某个模块下，菜单模块也得是展开的）：
+  // 进入一个组（含刷新后首屏）就把「手动关过」的它带回打开；在组里手动关掉仍算数（这里只在换页 / 重载时纠正），
+  // 别的组的手动开合不动。单页栏目（首页、交易日志、系统配置）没有二级，跳过。
+  const hereLabel = here?.section.label;
+  useEffect(() => {
+    if (!hereLabel) return;
+    const sec = SECTIONS.find((x) => x.label === hereLabel);
+    if (!sec || !isGroup(sec)) return;
+    if (openGroups[hereLabel] === false) {
+      setOpenGroups((prev) => ({ ...prev, [hereLabel]: true }));
+      storageSet(groupKey(hereLabel), "open");
+    }
+  }, [hereLabel, openGroups]);
   /** 侧栏收成图标时，点一级图标在旁边弹出它的二级栏目 */
   const [flyout, setFlyout] = useState<{ label: string; top: number } | null>(null);
   const flyoutRef = useRef<HTMLDivElement | null>(null);
@@ -274,7 +285,9 @@ export function Layout() {
           "workspace-sidebar z-50 flex shrink-0 flex-col",
           mobile ? (mobileOpen ? "fixed inset-y-0 left-0 w-[216px]" : "hidden") : compact ? "w-14" : "w-[216px]",
         )}>
-          <div className={cn("border-b border-border", compact ? "p-3" : "px-4 py-3")}>
+          {/* 侧栏头与顶栏同高(h-12 = 48px):logo 行 28 + 标语行 4+16 正好填满,没标语就居中 ——
+              2026-12-12 Simon:顶部高度要一致,两条边线对齐 */}
+          <div className={cn("flex h-12 shrink-0 flex-col justify-center border-b border-border", compact ? "px-1.5" : "px-4")}>
             <div className="flex items-center justify-between">
               <Link to="/" aria-label={`${brandName} 首页`} className="flex items-center gap-2.5">
                 {branding?.logo
@@ -317,7 +330,8 @@ export function Layout() {
                 title={`${aiConnectionLabel(aiRuntime)} · 查看或更改已保存的 AI 接入`} aria-label={aiConnectionLabel(aiRuntime)}
                 className={cn("flex min-w-0 items-center gap-1.5 text-[11px] leading-5 text-muted-foreground hover:text-primary",
                   compact && "justify-center rounded p-1.5 hover:bg-muted/50")}>
-                <span aria-hidden="true" className={cn("h-1.5 w-1.5 shrink-0 rounded-full", aiConnected ? "bg-primary" : "bg-muted-foreground/40")} />
+                {/* 状态点走语义色:绿=接上且可用、红=配置坏了 / 存储被拒、灰=没接过(aiDotClass) */}
+                <span aria-hidden="true" className={cn("h-1.5 w-1.5 shrink-0 rounded-full", aiDotClass(aiRuntime))} />
                 {!compact && <span className="truncate">{aiConnectionLabel(aiRuntime)}</span>}
               </Link>
               {!mobile && <button onClick={() => setCollapsed(!collapsed)} aria-label={compact ? "展开侧栏" : "收起侧栏"} title={compact ? "展开侧栏" : "收起侧栏"}
@@ -328,7 +342,7 @@ export function Layout() {
           </div>
         </aside>
         <div inert={mobile && mobileOpen} className="flex min-w-0 flex-1 flex-col overflow-hidden">
-          <header className="workspace-topbar flex h-11 shrink-0 items-center justify-between gap-3 px-4 md:px-5">
+          <header className="workspace-topbar flex h-12 shrink-0 items-center justify-between gap-3 px-4 md:px-5">
             <div className="flex min-w-0 items-center gap-2 text-[13px]">
               <button ref={menuRef} aria-label="打开导航" onClick={() => setMobileOpen(true)} className="rounded-lg p-1.5 hover:bg-muted md:hidden"><Menu className="h-4 w-4" /></button>
               <span className="hidden text-muted-foreground sm:inline">工作空间 /</span><strong className="truncate font-semibold">{currentTitle}</strong>

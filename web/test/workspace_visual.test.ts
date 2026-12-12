@@ -14,7 +14,7 @@ test("侧栏两级：一级栏目固定顺序、二级收进组里、系统配�
   // 12-11 量化研究加在研究工具末位（策略筛选之后）：纯市场读数，分页在页内切、不占侧栏
   assert.deepEqual(NAV_SECTIONS.map((s) => s.label), ["首页", "盯盘", "复盘", "交易日志", "产业资讯", "产业研究", "研究工具", "我的股票", "资料库", "系统配置"]);
   assert.deepEqual(NAV_SECTIONS.map((s) => s.pages.map((p) => p.label)), [
-    ["首页"], ["实时动态", "竞价与盘中"], ["情绪复盘", "每日复盘"], ["交易日志"], ["资讯雷达", "产业信号"], [], ["个股深挖", "多空辩论", "回测", "候选池", "策略筛选", "量化研究"],
+    ["首页"], ["实时动态", "竞价与盘中", "市场云图"], ["情绪复盘", "每日复盘"], ["交易日志"], ["资讯雷达", "产业信号"], [], ["个股深挖", "多空辩论", "回测", "候选池", "策略筛选", "量化研究"],
     ["自选与持仓", "事件日历", "提醒"], ["我的研报", "研究记录"], ["系统配置"],
   ]);
   assert.deepEqual(NAV_SECTIONS.filter((s) => s.pinned).map((s) => s.label), ["系统配置"]);
@@ -42,6 +42,11 @@ test("侧栏两级：一级栏目固定顺序、二级收进组里、系统配�
   assert.match(layout, /const openGroup = \(s: NavSection\) => \{/, "弹开而不跳页：openGroup 只管「开」半边，「关」半边走 toggleGroup");
   assert.match(layout, /if \(isOpen\(s\)\) \{ e\.preventDefault\(\); toggleGroup\(s\); return; \}/, "点一级行：开着就收起、留在当前页（不跳页也不关手机抽屉）");
   assert.match(layout, /openGroup\(s\);\s*\n\s*if \(here\?\.section === s\) e\.preventDefault\(\);\s*\n\s*else picked\(\);/, "关着就弹开：已在组里只弹开，组外才跟 Link 进总览页");
+  // 当前页所在的模块保持打开（2026-12-12 Simon：打开到某页、它挂在某个模块下，菜单模块也得是展开的）：
+  // 进入组（含刷新首屏）把「手动关过」的它带回打开；组里的手动关闭在换页前仍算数，别的组不动
+  assert.match(layout, /const hereLabel = here\?\.section\.label;/);
+  assert.match(layout, /if \(openGroups\[hereLabel\] === false\) \{[\s\S]*?setOpenGroups\(\(prev\) => \(\{ \.\.\.prev, \[hereLabel\]: true \}\)\);[\s\S]*?storageSet\(groupKey\(hereLabel\), "open"\);/, "换组时纠正：手动关过的当前组带回打开并记住");
+  assert.match(layout, /if \(!sec \|\| !isGroup\(sec\)\) return;/, "单页栏目没有二级，不参与");
   const toggle = layout.slice(layout.indexOf("const toggleGroup ="), layout.indexOf("};", layout.indexOf("const toggleGroup =")));
   assert.doesNotMatch(toggle, /setMobileOpen/, "手机抽屉里展开 / 收起组不关抽屉");
   // 侧栏收成图标时，点一级图标弹出二级；Escape 关掉并把焦点还给图标
@@ -53,7 +58,8 @@ test("侧栏两级：一级栏目固定顺序、二级收进组里、系统配�
   assert.ok(layout.includes("收起侧栏"));
   assert.match(layout, /const \[collapsed, setCollapsed\] = useState\(\(\) => storageGet\("vr-sidebar"\) === "collapsed"\);/, "没点过收起就是展开的文字栏目");
   assert.match(layout, /compact \? "w-14" : "w-\[216px\]"/);
-  assert.match(layout, /workspace-topbar flex h-11/, "顶栏 44px");
+  assert.match(layout, /workspace-topbar flex h-12/, "顶栏 48px,与侧栏头同高(2026-12-12 Simon:顶部高度一致)");
+  assert.match(layout, /flex h-12 shrink-0 flex-col justify-center border-b/, "侧栏头与顶栏同高,两条边线对齐");
   // 给右上角「问 Agent」让位：按按钮实际宽度让（系统字体放大、文案变长都不压住主题按钮），按钮不在（首页）就不让
   assert.match(layout, /style=\{\{ marginRight: "var\(--ai-trigger-space, 0px\)" \}\}/);
   assert.doesNotMatch(layout, /"mr-2[48]"/, "不再写死让位宽度");

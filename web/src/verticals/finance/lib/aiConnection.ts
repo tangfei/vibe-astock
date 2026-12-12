@@ -1,6 +1,19 @@
 import { SUBSCRIPTION_MODELS } from "./ai-models.ts";
 import type { AiRuntimeRead, LlmConfig } from "./llmStore.ts";
 
+/**
+ * 侧栏状态点的语义色(2026-12-12 Simon:正常要绿色、不正常再红色):
+ *  - ok = 已接且配置可读 → 绿(success);
+ *  - broken / unavailable = 存着但坏了、或存储被拒 → 红(danger);
+ *  - none = 从没配过 → 灰(neutral:不是坏,是还没开始,旁边文字在引导)。
+ * 之前接上时点的是主题主色(moye 族是橙红),看起来像报错。
+ */
+export function aiDotClass(runtime: AiRuntimeRead): string {
+  if (runtime.status === "ok" && runtime.config) return "bg-success";
+  if (runtime.status === "broken" || runtime.status === "unavailable") return "bg-danger";
+  return "bg-muted-foreground/40";
+}
+
 const SOURCE_LABELS: Record<string, string> = {
   "cli-codex": "Codex订阅版", "cli-claude": "Claude订阅", "cli-codebuddy": "WorkBuddy CLI",
   deepseek: "DeepSeek API", mimo: "MiMo API", "openai-api": "OpenAI API", silicon: "硅基流动 API",
