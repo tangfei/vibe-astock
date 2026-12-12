@@ -2,7 +2,7 @@
  * 四度空间(TPO / Market Profile):指数 / 个股分钟 K 线的时间价格分布 —— POC、价值区域、IB 与 HVN / LVN / 缺口读数。
  * 研究工具组(/tpo,侧栏「研究工具」量化研究之后的一项)。两个范围:大盘(缺省,四个 A 股指数)与个股(代码输入 + 自选快选)。
  * 范围、指数、代码、档位、日子都进 URL 查询参数(可收藏、可分享);刷新按钮 = 当前查询带 refresh=1 重取一次。
- * 🔴 分布是事后事实,不是信号;这页没有金额、持仓与个人数据,AI 上下文只放市场分布读数。
+ * 🔴 分布是事后事实,不是信号;这页没有金额、持仓与个人数据 —— AI 上下文只放分布读数,个股范围再多一段公开披露的公告标题。
  */
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -13,7 +13,8 @@ import { cn } from "@/lib/utils";
 import { CN_INDEX_CODES, CN_INDEX_SPECS } from "@/lib/api";
 import { loadWatch, watchNameOf } from "@/lib/watchlist";
 import { cnTpoSymbol } from "@/tpo/marketCode";
-import { TpoPanel } from "@/tpo/TpoPanel";
+import { StockNotesView, stockNotesSummary, useStockNotes } from "@/tpo/StockNotes";
+import { TPO_STOCK_SUGGESTIONS, TpoPanel } from "@/tpo/TpoPanel";
 
 type Scope = "market" | "stock";
 const SCOPES: PageTab<Scope>[] = [
@@ -45,6 +46,8 @@ export function Tpo() {
   // 个股代码的输入草稿:提交(回车 / 「取」)才写进地址,不然每敲一个字就是一次导航
   const [draft, setDraft] = useState(stockRaw);
   const watch = loadWatch(); // 同步读缓存(main.tsx 在挂载前灌好);空 = 还没有自选
+  // 个股范围的公告(综合信息):大盘范围不取;换代码、段头刷新都重取。没取到照实说,不拿空列表冒充「没有公告」
+  const notes = useStockNotes(scope === "stock" ? stockSymbol : null, refreshNonce);
 
   const setParam = (key: string, value: string | null) => {
     const next = new URLSearchParams(params);
@@ -54,7 +57,7 @@ export function Tpo() {
 
   return (
     <div>
-      <PageHeader title="四度空间" subtitle="分钟 K 线的时间价格分布(TPO / Market Profile):POC、价值区域、IB 与字母密度 —— 分布是事后事实,不是信号" actions={(
+      <PageHeader title="四度空间" subtitle="分钟 K 线的时间价格分布(TPO / Market Profile):POC、价值区域、IB 与字母密度 —— 分布是事后事实,不是信号;个股范围再结合近期公告一起读" actions={(
         <button type="button" onClick={() => setRefreshNonce((n) => n + 1)} disabled={busy}
           className="inline-flex items-center gap-1.5 rounded-lg border border-border/60 px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground disabled:opacity-50">
           <RefreshCw className={cn("h-3.5 w-3.5", busy && "animate-spin")} /> 刷新
@@ -116,7 +119,12 @@ export function Tpo() {
       {scope === "market" ? (
         <TpoPanel symbol={indexCode} day={day || undefined} period={period === DEFAULT_PERIOD ? undefined : period} refreshNonce={refreshNonce} onBusy={setBusy} />
       ) : stockSymbol ? (
-        <TpoPanel symbol={stockSymbol} day={day || undefined} period={period === DEFAULT_PERIOD ? undefined : period} refreshNonce={refreshNonce} onBusy={setBusy} />
+        <div className="space-y-3">
+          <TpoPanel symbol={stockSymbol} day={day || undefined} period={period === DEFAULT_PERIOD ? undefined : period}
+            refreshNonce={refreshNonce} onBusy={setBusy}
+            contextExtra={stockNotesSummary(notes)} suggestions={TPO_STOCK_SUGGESTIONS} />
+          <StockNotesView notes={notes} />
+        </div>
       ) : (
         <div className="glass p-6">
           <p role="status" className="text-sm text-muted-foreground">

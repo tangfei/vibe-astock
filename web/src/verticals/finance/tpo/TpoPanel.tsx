@@ -1,7 +1,8 @@
 /**
  * 四度空间面板:取数(useTpo)+ 网格图(TpoChart)+ 分布读数 + 口径说明 + AI 页面上下文。
+ * 大盘与个股共用这一块面板;个股范围由页面(StockNotes)多传一段公告等综合信息(contextExtra)与一套个股建议问题。
  * 🔴 分布是事后事实,不是信号 —— POC / 价值区域 / IB / HVN / LVN 都描述当天字母落在哪些价格桶,
- *    不预示后续走势、不构成买卖建议;这页没有金额、持仓与个人数据,AI 上下文只放市场分布读数。
+ *    不预示后续走势、不构成买卖建议;这页没有金额、持仓与个人数据,AI 上下文只放分布读数与公开披露的公告标题。
  * 口径弹窗与 AI 上下文共用同一份数字读法(fmtPrice / coverage),页面与对话不分叉。
  */
 import { Grid3x3 } from "lucide-react";
@@ -29,6 +30,13 @@ export const TPO_SUGGESTIONS = [
   "价值区域的字母分布偏上还是偏下:HVN、LVN 与缺口行合起来怎么读当天对价位的接受与拒绝",
   "IB 区间高低和 POC 的关系:开盘半小时的波动放在全天分布里处于什么位置",
   "按时间列读字母密度:哪些时段字母密集、哪些价格段穿过没停留,说明了什么已发生的盘面现象",
+];
+
+/** 个股范围的建议问题:把当天的事后分布与近期公开披露对照着读;同样只是解读框架,不是买卖建议 */
+export const TPO_STOCK_SUGGESTIONS = [
+  "结合近期公告看这段分布:POC 和价值区域落在哪些价格段,说明当天对哪些价位接受了(只读已发生的现象)",
+  "公告日期和分布的日子对上:公告前后那几根 K 线的字母密度、缺口行有什么已发生的差别(不当因果,也不当预测)",
+  "价值区域偏上还是偏下,配上近期公告的类型,当天对价位的接受与拒绝怎么读",
 ];
 
 /** 覆盖率百分数(一位小数):上线是小数,页面照「72.7%」写 */
@@ -137,8 +145,21 @@ export function tpoSummary(r: TpoResult): string {
   return out.join("\n");
 }
 
-export function TpoPanel({ symbol, day, period, refreshNonce, onBusy }: {
+/**
+ * AI 上下文 = 分布读数 + (个股范围的)公告等综合信息。
+ * 公告没取到时不静默丢掉:那段自己写着「没取到 / 没给条目」,模型才知道别当成「没有公告」作答。
+ */
+export function tpoAiContext(r: TpoResult, extra?: string): string {
+  const base = tpoSummary(r);
+  return extra ? `${base}\n\n${extra}` : base;
+}
+
+export function TpoPanel({ symbol, day, period, refreshNonce, onBusy, contextExtra, suggestions }: {
   symbol: string; day?: string; period?: string; refreshNonce: number; onBusy?: (busy: boolean) => void;
+  /** 个股范围:公告等综合信息,拼在分布读数后面一起进 AI 上下文(大盘不传 = 只放分布读数) */
+  contextExtra?: string;
+  /** 个股范围换一套建议问题;不传 = 大盘那套 */
+  suggestions?: string[];
 }) {
   const st = useTpo({ symbol, day, period }, refreshNonce, onBusy);
   const r = st.state === "done" ? st.data : null;
@@ -146,8 +167,8 @@ export function TpoPanel({ symbol, day, period, refreshNonce, onBusy }: {
   useAiPage(r ? {
     key: `tpo:${r.symbol}:${r.day || "latest"}:${r.period}`,
     title: `四度空间 ${r.day} ${r.symbol}`,
-    context: tpoSummary(r),
-    suggestions: TPO_SUGGESTIONS,
+    context: tpoAiContext(r, contextExtra),
+    suggestions: suggestions ?? TPO_SUGGESTIONS,
   } : null);
   return <ViewSlot st={st} label="四度空间" slow="腾讯分钟线首取要十几秒;窗口外的日子会如实报缺口">{(x) => <TpoView r={x} />}</ViewSlot>;
 }

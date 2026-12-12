@@ -4,10 +4,13 @@
 // note / 时效 / 来源 / 固定缺口与 orchestrator finance/tpo/profile.ts 同一套字符串(视图只读不拼)。
 // SSR 首屏跑不了 effect:取数中的样子断言「四度空间加载中…」,取到以后的样子把数据当 props 传给 TpoView,
 // 请求构造钉在 backend.tpoProfile,代码归一钉在 cnTpoSymbol(照 quant.test.ts 的做法)。
+// 个股范围还多一段公告(综合信息):列表五种样子把 notes 当 props 传给 StockNotesView,
+// 上下文拼接钉在 tpoAiContext / stockNotesSummary(纯函数),大盘那套建议与上下文原样不动。
 // 🔴 只断言用户看得到的内容,不断言源码文字。
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createElement } from "react";
+import type { Announcement } from "../src/verticals/finance/lib/api.ts";
 import { backend } from "../src/verticals/finance/lib/backend.ts";
 import { cnTpoSymbol } from "../src/verticals/finance/tpo/marketCode.ts";
 import type { TpoResult } from "../src/verticals/finance/tpo/viewTypes.ts";
@@ -136,6 +139,7 @@ test("页面壳:大盘 / 个股两个范围,指数、档位、日子都在页面
     // 面板挂上,取数中(SSR 跑不了 effect)
     assert.match(def.t, /四度空间加载中…/);
     assert.match(def.t, /腾讯分钟线首取要十几秒;窗口外的日子会如实报缺口/);
+    assert.doesNotMatch(def.t, /公告加载中…|同一条链路/, "大盘范围不摆个股公告段");
     assert.equal(pressed(def.html), 3, "大盘分页 + 上证指数 + 5 分档");
 
     // 个股范围没给代码:摆代码输入与提示,不挂面板
@@ -143,18 +147,24 @@ test("页面壳:大盘 / 个股两个范围,指数、档位、日子都在页面
     assert.match(st.t, /写一只沪深 6 位代码\(如 600519 \/ sz300308\),或从上面自选里点一只。北交所不支持\(腾讯分钟线为空\)/);
     assert.doesNotMatch(st.t, /上证指数/, "个股范围不摆指数选择");
     assert.doesNotMatch(st.t, /四度空间加载中…/, "没给代码不挂面板");
+    assert.doesNotMatch(st.t, /公告加载中…|同一条链路/, "没给代码不摆公告段");
     assert.equal(pressed(st.html), 2, "个股分页 + 5 分档");
 
-    // 个股给了代码:面板挂上;代码进输入框草稿
+    // 个股给了代码:面板挂上;代码进输入框草稿;公告段也挂上(SSR 跑不了 effect,照实说「公告加载中…」)
     const one = render("/tpo?scope=stock&symbol=600519");
     assert.match(one.t, /四度空间加载中…/);
     assert.match(one.html, /value="600519"/);
+    assert.match(one.t, /近期公告/);
+    assert.match(one.t, /公告加载中…/, "公告取数中照实说,不摆 0 条");
+    assert.match(one.t, /与「资讯雷达 → A股公告」同一条链路/, "写明公告用的是哪条已有链路");
+    assert.match(one.t, /个股范围再结合近期公告一起读/, "页头副标题告诉读的人个股范围还结合公告");
 
     // 认不出的代码(北交所):如实说认不出,不猜
     const bad = render("/tpo?scope=stock&symbol=bj920001");
     assert.match(bad.t, /认不出「bj920001」是沪深代码/);
     assert.match(bad.t, /北交所不支持\(腾讯分钟线为空\)/);
     assert.doesNotMatch(bad.t, /四度空间加载中…/);
+    assert.doesNotMatch(bad.t, /公告加载中…|同一条链路/, "认不出的代码不取公告");
 
     // 查询参数:指数、档位、日子都从地址读;不认识的回落到缺省
     const gem = render("/tpo?index=sz399006");
@@ -286,6 +296,98 @@ test("AI 上下文:只放市场分布读数与缺口,建议问题是解读框架
     assert.equal(TPO_SUGGESTIONS.length, 4);
     assert.ok(TPO_SUGGESTIONS.some((q: string) => q.includes("POC 在当日高低点之间什么位置")));
     for (const q of TPO_SUGGESTIONS) assert.doesNotMatch(q, /买入|卖出|目标价|推荐|建仓|加仓|减仓/, "建议问题是解读框架,不是买卖建议");
+  });
+});
+
+/* ────────────────────────── 个股范围:公告(综合信息) ────────────────────────── */
+
+const ANN: Announcement[] = [
+  { date: "2026-10-08", title: "关于2026年第三季度报告的公告", type: "季报", url: "" },
+  { date: "2026-09-30", title: "简式权益变动报告书", type: "股东变动", url: "" },
+];
+
+test("个股范围公告列表:取数中 / 没取到 / 没给条目 / 还没给代码 / 有条目,五种样子各写各的;缺就说缺,不摆 0 条", async () => {
+  await withRenderer(async (r) => {
+    const { StockNotesView } = await r.load(`${TDIR}/StockNotes.tsx`);
+    const t = (notes: unknown) => textOf(r.html(StockNotesView, { notes }));
+
+    const idle = t({ state: "idle" });
+    assert.ok(idle.includes("近期公告"));
+    assert.ok(idle.includes("还没认出一只沪深股票,没取公告"));
+
+    const loading = t({ state: "loading" });
+    assert.match(loading, /公告加载中…/);
+    assert.doesNotMatch(loading, /0 条/, "取数中不摆「0 条」");
+
+    const failed = t({ state: "failed", why: "取数失败:巨潮没连上" });
+    assert.ok(failed.includes("公告这次没取到:取数失败:巨潮没连上"), "没取到写明原因");
+    assert.ok(failed.includes("不代表没有公告,可点右上角刷新重试"));
+
+    const empty = t({ state: "done", items: [] });
+    assert.ok(empty.includes("巨潮这次没给公告条目(可能 orgId 没解析到,也可能近期确实没有)"));
+    assert.ok(empty.includes("不当成「没有公告」"), "空列表不冒充「没有公告」");
+
+    // 有条目:日期 + 标题 + 类型逐条摆出来,读的人看得见 AI 拿着什么
+    const done = t({ state: "done", items: ANN });
+    assert.ok(done.includes("2026-10-08 关于2026年第三季度报告的公告 季报"));
+    assert.ok(done.includes("2026-09-30 简式权益变动报告书 股东变动"));
+    assert.ok(done.includes("这次取到 2 条;AI 上下文里就是这几条。"));
+    assert.ok(done.includes("巨潮公开披露的标题与日期"), "写明只有标题,数字以原文为准");
+    assert.ok(done.includes("不是信号"), "公告与分布都只是已发生的事");
+  });
+});
+
+test("个股范围的建议问题:三套结合公告读已发生的分布;大盘那套四条原样不动", async () => {
+  await withRenderer(async (r) => {
+    const { TPO_SUGGESTIONS, TPO_STOCK_SUGGESTIONS } = await r.load(`${TDIR}/TpoPanel.tsx`);
+    assert.equal(TPO_STOCK_SUGGESTIONS.length, 3);
+    assert.ok(TPO_STOCK_SUGGESTIONS.some((q: string) => q.includes("结合近期公告看这段分布")));
+    assert.ok(TPO_STOCK_SUGGESTIONS.every((q: string) => q.includes("公告") || q.includes("分布")), "个股建议把公告与分布挂上钩");
+    for (const q of [...TPO_SUGGESTIONS, ...TPO_STOCK_SUGGESTIONS]) {
+      assert.doesNotMatch(q, /买入|卖出|目标价|推荐|建仓|加仓|减仓/, "建议问题是解读框架,不是买卖建议");
+    }
+    // 大盘那套没被个股这套顶掉
+    assert.equal(TPO_SUGGESTIONS.length, 4);
+    assert.ok(TPO_SUGGESTIONS.some((q: string) => q.includes("IB 区间高低和 POC 的关系")));
+  });
+});
+
+test("个股范围的 AI 上下文:分布读数在前、公告标题与日期在后;公告没取到也照实说,不静默丢掉", async () => {
+  await withRenderer(async (r) => {
+    const { tpoAiContext, tpoSummary } = await r.load(`${TDIR}/TpoPanel.tsx`);
+    const { stockNotesSummary } = await r.load(`${TDIR}/StockNotes.tsx`);
+
+    // 大盘:不传公告段 = 只有分布读数(与个股改造前逐字一样)
+    assert.equal(tpoAiContext(TPO), tpoSummary(TPO));
+    assert.equal(stockNotesSummary({ state: "idle" }), "", "大盘范围没有公告段");
+
+    // 公告段:标题 + 日期 + 类型;末尾把「事后对照、不是买卖建议」说清楚
+    const s = stockNotesSummary({ state: "done", items: ANN });
+    assert.ok(s.includes("近期公告(巨潮公开披露,只给标题与日期"));
+    assert.ok(s.includes("- 2026-10-08 关于2026年第三季度报告的公告(季报)"));
+    assert.ok(s.includes("- 2026-09-30 简式权益变动报告书(股东变动)"));
+    assert.ok(s.includes("不预示后续走势、不构成买卖建议"));
+
+    // 拼起来:个股分布读数(带缺口那段夹具)在前,公告在后;「不是信号」的口径跟着一起进上下文
+    const ctx = tpoAiContext(GAPPED, s);
+    assert.ok(ctx.startsWith(tpoSummary(GAPPED)), "分布读数原样在前");
+    assert.ok(ctx.includes("- POC:10.35 元(字母 4 个;桶 10.3 ~ 10.4)"));
+    assert.ok(ctx.includes("关于2026年第三季度报告的公告"));
+    assert.ok(ctx.includes(NOTE));
+
+    // 缺公告的三种样子都写进上下文,告诉模型别当成「没有公告」作答
+    for (const n of [{ state: "loading" }, { state: "failed", why: "取数失败:巨潮没连上" }, { state: "done", items: [] }]) {
+      const line = stockNotesSummary(n);
+      assert.ok(line.includes("近期公告"), `缺公告也要说出来:${JSON.stringify(n)}`);
+      assert.ok(line.includes("别当成「没有公告」") || line.includes("不当成「没有公告」"), `要顶住「没取到 = 没有」:${JSON.stringify(n)}`);
+      assert.ok(tpoAiContext(GAPPED, line).includes(line), "缺公告的那段也进上下文");
+    }
+
+    // 这页没有个人数据:上下文里既不出现荐股措辞,也不出现持仓 / 成本 / 盈亏 / 金额
+    for (const c of [ctx, s, tpoAiContext(GAPPED)]) {
+      assert.doesNotMatch(c, /买入|卖出|目标价|推荐|建仓|加仓|减仓/);
+      assert.doesNotMatch(c, /持仓|成本|盈亏|金额/);
+    }
   });
 });
 
