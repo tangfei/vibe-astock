@@ -21,6 +21,7 @@ export interface CandidateResult {
 export const UNIVERSES = [
   { id: "watch", label: "我的自选" },
   { id: "position", label: "我的持仓" },
+  { id: "all", label: "全部A股" },
   { id: "hs300", label: "沪深300" },
   { id: "a500", label: "中证A500" },
   { id: "zz500", label: "中证500" },

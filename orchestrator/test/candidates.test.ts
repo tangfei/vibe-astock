@@ -179,6 +179,9 @@ if ep=='index_constituents':
   ev=[{'field':'index_member_count','value':cfg.get('count',len(ms)),'period':'2026-09-30','raw_ref':ref}]
   ev+=[{'field':'index_member','value':c+' '+n,'period':'2026-09-30','raw_ref':ref} for c,n in ms[:30]]
   done({'status':'ok','evidence':ev})
+if ep=='em_stock_industry_map':
+  if cfg.get('map_fail'): done({'status':'failed','reason':'clist 502','evidence':[]})
+  done({'status':'ok','evidence':[],'extra':{'groups':cfg.get('map_groups',[]),'totals':{'count':cfg.get('map_count')}}})
 if ep=='tx_quotes_batch':
   codes=args['codes']
   if any(c in cfg.get('fail_codes',[]) for c in codes): done({'status':'failed','evidence':[],'errors':[{'source':'tencent','error':'HTTP 502 Bad Gateway'}]})
@@ -193,7 +196,7 @@ if ep=='tx_quotes_batch':
 done({'status':'failed','reason':'unknown','evidence':[]})
 `;
 
-interface Cfg { members?: [string, string][]; count?: number; quotes?: Record<string, Record<string, unknown>>; fail_codes?: string[]; stale?: string[]; idx_fail?: boolean; no_raw?: boolean }
+interface Cfg { members?: [string, string][]; count?: number; quotes?: Record<string, Record<string, unknown>>; fail_codes?: string[]; stale?: string[]; idx_fail?: boolean; no_raw?: boolean; map_groups?: { industry: string; board_code: string | null; stocks: { code: string; name: string }[] }[]; map_count?: number; map_fail?: boolean }
 
 function fakeCtx(): ServiceContext & { setCfg(c: Cfg): void; calls(): { ep: string; sym: string; args: { codes?: string[] } }[] } {
   const repo = tmpRoot();
@@ -267,6 +270,43 @@ test("候选池:指数成分全表 → 每 50 只一批取行情 → 按代码�
     assert.equal(complianceGate(text).ok, true, JSON.stringify(complianceGate(text).hits.slice(0, 3)));
     assert.doesNotMatch(text, /推荐|买入|卖出|评级|目标价|排名|得分|score|rank/i);
   } finally { fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
+});
+
+test("全部A股范围:名单取东财全市场行业分组(与云图同源),按代码去重排好;声明总数对不上写缺口;没取到写缺口、不假装没有股票", async () => {
+  const groups = [
+    { industry: "银行Ⅱ", board_code: "BK0475", stocks: [{ code: "600000", name: "样本甲" }, { code: "600001", name: "样本乙" }] },
+    { industry: "电子", board_code: "BK1201", stocks: [{ code: "600002", name: "样本丙" }, { code: "600000", name: "样本甲重复" }] },
+  ];
+  const quotes = { "600000": { pe_ttm: 5 }, "600001": { pe_ttm: 6 }, "600002": { pe_ttm: 7 } };
+  const ctx = fakeCtx();
+  try {
+    ctx.setCfg({ map_groups: groups, map_count: 3, quotes });
+    const r = await run(ctx, { universe: "all", pe_ttm_min: "0", pe_ttm_max: "15" });
+    assert.equal(r.universe.id, "all");
+    assert.equal(r.universe.label, "全部A股");
+    assert.equal(r.universe.size, 3, "按代码去重:样本甲落在两个组里只算一只");
+    assert.match(r.universe.source, /em_stock_industry_map/);
+    assert.deepEqual(r.rows.map((x) => x.symbol), ["600000", "600001", "600002"], "按代码排");
+    assert.equal(ctx.calls().filter((c) => c.ep === "em_stock_industry_map").length, 1, "名单只取一次");
+    assert.deepEqual(r.gaps, []);
+  } finally { fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
+
+  const ctx2 = fakeCtx();
+  try {
+    ctx2.setCfg({ map_groups: groups, map_count: 9, quotes });
+    const r = await run(ctx2, { universe: "all", pe_ttm_min: "0" });
+    assert.ok(r.gaps.some((g) => g.includes("声明共 9 只,读到 3 只")), JSON.stringify(r.gaps));
+  } finally { fs.rmSync(ctx2.repoRoot, { recursive: true, force: true }); }
+
+  const ctx3 = fakeCtx();
+  try {
+    ctx3.setCfg({ map_fail: true, quotes });
+    const r = await run(ctx3, { universe: "all", pe_ttm_min: "0" });
+    assert.equal(r.universe.size, 0);
+    assert.deepEqual(r.rows, [], "没取到就空着,不假装全市场没有股票");
+    assert.ok(r.gaps.some((g) => /全部A股名单没取到/.test(g)), JSON.stringify(r.gaps));
+    assert.deepEqual(quoteCalls(ctx3), [], "名单没取到就不打行情");
+  } finally { fs.rmSync(ctx3.repoRoot, { recursive: true, force: true }); }
 });
 
 test("候选池:「重新取数」只重取行情,不重取成分文件;不刷新时整条走缓存", async () => {

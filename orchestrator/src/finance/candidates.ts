@@ -8,7 +8,8 @@
  * 🔴 范围和指标各写明来源与时间;取不到的写进 gaps,不当成「不满足」。
  *
  * 来源(都是已接好的端点,不新增数据源):
- *   范围:台账里的自选 / 持仓;中证 / 国证官网的指数成分文件(index_constituents)。
+ *   范围:台账里的自选 / 持仓;中证 / 国证官网的指数成分文件(index_constituents);
+ *         全部A股(2026-12-12 Simon 要全选)走东财全市场行业分组(em_stock_industry_map,与市场云图同源)。
  *         成分全表在取数器落盘的 extracted 文件里,信封里的证据只列前 30 只 —— 读不到全表时只核对这几只并写进 gaps。
  *   指标:腾讯批量行情(tx_quotes_batch),每次 50 只(取数参数数组的上限)。
  *   ST:腾讯行情里的证券简称。交易所给 ST / *ST 的标记就写在简称里,退市整理期的简称带「退」。
@@ -32,7 +33,9 @@ export const INDEX_UNIVERSES = [
   { id: "cyb", code: "399006", provider: "cni", label: "创业板指" },
 ] as const;
 const LEDGER_UNIVERSES = [{ id: "watch", label: "我的自选" }, { id: "position", label: "我的持仓" }] as const;
-export const UNIVERSES: { id: string; label: string }[] = [...LEDGER_UNIVERSES, ...INDEX_UNIVERSES].map((u) => ({ id: u.id, label: u.label }));
+/** 「全部A股」(2026-12-12 Simon:范围要能全选):沪深京 A 股全名单,取数走东财全市场行业分组(与市场云图同源) */
+export const ALL_UNIVERSE = { id: "all", label: "全部A股" } as const;
+export const UNIVERSES: { id: string; label: string }[] = [...LEDGER_UNIVERSES, ALL_UNIVERSE, ...INDEX_UNIVERSES].map((u) => ({ id: u.id, label: u.label }));
 
 /** 可设区间的指标。`div` 把腾讯给的单位换成界面上的单位(成交额:万元 → 亿元)。用除法:乘 1e-4 会让 70000 万元变成 7.000000000000001 亿,卡在上限 7 外面 */
 export const METRICS = {
@@ -208,6 +211,53 @@ const uniqSorted = (list: { symbol: string; name: string }[]) => {
 
 export interface UniverseInfo { id: string; label: string; size: number; as_of: string | null; source: string }
 
+/** 全市场名单首趟要翻约 60 页(东财跨进程串行锁下更慢),放宽到 5 分钟,与市场云图同一档 */
+const ALL_MARKET_TIMEOUT_MS = 300_000;
+interface MapEnv { status?: string; reason?: string; extra?: { groups?: unknown; totals?: unknown } }
+
+/**
+ * 「全部A股」名单(2026-12-12 Simon:范围要能全选):东财全市场行业分组(em_stock_industry_map,
+ * 与市场云图同源)里的沪深京 A 股,按代码去重排好。首趟约 60 页,端点自带缓存。
+ * 🔴 没取到写缺口、名单空着 —— 不假装全市场没有股票;端点声明了总只数而读到的不同,也写缺口。
+ */
+async function allMarketUniverse(ctx: ServiceContext, signal: AbortSignal, consistency: { mode: "fresh" } | undefined, gaps: string[]): Promise<{ info: UniverseInfo; members: { symbol: string; name: string }[] }> {
+  const source = "东财全市场行业分组(em_stock_industry_map,与云图同源)";
+  let env: MapEnv | undefined;
+  let asOf: string | null = null;
+  try {
+    const r = await fetchEndpoint(ctx, { endpoint: "em_stock_industry_map", ...(consistency ? { consistency } : {}), signal, timeout_ms: ALL_MARKET_TIMEOUT_MS });
+    asOf = r.fetched_at ?? null;
+    env = r.envelope as MapEnv;
+    if (env.status === "failed") gaps.push(`全部A股名单没取到${failedNote(env) ? `(${failedNote(env)})` : ""}`);
+  } catch (e) {
+    if (signal.aborted) throw e;
+    gaps.push(`全部A股名单没取到(${e instanceof Error ? e.message : String(e)})`);
+  }
+  let members: { symbol: string; name: string }[] = [];
+  if (env && env.status !== "failed") {
+    const extra = env.extra;
+    const groups = extra && Array.isArray(extra.groups) ? extra.groups : [];
+    const list: { symbol: string; name: string }[] = [];
+    for (const g of groups) {
+      if (!g || typeof g !== "object") continue;
+      const stocks = Array.isArray((g as { stocks?: unknown }).stocks) ? ((g as { stocks?: unknown[] }).stocks!) : [];
+      for (const s of stocks) {
+        if (!s || typeof s !== "object") continue;
+        const code = str((s as { code?: unknown }).code);
+        // 只认六位 A 股代码(端点口径就是沪深京 A 股;别处的混进来也不核对)
+        if (!/^\d{6}$/.test(code)) continue;
+        list.push({ symbol: code, name: str((s as { name?: unknown }).name) || code });
+      }
+    }
+    members = uniqSorted(list);
+    const totals = extra && typeof extra.totals === "object" ? extra.totals : null;
+    const declared = totals ? numOf((totals as { count?: unknown }).count) : null;
+    if (!members.length) gaps.push("全部A股名单一个分组都没读到");
+    else if (declared !== null && declared !== members.length) gaps.push(`全部A股名单声明共 ${declared} 只,读到 ${members.length} 只`);
+  }
+  return { info: { id: ALL_UNIVERSE.id, label: ALL_UNIVERSE.label, size: members.length, as_of: asOf, source }, members };
+}
+
 /**
  * 范围解析(候选池与策略筛选共用):指数成分文件,或台账里的自选 / 持仓重放。
  * 基金 / 债券、港股 / 美股、成分读不全等原因写进调用方给的 gaps;成员按代码排好序、去重。
@@ -215,6 +265,8 @@ export interface UniverseInfo { id: string; label: string; size: number; as_of: 
 export async function resolveUniverse(ctx: ServiceContext, uid: string, signal: AbortSignal, consistency: { mode: "fresh" } | undefined, gaps: string[]): Promise<{ info: UniverseInfo; members: { symbol: string; name: string }[] }> {
   const uni = UNIVERSES.find((u) => u.id === uid);
   if (!uni) throw new ServiceError("bad_query", `没有这个范围:${uid.slice(0, 20)}`);
+  // 「全部A股」走全市场名单(东财行业分组),不读台账也不读指数成分文件
+  if (uid === ALL_UNIVERSE.id) return allMarketUniverse(ctx, signal, consistency, gaps);
   let members: { symbol: string; name: string }[] = [];
   let asOf: string | null = null;
   let uniSource = "我的台账";
