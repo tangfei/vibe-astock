@@ -1,9 +1,11 @@
 /**
  * 个股 K 线：解析 K 线工具（backtest.kline）的输出，生成 ECharts 配置。
  *
- * 🔴 图里的每个数都直接取自工具：均线、涨跌幅、成交量单位换算都在工具里算好，这里不重算。
- * 🔴 红涨绿跌；只画 K 线、均线、成交量，不画买卖点或任何信号标记。
+ * 🔴 K 线、均线、涨跌幅、成交量单位都直接取自工具，这里不重算；
+ *    副图指标（MACD / KDJ / RSI）工具不给，由 indicators.ts 按本图序列现算。
+ * 🔴 红涨绿跌；只画 K 线、均线、成交量、指标读数，不画买卖点或任何信号标记（金叉死叉也不画）。
  */
+import { RSI_WINDOWS, fmtIndicator, kdjSeries, macdSeries, rsiSeries, type SubIndicator } from "./indicators.ts";
 import type { ChartPalette } from "./backtestView.ts";
 
 type Obj = Record<string, unknown>;
@@ -117,14 +119,68 @@ const MA_COLORS = ["#8b8f98", "#d4a017", "#a855f7", "#3b82f6"];
 
 const escape = (x: string) => x.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-export function klineOption(v: KlineView, p: ChartPalette): Obj {
+/** 副图指标区：序列、配色、悬停框三行读数。颜色一律取调色板令牌（DIF/K/RSI6 用 primary、DEA/D/RSI12 用 benchmark、J/RSI24 用 strong、柱按红涨绿跌），不硬编码色值 */
+function indicatorPane(kind: SubIndicator, s: KlineSeries, p: ChartPalette, gi: number) {
+  const line = (name: string, data: Num[], color: string): Obj => ({
+    name, type: "line", xAxisIndex: gi, yAxisIndex: gi, data: data.map((x) => x ?? "-"), showSymbol: false, smooth: false,
+    lineStyle: { width: 1, color }, itemStyle: { color },
+  });
+  const axis: Obj = { type: "value", gridIndex: gi, scale: true, splitNumber: 2, axisLabel: { color: p.text, fontSize: 11, formatter: (x: number) => fmtPrice(x) }, axisLine: { show: false }, splitLine: { lineStyle: { color: p.grid } } };
+  if (kind === "macd") {
+    const { dif, dea, bar } = macdSeries(s.close);
+    return {
+      series: [
+        line("DIF", dif, p.primary),
+        line("DEA", dea, p.benchmark),
+        {
+          name: "MACD柱", type: "bar", xAxisIndex: gi, yAxisIndex: gi, barMaxWidth: 10,
+          data: bar.map((x) => ({ value: x ?? "-", itemStyle: { color: !fin(x) ? p.neutral : x > 0 ? p.rise : x < 0 ? p.fall : p.neutral } })),
+        },
+      ],
+      yAxis: axis,
+      rows: (i: number) => [["DIF", fmtIndicator(dif[i] ?? null)], ["DEA", fmtIndicator(dea[i] ?? null)], ["MACD柱", fmtIndicator(bar[i] ?? null)]] as [string, string][],
+    };
+  }
+  if (kind === "kdj") {
+    const { k, d, j } = kdjSeries(s.high, s.low, s.close);
+    return {
+      series: [line("K", k, p.primary), line("D", d, p.benchmark), line("J", j, p.strong)],
+      yAxis: axis,
+      rows: (i: number) => [["K", fmtIndicator(k[i] ?? null)], ["D", fmtIndicator(d[i] ?? null)], ["J", fmtIndicator(j[i] ?? null)]] as [string, string][],
+    };
+  }
+  const rs = RSI_WINDOWS.map((w) => rsiSeries(s.close, w));
+  const colors = [p.primary, p.benchmark, p.strong];
+  return {
+    series: RSI_WINDOWS.map((w, t) => line(`RSI${w}`, rs[t] ?? [], colors[t] ?? p.text)),
+    // RSI 有界 0~100：轴钉死，20 / 50 / 80 的位置一眼可对照
+    yAxis: { ...axis, scale: false, min: 0, max: 100 },
+    rows: (i: number) => RSI_WINDOWS.map((w, t) => [`RSI${w}`, fmtIndicator(rs[t]?.[i] ?? null)] as [string, string]),
+  };
+}
+
+const fin = (x: Num): x is number => x !== null && Number.isFinite(x);
+
+export interface KlineOptionOpts {
+  /** 副图指标；不给就不画指标区（保持旧的两区形状） */
+  indicator?: SubIndicator;
+  /** 主图叠哪些均线（MA 窗口的键）；不给就全叠 */
+  maVisible?: readonly string[];
+}
+
+export function klineOption(v: KlineView, p: ChartPalette, opts: KlineOptionOpts = {}): Obj {
   const s = v.series;
   const n = s.dates.length;
   const visible = VISIBLE_BARS[v.period] ?? 120;
   const startValue = Math.max(0, n - visible);
   const axisLabel = { color: p.text, fontSize: 11 };
-  const maKeys = Object.keys(s.ma).sort((a, b) => Number(a) - Number(b));
+  const maKeys = Object.keys(s.ma).sort((a, b) => Number(a) - Number(b))
+    .filter((k) => opts.maVisible === undefined || opts.maVisible.includes(k));
   const hasVolume = v.volumeUnit !== null && s.volume.some((x) => x !== null);
+  // 区号：主图恒为 0；有成交量时量区是 1、指标区是 2；没成交量时指标区顶上是 1
+  const indGi = hasVolume ? 2 : 1;
+  const zoomAxes = [0, ...(hasVolume ? [1] : []), ...(opts.indicator ? [indGi] : [])];
+  const ind = opts.indicator ? indicatorPane(opts.indicator, s, p, indGi) : null;
   const candles = s.dates.map((_, i) => [s.open[i], s.close[i], s.low[i], s.high[i]].map((x) => x ?? "-"));
   const series: Obj[] = [
     {
@@ -140,6 +196,7 @@ export function klineOption(v: KlineView, p: ChartPalette): Obj {
     name: "成交量", type: "bar", xAxisIndex: 1, yAxisIndex: 1, barMaxWidth: 14,
     data: s.volume.map((x, i) => ({ value: x ?? "-", itemStyle: { color: barRises(s, i) ? p.rise : p.fall, opacity: 0.7 } })),
   });
+  if (ind) series.push(...ind.series);
 
   const tooltipFormatter = (params: unknown) => {
     const first = Array.isArray(params) ? params[0] : params;
@@ -155,8 +212,23 @@ export function klineOption(v: KlineView, p: ChartPalette): Obj {
       row("涨跌幅", fmtChange(s.change[i] ?? null), tone),
       ...(hasVolume ? [row("成交量", `${fmtVolume(s.volume[i] ?? null)} ${escape(v.volumeUnit ?? "")}`)] : []),
       ...maKeys.map((k) => row(`MA${k}`, fmtPrice(s.ma[k]![i] ?? null))),
+      ...(ind ? ind.rows(i).map(([k, val]) => row(k, val)) : []),
     ].join("");
   };
+
+  // 三个区时把主图、量区都压薄，指标区放最下面；滑条固定在底部，区与区之间留出缝
+  const grid = opts.indicator
+    ? hasVolume
+      ? [{ left: 60, right: 16, top: 28, height: "44%" }, { left: 60, right: 16, top: "52%", height: "12%" }, { left: 60, right: 16, top: "67%", height: "13%" }]
+      : [{ left: 60, right: 16, top: 28, height: "58%" }, { left: 60, right: 16, top: "68%", height: "14%" }]
+    : hasVolume
+      ? [{ left: 60, right: 16, top: 28, height: "56%" }, { left: 60, right: 16, top: "72%", height: "14%" }]
+      : [{ left: 60, right: 16, top: 28, bottom: 64 }];
+  const categoryAxis = (gridIndex?: number, hideLabel?: boolean): Obj => ({
+    type: "category", ...(gridIndex !== undefined ? { gridIndex } : {}), data: s.dates, boundaryGap: true,
+    axisLine: { lineStyle: { color: p.axis } }, axisTick: { show: false },
+    axisLabel: hideLabel ? { show: false } : axisLabel, splitLine: { show: false },
+  });
 
   return {
     animation: false,
@@ -166,25 +238,23 @@ export function klineOption(v: KlineView, p: ChartPalette): Obj {
       trigger: "axis", axisPointer: { type: "cross" }, formatter: tooltipFormatter,
       backgroundColor: p.tooltipBg, borderColor: p.axis, textStyle: { color: p.tooltipText, fontSize: 12 },
     },
-    grid: hasVolume
-      ? [{ left: 60, right: 16, top: 28, height: "56%" }, { left: 60, right: 16, top: "72%", height: "14%" }]
-      : [{ left: 60, right: 16, top: 28, bottom: 64 }],
+    grid,
     xAxis: [
-      { type: "category", data: s.dates, boundaryGap: true, axisLine: { lineStyle: { color: p.axis } }, axisTick: { show: false },
-        axisLabel: hasVolume ? { show: false } : axisLabel, splitLine: { show: false } },
-      ...(hasVolume ? [{ type: "category", gridIndex: 1, data: s.dates, boundaryGap: true, axisLine: { lineStyle: { color: p.axis } },
-        axisTick: { show: false }, axisLabel, splitLine: { show: false } }] : []),
+      categoryAxis(undefined, hasVolume || !!opts.indicator),
+      ...(hasVolume ? [categoryAxis(1)] : []),
+      ...(ind ? [categoryAxis(indGi)] : []),
     ],
     yAxis: [
       { type: "value", scale: true, axisLabel: { ...axisLabel, formatter: (x: number) => fmtPrice(x) },
         axisLine: { show: false }, splitLine: { lineStyle: { color: p.grid } } },
       ...(hasVolume ? [{ type: "value", gridIndex: 1, splitNumber: 2, axisLabel: { ...axisLabel, formatter: (x: number) => fmtVolume(x) },
         axisLine: { show: false }, splitLine: { lineStyle: { color: p.grid } } }] : []),
+      ...(ind ? [ind.yAxis] : []),
     ],
     // 图在页面中间：普通滚轮留给页面滚动，按住 Ctrl 滚轮（触控板双指捏合也是）才缩放，拖动平移。
     dataZoom: [
-      { type: "inside", xAxisIndex: hasVolume ? [0, 1] : [0], startValue, endValue: n - 1, zoomOnMouseWheel: "ctrl", moveOnMouseWheel: false },
-      { type: "slider", xAxisIndex: hasVolume ? [0, 1] : [0], startValue, endValue: n - 1, height: 18, bottom: 8,
+      { type: "inside", xAxisIndex: zoomAxes, startValue, endValue: n - 1, zoomOnMouseWheel: "ctrl", moveOnMouseWheel: false },
+      { type: "slider", xAxisIndex: zoomAxes, startValue, endValue: n - 1, height: 18, bottom: 8,
         borderColor: p.axis, textStyle: { color: p.text } },
     ],
     series,

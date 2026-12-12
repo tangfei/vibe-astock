@@ -16,6 +16,7 @@ import { EarningsBriefCard } from "../components/EarningsBriefCard";
 import { EventStudyCard, type EventStudyData } from "../components/EventStudyCard";
 import { eventContextText } from "@/lib/eventStudyView";
 import { earningsSummary, type EarningsBriefResult } from "@/lib/earningsBrief";
+import { indicatorContextText, type IndicatorReadings } from "@/lib/indicators";
 import { SymbolSearch } from "../components/SymbolSearch";
 import { marketOfSymbol, normalizeMarketSymbol, type MarketCode } from "@/lib/marketSymbol";
 import { ResearchRunItem, ResearchFailureNotice } from "../components/ResearchRunItem";
@@ -137,6 +138,8 @@ export function Research() {
   const [earn, setEarn] = useState<EarningsBriefResult | null>(null);
   /** 事件回看(A 股;卡片点了才跑,结果交给这里拼上下文) */
   const [events, setEvents] = useState<EventStudyData | null>(null);
+  /** K 线走势卡算出的一排指标读数(走势卡交给这里拼上下文;换股票时卡片会交回 null) */
+  const [klineReadings, setKlineReadings] = useState<IndicatorReadings | null>(null);
   const [sharing, setSharing] = useState(false);
   const [scope, setScope] = useState<"core" | "full">("core");
   const [starting, setStarting] = useState(false);
@@ -364,7 +367,9 @@ export function Research() {
         + `研究归档共 ${runs.length} 次运行。六阶段研究支持 A 股、港股、美股。`)
       // 🔴 只拼**正在看的这只**的财报卡结果:慢请求回来时可能已经换了票
       + (earn && earn.symbol === chartSymbol.toUpperCase() ? `\n\n个股财报(${earn.symbol}):\n${earningsSummary(earn).join("\n")}` : "")
-      + (events && events.symbol === chartSymbol ? `\n\n${eventContextText(events.result)}` : ""),
+      + (events && events.symbol === chartSymbol ? `\n\n${eventContextText(events.result)}` : "")
+      // 🔴 只拼正在看的这只:走势卡的读数带着自己的代码,对不上就不进上下文
+      + (klineReadings && klineReadings.symbol === chartSymbol ? `\n\n${indicatorContextText(klineReadings)}` : ""),
     suggestions: tab === "overview"
       ? (earn ? ["过去几次财报后的表现", "下一份财报要看什么", "这只最近的走势怎么样"] : ["这只最近的走势怎么样", "下一份财报要看什么", "有哪些值得留意的事件"])
       : ["这份研究的裁决点是什么", "哪些数据有缺口", "反证部分说了什么"],
@@ -453,7 +458,7 @@ export function Research() {
       {/* 概览：切走只藏起来，图和事件回看的结果都还在（美股事件回看要跑半分钟，别让人重跑） */}
       <div hidden={tab !== "overview"}>
         {chartSymbol ? <>
-          <KlineCard symbol={chartSymbol} />
+          <KlineCard symbol={chartSymbol} onReadings={setKlineReadings} />
           {/* 财报前瞻与复盘(#18):下一份财报日、预期与预告,过去几次财报后的当天涨跌;数字全由 calc 算 */}
           <EarningsBriefCard symbol={chartSymbol} onData={setEarn} />
           {/* 事件回看：A 股看业绩预告和重要股东增减持，港股、美股看业绩公布 */}

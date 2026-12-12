@@ -139,7 +139,8 @@ test("研究页接上走势卡：走 K 线工具、要序列、切换时丢掉�
   const card = readFileSync(new URL("../src/verticals/finance/components/KlineCard.tsx", import.meta.url), "utf8");
   const chart = readFileSync(new URL("../src/verticals/finance/components/ui/EChart.tsx", import.meta.url), "utf8");
   assert.match(page, /import \{ KlineCard \} from "\.\.\/components\/KlineCard"/);
-  assert.match(page, /<KlineCard symbol=\{chartSymbol\} \/>/);
+  // 走势卡把最新一排指标读数交给页面拼「问 Agent」的上下文(2026-12 副图指标)
+  assert.match(page, /<KlineCard symbol=\{chartSymbol\} onReadings=\{setKlineReadings\}/);
   assert.match(card, /aShareCode \? \{ symbol, period, adjust, charts: true \} : \{ symbol, period, charts: true \}/);
   assert.match(card, /backend\.runTool<unknown>\("kline", body, ctl\.signal\)/);
   assert.match(card, /return \(\) => ctl\.abort\(\)/);

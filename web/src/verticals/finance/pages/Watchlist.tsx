@@ -18,6 +18,7 @@ import { BTN_GHOST, ICON_BTN, ICON_BTN_DESTRUCTIVE } from "@/components/ui/btnSt
 import { useTableSort } from "@/hooks/useTableSort";
 import { currencyRank, sortRows, type SortDir, type SortValue } from "@/lib/tableSort";
 import { abnormalContext, type AbnormalResult } from "@/lib/abnormal";
+import { indicatorContextText, type IndicatorReadings } from "@/lib/indicators";
 import { cn } from "@/lib/utils";
 
 // A 股红涨绿跌（与整个看板一致）。
@@ -84,6 +85,8 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
   // 实时行情默认**关闭**——开着会持续请求，让用户自己决定要不要开。
   const [live, setLive] = useState(loadLive);
   const [abnormal, setAbnormal] = useState<AbnormalResult | null>(null);
+  /** 下面 K 线卡算出的一排指标读数：只对正在看的这只进「问 Agent」的上下文 */
+  const [klineReadings, setKlineReadings] = useState<IndicatorReadings | null>(null);
 
   const { quotes, loading, updatedAt, polling, error, settled, refresh } = useLiveQuotes(codes, live);
 
@@ -179,22 +182,24 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
     void saveWatch(next).catch(() => put(loadWatch()));
   };
 
-  const aiContext = useMemo(
-    () =>
-      codes.length
-        ? "我的自选股（本地）：\n" +
-          codes
-            .map((c) => {
-              const q = quotes[c];
-              return q
-                ? `${q.name}(${c},${q.currency}) 现价${q.price ?? "未取到"} ${pct(q.change_pct)} PE(TTM)${q.pe_ttm ?? "—"} 换手${q.turnover_pct ?? "—"}%`
-                : `${c}（行情未取到）`;
-            })
-            .join("\n") +
-          (abnormalContext(abnormal) ? `\n\n${abnormalContext(abnormal)}` : "")
-        : "还没有自选股。",
-    [codes, quotes, abnormal],
-  );
+  const aiContext = useMemo(() => {
+    const base = codes.length
+      ? "我的自选股（本地）：\n" +
+        codes
+          .map((c) => {
+            const q = quotes[c];
+            return q
+              ? `${q.name}(${c},${q.currency}) 现价${q.price ?? "未取到"} ${pct(q.change_pct)} PE(TTM)${q.pe_ttm ?? "—"} 换手${q.turnover_pct ?? "—"}%`
+              : `${c}（行情未取到）`;
+          })
+          .join("\n") +
+        (abnormalContext(abnormal) ? `\n\n${abnormalContext(abnormal)}` : "")
+      : "还没有自选股。";
+    // 🔴 只拼正在看的这只:K 线卡的读数带着自己的代码,对不上就不进上下文
+    const kline = current && klineReadings && klineReadings.symbol === (normalizeMarketSymbol(current) ?? current)
+      ? `\n\n${indicatorContextText(klineReadings)}` : "";
+    return base + kline;
+  }, [codes, quotes, abnormal, current, klineReadings]);
 
   useAiPage({
     key: "watchlist",
@@ -397,6 +402,7 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
 
       {current && (
         <KlineCard symbol={normalizeMarketSymbol(current) ?? current} title={quotes[current]?.name || watchNameOf(current) || undefined}
+          onReadings={setKlineReadings}
           action={<Link to={`/research?symbol=${encodeURIComponent(current)}`} title="在个股页看财报、事件回看和研究"
             className={cn(BTN_GHOST, "whitespace-nowrap")}>个股页<ArrowRight className="h-3.5 w-3.5" /></Link>} />
       )}
