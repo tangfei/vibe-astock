@@ -6,8 +6,9 @@
  * 刷新节奏 15 秒静默重读(页面在后台就停),服务端 60 秒缓存兜底;首趟要翻全市场,慢是慢在取数不在画。
  * 描述已发生的读数,不是预测、不是推荐。
  * 云图整段可点「全屏」放大看(2026-12-12 Simon):总市值 / 成交额两个口径都在全屏里切,切换不掉出全屏。
+ * 分组头标涨跌家数、tooltip 给面积加权涨跌幅;悬停行业格浮出该行业个股排行面板(可排序,停牌 / 没读到记「缺」)。
  */
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { LayoutGrid, Maximize2, Minimize2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { BTN_MINI } from "@/components/ui/btnStyles";
@@ -17,11 +18,12 @@ import { useQuietReload } from "@/lib/quietReload";
 import { Section } from "./FactsPanels";
 import { RefreshButton, snapshotLine } from "./BoardFlowSection";
 import { countColor, finite, plain, safeArray, yi } from "./format";
+import { GroupRankPanel } from "./GroupRankPanel";
 import { MarketTreemap, metricLabel } from "./MarketTreemap";
 import { GapsAndSource, ViewSlot } from "./ViewBits";
 import { groupAggregate, marketVisibleMin, VISIBLE_MIN_SHARE, type IndustryAggregate } from "./treemapScale";
 import { useNowView, type ViewState } from "./useView";
-import type { TreemapGroup, TreemapMetric, TreemapResult } from "./viewTypes";
+import type { TreemapGroup, TreemapMetric, TreemapResult, TreemapStock } from "./viewTypes";
 
 /** 静默重读间隔:15 秒(云图承载的是「扫一遍全市场」,不是逐笔);服务端 prefer_cache 60 秒挡穿透 */
 export const TREEMAP_RELOAD_MS = 15_000;
@@ -31,6 +33,9 @@ export const TREEMAP_SLOW_HINT = "首次全市场取数要跑一会儿(约 1-2 �
 
 /** 全屏时画布高度:全屏盒是视口高,扣掉切换条、段头与图例(约 250px);max() 保底,小屏不画一条缝 */
 export const FS_CHART_HEIGHT = "max(300px, calc(100dvh - 250px))";
+
+/** 悬停排行面板的关闭延时:离开画布后留这么一会儿,让鼠标能挪进面板;进了面板就取消(2026-12-12 Simon) */
+export const HOVER_CLOSE_MS = 250;
 
 /**
  * 云图整段的全屏(2026-12-12 Simon:市场云图要可以点击全屏,成交额口径也要能全屏看)。
@@ -160,8 +165,23 @@ export function MarketMapView({ r, metric, onRefresh, busy, stale, fullscreen = 
   const vis = marketVisibleMin(safeArray<TreemapGroup>(r.groups));
   const areaLabel = metricLabel(metric);
   const unc = finite(r.uncategorized);
+  // 悬停行业排行面板(2026-12-12 Simon):落在哪个行业格上就浮出那组的个股排行;
+  // 离开画布不立刻关 —— 留 HOVER_CLOSE_MS 让鼠标挪进面板,进了面板取消关闭;卸载时清掉定时器
+  const [hover, setHover] = useState<string | null>(null);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (closeTimer.current !== null) clearTimeout(closeTimer.current); }, []);
+  const cancelHoverClose = useCallback(() => {
+    if (closeTimer.current !== null) { clearTimeout(closeTimer.current); closeTimer.current = null; }
+  }, []);
+  const onIndustryHover = useCallback((industry: string | null) => {
+    cancelHoverClose();
+    if (industry !== null) { setHover(industry); return; }
+    closeTimer.current = setTimeout(() => setHover(null), HOVER_CLOSE_MS);
+  }, [cancelHoverClose]);
+  // 悬停的名字对应回分组(画布里分组名是 g.industry || "未分组");找不到(比如重取后行业没了)就不画面板
+  const hoverGroup = hover === null ? null : safeArray<TreemapGroup>(r.groups).find((g) => (g.industry || "未分组") === hover) ?? null;
   return (
-    <Section icon={LayoutGrid} title="市场云图(行业 × 个股)" hint="全市场按行业分组的矩形树图:面积是口径值(总市值或成交额),颜色是当日涨跌幅。点行业可下钻,右上角面包屑回来。"
+    <Section icon={LayoutGrid} title="市场云图(行业 × 个股)" hint="全市场按行业分组的矩形树图:面积是口径值(总市值或成交额),颜色是当日涨跌幅。点行业可下钻,右上角面包屑回来;悬停行业格浮出该行业个股排行。"
       caliber={plain(r.note)}>
       <div className="mb-2 flex flex-wrap items-center gap-2 text-[12px]">
         <span className="text-muted-foreground">{snapshotLine(r.snapshot, "复用 60 秒内缓存")}</span>
@@ -181,7 +201,15 @@ export function MarketMapView({ r, metric, onRefresh, busy, stale, fullscreen = 
             <b className="text-foreground">{plain(r.summary)}</b>
             <span className="ml-1">涨 <b className={countColor("up")}>{finite(r.totals?.up) ?? "—"}</b> · 跌 <b className={countColor("down")}>{finite(r.totals?.down) ?? "—"}</b> · 平 <b>{finite(r.totals?.flat) ?? "—"}</b> · 停牌 / 无报价 <b>{finite(r.totals?.suspended) ?? "—"}</b>(合计 {finite(r.totals?.count) ?? "—"} 只)</span>
           </p>
-          <MarketTreemap r={r} metric={metric} height={fullscreen ? FS_CHART_HEIGHT : 460} />
+          <div className="relative">
+            <MarketTreemap r={r} metric={metric} height={fullscreen ? FS_CHART_HEIGHT : 460} onIndustryHover={onIndustryHover} />
+            {hoverGroup && (
+              // 面板浮在画布右上角;鼠标挪进来时取消关闭(否则 globalout 一触发就没了,挪不进去)
+              <div className="absolute right-2 top-2 z-20" onMouseEnter={cancelHoverClose}>
+                <GroupRankPanel key={hoverGroup.industry || "未分组"} industry={hoverGroup.industry || "未分组"} stocks={safeArray<TreemapStock>(hoverGroup.stocks)} areaLabel={areaLabel} />
+              </div>
+            )}
+          </div>
           <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
             红涨绿跌 · 面积 = {areaLabel} · 行业口径:{r.industry_caliber || "东财行业(f100)"} · 停牌灰显(记「缺」,不当 0)
             {unc !== null && unc > 0 ? ` · 行业名没读到的 ${unc} 只归在「未分组」` : ""}

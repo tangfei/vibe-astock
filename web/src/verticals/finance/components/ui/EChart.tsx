@@ -19,19 +19,27 @@ interface Props {
   option: echarts.EChartsCoreOption;
   /** 数字按 px;也收 CSS 长度串(全屏容器用 max(…calc(100dvh - …)) 撑满视口),ResizeObserver 都会跟着容器改尺寸 */
   height?: number | string;
+  /** 节点悬停事件(云图行业排行面板用):over = 鼠标落在某节点上(给节点 datum),out = 离开整张画布。
+      经 ref 转发最新回调,初始化 effect 只跑一次,不跟着回调身份重绑 */
+  onNodeEvent?: (ev: { type: "over" | "out"; data: Record<string, unknown> | null }) => void;
 }
 
 // 轻量 ECharts 容器：初始化 / 跟随窗口 resize / 卸载时 dispose。
 // 主题策略：容器本身不感知亮暗色。调用方要么在 option 里用两种模式都可读的颜色，
 // 要么像回测图表那样读 CSS 颜色令牌、主题切换时重算 option。
-export function EChart({ option, height = 300 }: Props) {
+export function EChart({ option, height = 300, onNodeEvent }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const inst = useRef<echarts.ECharts | null>(null);
   const [failed, setFailed] = useState(false);
+  const nodeEventRef = useRef(onNodeEvent);
+  useEffect(() => { nodeEventRef.current = onNodeEvent; });
 
   useEffect(() => {
     if (!ref.current) return;
     inst.current = echarts.init(ref.current);
+    // p 的类型由 echarts 推(ECElementEvent);data 收窄成 Record 再交出去(调用方只读字段)
+    inst.current.on("mouseover", (p) => nodeEventRef.current?.({ type: "over", data: (p.data as Record<string, unknown> | null | undefined) ?? null }));
+    inst.current.on("globalout", () => nodeEventRef.current?.({ type: "out", data: null }));
     // ResizeObserver 而非 window.resize：侧栏收起/展开改变容器宽度时
     // 并不触发窗口 resize 事件，只监听 window 会让图表保持旧尺寸被裁切
     const ro = new ResizeObserver(() => inst.current?.resize());

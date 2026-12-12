@@ -163,6 +163,12 @@ test("云图配置:treemap series、面包屑、下钻、窄屏关缩放关分�
     const grp = fmt({ data: bank });
     assert.match(grp, /<b>银行Ⅱ<\/b> · 3 只\(涨 2 · 跌 1 · 平 0 · 停牌 \/ 无报价 0\)/);
     assert.doesNotMatch(grp, /涨跌幅:/, "分组头不给一个假的涨跌幅");
+    // 分组头 tooltip 追加面积加权涨跌幅(整组偏强偏弱,不是某只的价):银行Ⅱ = (0.4×21000 + 1.1×9100 − 0.6×2400) / 32500 ≈ +0.52%
+    assert.match(grp, / · 加权 \+0\.52%/);
+    // 分组头标签:行业名 + 涨 / 跌只数(rich 分段,红涨绿跌同叶子配色;2026-12-12 Simon:云图要看得见涨跌家数)
+    assert.match(s.upperLabel.formatter({ data: bank }), /\{name\|银行Ⅱ\} \{up\|涨 2\} \{down\|跌 1\}/);
+    assert.match(s.upperLabel.formatter({ data: s.data[1] }), /\{name\|电子\} \{up\|涨 3\} \{down\|跌 1\}/);
+    assert.ok(s.upperLabel.rich.up && s.upperLabel.rich.down, "涨跌各一段色,取自令牌(rise / fall)");
     // 换成成交额口径,tooltip 里的口径名跟着换
     const amt = buildTreemapOption(FX, P, "amount", false) as Option;
     assert.match(amt.tooltip.formatter({ data: amt.series[0]!.data[0]!.children[0] }), /成交额:21,000 亿/);
@@ -211,6 +217,45 @@ test("AI 上下文:云图给口径、时效、范围、涨跌家数、面积居�
     assert.match(none, /合计 0 只/);
     const missing = treemapSummary({ ...FX, totals: undefined })!;
     assert.match(missing, /涨 — · 跌 — · 平 — · 停牌 \/ 无报价 —\(合计 — 只\)/, "家数没读到写「—」不写 0");
+  });
+});
+
+test("悬停排行面板:组头给家数 / 涨跌平 / 停牌与面积加权涨跌幅;排序按钮在;行给涨跌幅与面积,停牌 / 没读到记「缺」不当 0", async () => {
+  await withRenderer(async (r) => {
+    const { GroupRankPanel } = await r.load(`${DIR}/GroupRankPanel.tsx`);
+    const stocks = FX.groups[1]!.stocks; // 电子 6 只:涨 3 · 跌 1 · 平 1 · 停牌 1;传音面积没读到
+    const html = r.html(GroupRankPanel, { industry: "电子", stocks, areaLabel: "总市值" });
+    const t = textOf(html);
+    assert.match(html, /aria-label="行业个股排行 · 电子"/);
+    assert.match(t, /电子/);
+    assert.match(t, /6 只 · 涨 3 · 跌 1 · 平 1 · 停牌 \/ 无报价 1/);
+    // 面积加权:(-1.4×5800 + 3.2×3100 + 6.8×920 + 0×740) / (5800+3100+920+740) ≈ +0.76%
+    assert.match(t, /面积加权涨跌幅: \+0\.76%/);
+    // 排序按钮:三个都在,默认涨跌幅选中(降序)
+    assert.match(html, /aria-label="排行排序"/);
+    assert.match(t, /涨跌幅 ↓/);
+    assert.match(t, /面积/);
+    assert.match(t, /名称/);
+    // 默认按涨跌幅降序:韦尔 → 工富 → 传音 → 北方华创 → 中芯 → 卓胜微(停牌记「缺」排最后)
+    assert.match(t, /韦尔股份[\s\S]*工业富联[\s\S]*传音控股[\s\S]*北方华创[\s\S]*中芯国际[\s\S]*卓胜微/);
+    assert.match(t, /\+6\.80%/);
+    assert.match(t, /-1\.40%/);
+    // 停牌记「缺」不当 0;传音面积没读到也记「缺」
+    assert.match(t, /卓胜微 300782 缺/, "停牌记「缺」,不当 0");
+    assert.match(t, /传音控股 688036 \+2\.00% 缺/, "面积没读到的记「缺」,不写 0 亿");
+    // 一只都没读到:写明白,不画空榜
+    const empty = textOf(r.html(GroupRankPanel, { industry: "空组", stocks: [], areaLabel: "总市值" }));
+    assert.match(empty, /这个分组一只都没读到/);
+    assert.match(empty, /面积加权涨跌幅:没读到\(不当 0\)/);
+  });
+});
+
+test("云图这一段把悬停排行写进段头提示,画布包在 relative 盒里(面板浮在画布右上角)", async () => {
+  await withRenderer(async (r) => {
+    const { MarketMapView } = await r.load(`${DIR}/MarketMapTab.tsx`);
+    const html = r.html(MarketMapView, { r: FX, metric: "total_mv" as TreemapMetric, onRefresh: noop });
+    assert.match(textOf(html), /悬停行业格浮出该行业个股排行/);
+    assert.match(html, /class="relative"/, "面板的浮出层要有定位盒");
   });
 });
 

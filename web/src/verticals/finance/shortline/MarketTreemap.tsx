@@ -10,7 +10,7 @@ import { EChart } from "@/components/ui/EChart";
 import { tooltipStyle, usePalette } from "@/components/ui/chartPalette";
 import type { ChartPalette } from "@/lib/backtestView";
 import { finite, safeArray, signed, yi } from "./format";
-import { TREEMAP_VISIBLE_MIN_PX, pctToColor } from "./treemapScale";
+import { TREEMAP_VISIBLE_MIN_PX, groupHeadline, pctToColor } from "./treemapScale";
 import type { TreemapGroup, TreemapMetric, TreemapResult, TreemapStock } from "./viewTypes";
 
 /** 面积口径的中文名(页面上和图例里都用它,不写 total_mv 这种字段名) */
@@ -38,6 +38,29 @@ function esc(v: string): string {
 }
 
 /**
+ * 分组头标签(2026-12-12 Simon:云图要看得见涨跌家数):行业名 + 涨 / 跌只数,红涨绿跌同叶子配色。
+ * 用 echarts 的 rich 分段上色;窄屏(show=false)整条关掉 —— 375px 上标签必糊,文字榜兜底。
+ */
+function upperLabelCfg(p: ChartPalette, show: boolean) {
+  return {
+    show, height: 20, fontSize: 11, color: p.strong,
+    formatter: (x: { data?: Record<string, unknown> }) => {
+      const d = x.data ?? {};
+      const kids = Array.isArray(d.children) ? (d.children as TreemapStock[]) : null;
+      const name = esc(String(d.name ?? ""));
+      if (!kids) return name;
+      const h = groupHeadline(kids);
+      return `{name|${name}} {up|涨 ${h.up}} {down|跌 ${h.down}}`;
+    },
+    rich: {
+      name: { color: p.strong, fontSize: 11 },
+      up: { color: p.rise, fontSize: 10 },
+      down: { color: p.fall, fontSize: 10 },
+    },
+  };
+}
+
+/**
  * 云图配置(纯函数,不碰 DOM —— 界面测试断言它构建出来的结构,不断言画布像素)。
  * 叶子 = 个股,分组 = 东财行业(f100);面积没读到的叶子按 0 布局(没面积就画不出来)并标 area_missing ——
  * tooltip 里写「没读到」,不写「0 亿」;缺口写在页面的 gaps 里,不在这里编数。
@@ -54,6 +77,8 @@ export function buildTreemapOption(r: TreemapResult, p: ChartPalette, metric: Tr
       // 面积没读到的按 0 布局(echarts 认面积,没面积就画不出来);另记一个标,tooltip 里写「没读到」不写「0 亿」
       value: finite(s.area) === null ? 0 : finite(s.area)!,
       area_missing: finite(s.area) === null,
+      // 原始面积(没读到是 null):分组头 tooltip 与标签的面积加权用它 —— value 被兜成 0,分不清「没读到」和「真是 0」
+      area: finite(s.area),
       code: s.code,
       pct: finite(s.pct),
       suspended: !!s.suspended,
@@ -68,18 +93,12 @@ export function buildTreemapOption(r: TreemapResult, p: ChartPalette, metric: Tr
       ...tooltipStyle(p), confine: true,
       formatter: (x: { data?: Record<string, unknown> }) => {
         const d = x.data ?? {};
-        const kids = Array.isArray(d.children) ? (d.children as Record<string, unknown>[]) : null;
+        const kids = Array.isArray(d.children) ? (d.children as TreemapStock[]) : null;
         if (kids) {
-          // 行业分组头:给的是这一组的只数与涨跌构成,不给「涨跌幅」(一组没有一个涨跌幅)
-          let up = 0; let down = 0; let flat = 0; let susp = 0;
-          for (const k of kids) {
-            const v = finite(k.pct as number | null);
-            if (k.suspended === true || v === null) susp += 1;
-            else if (v! > 0) up += 1;
-            else if (v! < 0) down += 1;
-            else flat += 1;
-          }
-          return `<b>${esc(String(d.name ?? ""))}</b> · ${kids.length} 只(涨 ${up} · 跌 ${down} · 平 ${flat} · 停牌 / 无报价 ${susp})`;
+          // 行业分组头:给的是这一组的只数与涨跌构成,外加面积加权涨跌幅(一组没有一个涨跌幅,加权的是整组偏强偏弱)
+          const h = groupHeadline(kids);
+          const w = h.wpct === null ? "" : ` · 加权 ${signed(h.wpct)}`;
+          return `<b>${esc(String(d.name ?? ""))}</b> · ${h.count} 只(涨 ${h.up} · 跌 ${h.down} · 平 ${h.flat} · 停牌 / 无报价 ${h.suspended})${w}`;
         }
         const head = `<b>${esc(String(d.name ?? ""))}</b> <span style="opacity:.7">${esc(String(d.code ?? ""))}</span> · ${esc(String(d.industry ?? ""))}`;
         const pct = finite(d.pct as number | null);
@@ -97,11 +116,11 @@ export function buildTreemapOption(r: TreemapResult, p: ChartPalette, metric: Tr
       // echarts 的 visibleMin 单位是平方像素:2px² 以下的矩形本来也看不见,省得画一堆糊点
       visibleMin: TREEMAP_VISIBLE_MIN_PX,
       breadcrumb: { show: true, height: 22, emptyItemWidth: 28 },
-      upperLabel: { show: !mobile, height: 20, color: p.strong, fontSize: 11 },
+      upperLabel: upperLabelCfg(p, !mobile),
       label: { show: !mobile, fontSize: 10, color: p.tooltipText },
       itemStyle: { borderColor: p.axis, gapWidth: 1, borderWidth: 1 },
       levels: [
-        { upperLabel: { show: !mobile, height: 20, color: p.strong, fontSize: 11 }, itemStyle: { gapWidth: 2, borderWidth: 2, borderColor: p.axis } },
+        { upperLabel: upperLabelCfg(p, !mobile), itemStyle: { gapWidth: 2, borderWidth: 2, borderColor: p.axis } },
         { itemStyle: { gapWidth: 1, borderWidth: 0 } },
       ],
       data,
@@ -109,11 +128,21 @@ export function buildTreemapOption(r: TreemapResult, p: ChartPalette, metric: Tr
   };
 }
 
-/** 云图容器:窄屏自动关分组标题与缩放;没有分组(没取到 / 整榜空)时不画,文字榜兜底。height 同 EChart:px 数字或 CSS 长度串 */
-export function MarketTreemap({ r, metric, height = 460 }: { r: TreemapResult; metric: TreemapMetric; height?: number | string }) {
+/** 云图容器:窄屏自动关分组标题与缩放;没有分组(没取到 / 整榜空)时不画,文字榜兜底。height 同 EChart:px 数字或 CSS 长度串。
+ * onIndustryHover(2026-12-12 Simon:悬停出行业排行面板):鼠标落在叶子上给它的行业,落在分组头上给分组名,离开画布给 null */
+export function MarketTreemap({ r, metric, height = 460, onIndustryHover }: { r: TreemapResult; metric: TreemapMetric; height?: number | string; onIndustryHover?: (industry: string | null) => void }) {
   const p = usePalette();
   const narrow = useNarrow();
   const option = useMemo(() => buildTreemapOption(r, p, metric, narrow), [r, p, metric, narrow]);
   if (!option) return null;
-  return <EChart option={option} height={height} />;
+  return (
+    <EChart option={option} height={height} onNodeEvent={onIndustryHover ? (ev) => {
+      const d = ev.data;
+      if (ev.type === "out" || !d) { onIndustryHover(null); return; }
+      // 叶子自带 industry;分组头没有 industry,认 children 拿分组名(数据里名字就是 g.industry || "未分组")
+      if (typeof d.industry === "string" && d.industry) onIndustryHover(d.industry);
+      else if (Array.isArray(d.children)) onIndustryHover(String(d.name ?? ""));
+      else onIndustryHover(null);
+    } : undefined} />
+  );
 }

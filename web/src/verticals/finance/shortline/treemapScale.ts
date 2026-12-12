@@ -101,6 +101,60 @@ export function groupAggregate(groups: TreemapGroup[]): IndustryAggregate[] {
   return rows.sort((a, b) => (b.area ?? -1) - (a.area ?? -1) || a.industry.localeCompare(b.industry, "zh-CN"));
 }
 
+/** 分组头的聚合读数:家数、涨 / 跌 / 平、停牌分开计,外加面积加权涨跌幅(云图分组头、悬停排行面板都用它) */
+export interface GroupHeadline {
+  count: number;
+  up: number; down: number; flat: number;
+  /** 停牌 / 无报价的只数:和涨 / 跌 / 平分开计,不混进平盘 */
+  suspended: number;
+  /** 面积加权涨跌幅(%):只数按面积加权;涨跌幅或面积没读到的一只不计入权重,一只都计不进是 null,不写 0 */
+  wpct: number | null;
+}
+
+/**
+ * 一个行业分组的聚合(分组头文字与悬停排行面板共用):数家数、涨 / 跌 / 平 / 停牌,
+ * 再按面积算加权涨跌幅 —— 一组没有一个涨跌幅,加权的是「这组整体偏强还是偏弱」,不是某只的价。
+ * 面积没读到或为 0 的叶子不计入权重(记「缺」,不当 0);停牌 / 无报价的也不计。
+ */
+export function groupHeadline(stocks: TreemapStock[]): GroupHeadline {
+  const list = Array.isArray(stocks) ? stocks : [];
+  let up = 0; let down = 0; let flat = 0; let suspended = 0;
+  let wsum = 0; let wtotal = 0;
+  for (const s of list) {
+    const pct = finite(s.pct);
+    if (s.suspended || pct === null) suspended += 1;
+    else if (pct! > 0) up += 1;
+    else if (pct! < 0) down += 1;
+    else flat += 1;
+    const a = finite(s.area);
+    if (!s.suspended && pct !== null && a !== null && a > 0) { wsum += pct! * a; wtotal += a; }
+  }
+  return { count: list.length, up, down, flat, suspended, wpct: wtotal > 0 ? wsum / wtotal : null };
+}
+
+/** 排行面板的排序键:涨跌幅 / 面积(口径值) / 名称;方向 desc = 大 → 小 */
+export type RankKey = "pct" | "area" | "name";
+export type RankDir = "desc" | "asc";
+
+/**
+ * 行业个股排行(纯函数):按 key 排,取不到的一律排最后(两个方向都是)—— 记「缺」不垫底充数,也不当 0;
+ * 名称按中文拼音(localeCompare zh-CN)。不动原数组。
+ */
+export function rankRows(stocks: TreemapStock[], key: RankKey, dir: RankDir = "desc"): TreemapStock[] {
+  const list = Array.isArray(stocks) ? [...stocks] : [];
+  const sign = dir === "desc" ? -1 : 1;
+  list.sort((a, b) => {
+    if (key === "name") return sign * (a.name || a.code).localeCompare(b.name || b.code, "zh-CN");
+    const av = key === "pct" ? finite(a.pct) : finite(a.area);
+    const bv = key === "pct" ? finite(b.pct) : finite(b.area);
+    if (av === null && bv === null) return 0;
+    if (av === null) return 1;
+    if (bv === null) return -1;
+    return sign * (av - bv);
+  });
+  return list;
+}
+
 export interface VisibleMinResult {
   /** 画出来的只数 */
   kept: number;

@@ -1,4 +1,4 @@
-// 市场云图的纯逻辑:涨跌幅 → 颜色档位(红涨绿跌、±7% 顶格、停牌灰)、行业聚合(文字榜兜底)、微小矩形过滤。
+// 市场云图的纯逻辑:涨跌幅 → 颜色档位(红涨绿跌、±7% 顶格、停牌灰)、行业聚合(文字榜兜底)、分组头读数与排行排序、微小矩形过滤。
 // 颜色一律从 chartPalette 的令牌取(亮暗双模式跟着主题换),这里不硬编码色值;不断言画布像素。
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -74,6 +74,48 @@ test("行业聚合:一只面积都没读到 → 面积是 null 不写 0;停牌�
   assert.equal(rows[0]!.suspended, 1);
   assert.equal(rows[0]!.flat, 0, "停牌不是平盘");
   assert.equal(rows[0]!.up, 0); assert.equal(rows[0]!.down, 0);
+});
+
+test("分组头读数:家数、涨 / 跌 / 平、停牌分开计,面积加权涨跌幅;面积没读到不计权重,一只都计不进是 null 不写 0", async () => {
+  const { groupHeadline } = await SCALE;
+  // 夹具「电子」:6 只(涨 3 · 跌 1 · 平 1 · 停牌 1),传音控股面积没读到 → 不计入加权
+  const el = groupHeadline(FX.groups[1]!.stocks);
+  assert.equal(el.count, 6);
+  assert.equal(el.up, 3); assert.equal(el.down, 1); assert.equal(el.flat, 1); assert.equal(el.suspended, 1, "停牌单独计,不混进平盘");
+  const expectW = (-1.4 * 580e9 + 3.2 * 310e9 + 6.8 * 92e9 + 0 * 74e9) / (580e9 + 310e9 + 92e9 + 74e9);
+  assert.ok(Math.abs(el.wpct! - expectW) < 1e-9, `加权涨跌幅按面积算:${el.wpct} ≈ ${expectW}`);
+  // 银行Ⅱ:三只都有面积,加权 = (0.4×21000 + 1.1×9100 − 0.6×2400) / 32500(亿)
+  const bank = groupHeadline(FX.groups[0]!.stocks);
+  assert.ok(Math.abs(bank.wpct! - (0.4 * 21000e8 + 1.1 * 9100e8 - 0.6 * 2400e8) / 32500e8) < 1e-9);
+  // 停牌 / 无报价的即使有面积也不计权重
+  const onlySusp = groupHeadline([{ code: "1", name: "甲", pct: 5, area: 1e12, suspended: true }]);
+  assert.equal(onlySusp.suspended, 1); assert.equal(onlySusp.wpct, null, "停牌的不计进加权");
+  // 涨跌幅全没读到:加权是 null,不写 0(0 是平盘,是另一个意思)
+  const none = groupHeadline([
+    { code: "1", name: "甲", pct: null, area: 1e12, suspended: false },
+    { code: "2", name: "乙", pct: null, area: null, suspended: true },
+  ]);
+  assert.equal(none.wpct, null);
+  // 空数组:全 0 + null,不炸
+  const empty = groupHeadline([]);
+  assert.equal(empty.count, 0); assert.equal(empty.wpct, null);
+});
+
+test("排行排序:涨跌幅 / 面积 / 名称;取不到的一律排最后(两个方向都是,不当 0 垫底);名称按中文拼音;不动原数组", async () => {
+  const { rankRows } = await SCALE;
+  const stocks = FX.groups[1]!.stocks; // 电子:6 只,卓胜微停牌(pct null)、传音控股面积没读到
+  // 涨跌幅降序:韦尔 6.8 → 工富 3.2 → 传音 2.0 → 北方华创 0 → 中芯 -1.4 → 卓胜微(缺,最后)
+  const byPct = rankRows(stocks, "pct", "desc").map((s) => s.name);
+  assert.deepEqual(byPct, ["韦尔股份", "工业富联", "传音控股", "北方华创", "中芯国际", "卓胜微"]);
+  // 升序:数值反过来,缺的仍在最后
+  assert.deepEqual(rankRows(stocks, "pct", "asc").map((s) => s.name), ["中芯国际", "北方华创", "传音控股", "工业富联", "韦尔股份", "卓胜微"]);
+  // 面积降序:中芯 5800 亿 → 工富 3100 → 韦尔 920 → 北方华创 740 → 卓胜微 220 → 传音(缺,最后)
+  assert.deepEqual(rankRows(stocks, "area", "desc").map((s) => s.name), ["中芯国际", "工业富联", "韦尔股份", "北方华创", "卓胜微", "传音控股"]);
+  // 名称:拼音序(北 < 传 < 工 < 韦 < 中 < 卓,localeCompare zh-CN)
+  assert.deepEqual(rankRows(stocks, "name", "asc").map((s) => s.name), ["北方华创", "传音控股", "工业富联", "韦尔股份", "中芯国际", "卓胜微"]);
+  assert.deepEqual(rankRows(stocks, "name", "desc").map((s) => s.name), ["卓胜微", "中芯国际", "韦尔股份", "工业富联", "传音控股", "北方华创"]);
+  // 不动原数组(纯函数)
+  assert.deepEqual(stocks.map((s) => s.name), ["中芯国际", "工业富联", "韦尔股份", "北方华创", "卓胜微", "传音控股"]);
 });
 
 test("微小矩形过滤:按面积占比数出画得出来 / 被隐藏 / 面积没读到;echarts 的 visibleMin 是平方像素,两边分开记", async () => {
