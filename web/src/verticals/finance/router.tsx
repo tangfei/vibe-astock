@@ -41,6 +41,8 @@ export const router = createBrowserRouter([
       // 两个分页(拥挤与趋同 / 资金与杠杆动向)是页面里的分页,不占侧栏,tab 不认识的回落 crowding。
       { path: "/quant", lazy: async () => ({ Component: (await import("@/pages/Quant")).Quant }) },
       { path: "/quant/:tab", lazy: async () => ({ Component: (await import("@/pages/Quant")).Quant }) },
+      // 四度空间(TPO)在侧栏、README 栏目表、首页目录里是研究工具的一项;范围 / 指数 / 代码 / 档位 / 日子走查询参数,不进路由。
+      { path: "/tpo", lazy: async () => ({ Component: (await import("@/pages/Tpo")).Tpo }) },
       { path: "/my-stocks", lazy: async () => ({ Component: (await import("@/pages/MyStocks")).MyStocks }) },
       { path: "/calendar", lazy: async () => ({ Component: (await import("@/pages/Calendar")).Calendar }) },
       { path: "/backtest", lazy: async () => ({ Component: (await import("@/pages/Backtest")).Backtest }) },

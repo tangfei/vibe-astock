@@ -1,4 +1,4 @@
-# 数据源端点目录(registry v1.0.0,共 188 个)
+# 数据源端点目录(registry v1.0.0,共 189 个)
 
 由 `datasources/gen_catalog.py` 从 `registry.json` 生成,勿手改。调用方式:`.venv/bin/python .agents/skills/data-access/scripts/fetch_endpoint.py --endpoint <id> --symbol <代码> [--args '<JSON>'] --out-dir <运行目录>`;legacy 端点为 Phase 0 的独立脚本。合规级:cn-public = 国内公开网页接口;S = 官方政府数据;B = 非官方 / 个人研究;C = 仅个人研究(CBOE 条款);rss-public = 公开 RSS。
 symbol_kind:cn6 = A 股 6 位码;us = 美股 ticker;hk = 港股 5 位;global = 美股 / 港股自动判别;raw = 原样透传(指数 / 关键词 / 期权标的);none = 不需要标的。
@@ -370,3 +370,9 @@ symbol_kind:cn6 = A 股 6 位码;us = 美股 ticker;hk = 港股 5 位;global = �
 | id | 标题 | 市场 | 源 | 合规 | symbol_kind | 阶段 | 鉴权 / 备注 |
 |---|---|---|---|---|---|---|---|
 | `quant_market_crowding` | 全市场成交额集中度与拥挤读数(通达信盘后包) | CN | tdx+csindex+calc | cn-public | none | - | 计算型端点(量化研究 MVP)。参数预注册 P_SHARES=1%/5%/10%、龙头十分位、风格池=国证2000(399303);改参数=新版本号,旧快照不回写。单日单源,成交额口径不与东财/新浪混比;包内无换手率字段,高换手占比是缺口不是 0;250 日分位由视图层 cache_only 快照按日累计,样本不足写样本天数。 |
+
+## 24 四度空间(1)
+
+| id | 标题 | 市场 | 源 | 合规 | symbol_kind | 阶段 | 鉴权 / 备注 |
+|---|---|---|---|---|---|---|---|
+| `tpo_profile` | 四度空间(TPO / Market Profile):某交易日分钟 K 线的时间价格分布(POC / 价值区域 / IB / HVN / LVN / 缺口) | CN | tencent+calc | cn-public | raw | - | 计算型端点(四度空间)。代码原样传:个股 600519,指数带前缀 sh000001;period ∈ m1/m5/m15/m30/m60(默认 m5);day 缺省 = 分钟数据里最新的交易日(腾讯分钟线只给最近 320 根,m5 约 6.7 个交易日,窗口外的日如实报缺口、不写 0);指定的日不是交易日 / 不在窗口 / 当天还没有分钟数据 → 报原因;桶宽、70% 价值区域、IB 30 分钟、字母顺序都是 calc.tpo 的口径(改口径 = 改 calc 版本);单位按标的:指数点、个股元;分钟只有不复权;不支持北交所。 |

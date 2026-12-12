@@ -423,6 +423,19 @@ export const backend = {
   verdicts: (opts: { refresh?: boolean } = {}) => call<VerdictResult>(`/view/verdicts${opts.refresh ? "?refresh=1" : ""}`),
   /** 异动接近度:后端读台账里的自选,按交易所规则推算;refresh=true 不用缓存 */
   abnormal: (opts: { refresh?: boolean } = {}) => call<AbnormalResult>(`/view/abnormal${opts.refresh ? "?refresh=1" : ""}`),
+  /**
+   * 四度空间(TPO):指数 / 个股某交易日的分钟 K 线时间价格分布(视图 tpo_profile,结果类型见 `tpo/viewTypes.ts`)。
+   * symbol 必填(带前缀代码);day 不给 = 后端认的最新有分钟数据交易日;period 是腾讯分钟档(m1 ~ m60)。
+   */
+  tpoProfile: <T>(opts: { symbol?: string; day?: string; period?: string; refresh?: boolean }, signal?: AbortSignal) => {
+    const qs = new URLSearchParams();
+    if (opts.symbol) qs.set("symbol", opts.symbol);
+    if (opts.day) qs.set("day", opts.day);
+    if (opts.period) qs.set("period", opts.period);
+    if (opts.refresh) qs.set("refresh", "1");
+    const s = qs.toString();
+    return call<T>(`/view/tpo_profile${s ? `?${s}` : ""}`, { signal });
+  },
   /** 涨停分档:复盘那天(业务日)的涨停股按行业分档;refresh=true 当天的池不用缓存 */
   /**
    * 短线(Vibe AStock)的视图:情绪历史 / 明日验证 / 涨停样本统计 / 结构变化 / 近 5 天 / 板块热度 /

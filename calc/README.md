@@ -7,11 +7,16 @@
 | `formulas.py` | 扣非×4 PE / 前瞻 PE / TTM PE 拼装(币种不同带汇率)/ 汇率换算 / 前瞻 CAGR / 通用增速 / PEG / PE 消化年数(单锚 + 四锚情景)/ 历史分位 / 一致预期分歧 / 前瞻 vs TTM 判读 |
 | `earnings.py` | 财报后反应日涨跌与此前平均对照(earnings_reaction)/ 实际 vs 预期偏差,含业绩预告区间落点(earnings_surprise) |
 | `series.py` | 报告期累计值 → 单季(quarterize)/ 最新单季 / TTM 求和 / TTM 同比 / 环比;按「起..止」累计值推近四季与同比(港美股) |
+| `tpo.py` | 四度空间(TPO / Market Profile):一个交易日的分钟序列 → 价格桶 × 时间桶字母网格、POC、价值区域(70% 字母)、IB、HVN / LVN、缺口;只给分布事实,不给信号 |
 | `cli.py` | 唯一调用入口:`python3 calc/cli.py <function> --args '<JSON>' [--evidence ev-…] [--calc calc-…] [--run-dir DIR]`;输出带确定性 `calculation_id`(含实参、引用 DAG、序列文件 sha256)、`inputs_refs`、`inputs_resolved`;严格 JSON(无 NaN);退出码 0 / 2 / 3,错误分类 bad_args / bad_refs / bad_input / internal_error |
 | `SPEC.md` | 函数契约:输入单位、无意义域、error 域、口径约定 |
 | `tests/` | pytest;`python -m pytest calc/tests -q --cov=calc` |
 
 原则:金额必须带单位(元 / 万元 / 亿元,美元、港元同理)由库归一,币种不同必须带汇率;比率一律小数;绝不返回 inf / NaN;无意义域返回 `not_meaningful` 而不是伪装成数。
+
+## 0.6.0(2026-12-12):四度空间进 calc
+
+`tpo_profile`(`calc/tpo.py`):一个交易日的分钟 / 5 分钟 K 线 → TPO 网格(行 = 等宽价格桶、列 = 时间桶,格子里放字母)、POC(字母最多的行,并列取离当日中点最近)、价值区域(自 POC 逐行扩到 70% 字母,VAH / VAL)、IB(开盘 30 分钟高低)、HVN / LVN(字母密度)、缺口。桶宽与字母顺序是纯函数(`nice_bucket_width` / `column_letter`),测试钉住。value = POC 行中点,单位原样带出(点 / 元)。调用方:取数层 `tpo_profile` 计算端点 → 编排器同名视图 → 页面「四度空间」。程序算,AI 只解读;不写成策略或预测。契约见 SPEC.md §2d。测试:`calc/tests/test_tpo.py`。
 
 ## 0.5.0(随 Vibe-Research v2.1.0 发布):港美股的币种与财年
 
