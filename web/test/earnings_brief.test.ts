@@ -97,7 +97,7 @@ test("前端调用:GET /view/earnings_brief?symbol=…(编码),重新取带 refr
 test("个股研究页:看走势的那只下面放财报卡(A 股 / 港股 / 美股);只把这只的结果拼进上下文;卡片不用红绿、写明不预测", () => {
   const page = read("pages/Research.tsx");
   // 个股页概览：选了股票就直接显示 K 线、财报卡、事件回看（不用再点「看走势」）
-  assert.match(page, /\{chartSymbol \? <>\s*<KlineCard symbol=\{chartSymbol\} \/>[\s\S]{0,200}<EarningsBriefCard symbol=\{chartSymbol\} onData=\{setEarn\} \/>[\s\S]{0,200}<EventStudyCard symbol=\{chartSymbol\} onData=\{setEvents\} \/>/);
+  assert.match(page, /\{chartSymbol \? <>\s*<KlineCard symbol=\{chartSymbol\} onReadings=\{setKlineReadings\} \/>[\s\S]{0,200}<EarningsBriefCard symbol=\{chartSymbol\} onData=\{setEarn\} \/>[\s\S]{0,200}<EventStudyCard symbol=\{chartSymbol\} onData=\{setEvents\} \/>/);
   assert.match(page, /<div hidden=\{tab !== "overview"\}>/, "切走只藏起来,结果不丢");
   assert.match(page, /earn && earn\.symbol === chartSymbol\.toUpperCase\(\) \? `\\n\\n个股财报\(\$\{earn\.symbol\}\):\\n\$\{earningsSummary\(earn\)/, "别的票的结果不进上下文");
   const card = read("components/EarningsBriefCard.tsx");

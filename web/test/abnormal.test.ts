@@ -90,7 +90,7 @@ test("自选页:接上异动接近度卡片和问 Agent 上下文;卡片写明�
   const page = read("pages/Watchlist.tsx");
   assert.match(page, /<AbnormalCard codes=\{codes\} onData=\{setAbnormal\} \/>/);
   assert.match(page, /abnormalContext\(abnormal\)/);
-  assert.match(page, /\[codes, quotes, abnormal\]/, "上下文随结果更新");
+  assert.match(page, /\[codes, quotes, abnormal, current, klineReadings\]/, "上下文随结果更新(2026-12 副图指标:读数也进上下文)");
   const card = read("components/AbnormalCard.tsx");
   assert.match(card, /以交易所公告为准/);
   assert.match(card, /不判断方向、不预测/);
