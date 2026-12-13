@@ -25,6 +25,18 @@ v1.x 是另一套 Python 程序,v2.0.0 起换成现在的代码(本 fork 移除�
 研究线程里的大脑**没有 Shell、没有网络、没有任意文件读写**,只有 5 个受控工具:列文件、读文件、确定性计算、写阶段产物、写报告。
 取数由编排器在每个阶段开始前执行完;大脑想收工时,产品先做收工检查,产物缺失或校验不过就把问题清单交回去接着修。
 
+## Fork 现状速览
+
+> 速览而已;**权威 live 状态**(spark 当前版本、带日期的时间线、部署记录、Windows 验证基线、功能落位、已移除清单)在 [`docs/fork-maintenance.md`](docs/fork-maintenance.md) —— 接手先读那一篇。
+
+- **仓库**:个人 fork `tangfei/vibe-astock`(上游 `simonlin1212/vibe-astock`,remote 名 `upstream`),提交都推 `origin`;两份 `brand.ts`(编排器 / web)必须同值,合上游时保留本 fork 的值。
+- **生产入口 = spark**:`/home/admin/projects/vibe-astock`,systemd 用户服务 `vibe-astock.service` + `vibe-astock-qwen.service`(页面 5940 / API 8770 / qwen 网关 18771),`linger=yes` 开机自起;本机开发在 `C:\projects\vibe-astock`(Windows)。
+- **远程模式 + 公网分享**(2026-12-13 起):页面 `--remote`(登录门:访问口令 + 用户名 / 密码双表单),5940 绑 0.0.0.0、API 8770 只听回环;外部用户走 **Tailscale Funnel** `https://spark.tail2e0da1.ts.net/`(`--public-url`,cookie 带 Secure)。**分享用 member 账户**(用户管理页,一人一个可撤销),不给访问口令链接(主凭据);**数据不隔离** —— member 看得到整机台账(自选 / 持仓 / 交易日志)并用这台机器的模型。
+- **自托管模型 = qwen4**:`vibe-astock-qwen.service` = `.runtime/qwen_gateway.py`(127.0.0.1:18771 → `qwen4-basalt.service`,Qwen4-35B-A3B,端口 30000)。页面浏览器预配置由 `.runtime/connect_ai.py` 注入:标记块 `<!-- vra-qwen4-seed -->`、**seed 不带 baseURL**(网关地址在 `.local/providers/selfhosted.json` 模板里,模板自带地址不过远程模式那道 SSRF 闸);`scripts/deploy.sh` 步骤 4.5 自愈钩子重启前幂等跑它(模型没起就跳过、不挡部署)。`.runtime/` 与 `.local/` 都 git-ignored。
+- **页面账户**:`admin`(管理员)+ member;cookie `acct.*` = 用户名 + HMAC(键 = 主访问口令)。`admin` 是弱口令(与 spark sudo 同值)—— **对外分享前换强口令**(字面只在 fork-maintenance.md)。
+- **部署**:本地 commit → `push origin main` → `ssh spark` 跑 `scripts/deploy.sh`(PATH 里带 `.runtime/node-*/bin`)。它自己 fetch + merge + stash(**不预 pull**),自愈钩子重注入 qwen4 预配置,页面健康探针认任何 HTTP 响应即活(远程模式未带凭据 GET / 回 401 登录页 = 门在站岗)。API 令牌 `T=$(tr -d "\n" < .local/api.token)` 内联读、**绝不 echo**;部署日志与访问链接含令牌,别外传。
+- **改代码前跑门禁**(§5);**Windows 验证基线**(orchestrator 失败 41–51 浮动全是环境限制、web 516、pytest / mypy)见 fork-maintenance.md,别当代码问题修。
+
 ## 2. 帮使用者部署
 
 环境:Node.js ≥ 22.18、Python ≥ 3.11(推荐 3.12)、git。
