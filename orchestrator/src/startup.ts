@@ -37,10 +37,10 @@ const USAGE = [
   `  --port <端口>       页面端口。默认 ${DEFAULT_UI_PORT}，被占用或被系统保留时自动换一个空闲的，打开的就是实际用的地址；`,
   "                     指定了就只用它，不能用直接报错。远程访问模式下页面端口不自动换",
   `  --api-port <端口>   本机 API 端口（默认 ${DEFAULT_API_PORT}，规则同上）。两个端口也可以用环境变量 VRA_UI_PORT / VRA_API_PORT 指定`,
-  "  --remote           远程访问模式：页面对外开放，凭访问链接进入（先打包页面，首次约半分钟）。",
+  "  --remote           远程访问模式：页面对外开放，使用管理员创建的账户登录（先打包页面）。",
   "                     给云端 Agent 部署在自己的云电脑上、再把链接发给使用者用；本机自己用不需要它",
   `  --public-url <地址> 云平台给页面端口（默认 ${DEFAULT_UI_PORT}）分配的公网根地址（如 https://xxx.example.app），直接拼出发给使用者的链接`,
-  "  --rotate-access    换一条新的访问链接（先停掉正在运行的服务；新服务起来后旧链接立即失效）",
+  "  --rotate-access    轮换会话签名密钥（先停服务；重新启动后原有会话需要重新登录）",
 ].join("\n");
 
 export function parseStartupArgs(args: readonly string[]): StartupArgs {
@@ -341,7 +341,7 @@ export async function runStartup(
     if (startupOutcome.kind === "signal") return;
     if (startupOutcome.kind === "child_exit") throw new Error(startupOutcome.message);
 
-    const url = access ? `${uiBase}/?access=${access.token}` : uiBase;
+    const url = uiBase;
     if (access) console.log(remoteLinkLines(access, args.publicUrl, args.rotateAccess, ports.ui).join("\n"));
     else console.log(`\n${PRODUCT_NAME} 已启动:${url}\n按 Ctrl+C 关闭。`);
     if (args.openBrowser) openBrowser(url);
@@ -356,28 +356,19 @@ export async function runStartup(
 
 /** 链接本身就是凭据：只打在终端里给部署者看，不写日志文件 */
 /** 远程模式启动成功后打印给部署者(云端 Agent)看的几行:本机链接、发给使用者的链接、口令从哪来、风险提示 */
-export function remoteLinkLines({ token, source }: AccessToken, publicUrl: string | null, rotated: boolean,
+export function remoteLinkLines(_access: AccessToken, publicUrl: string | null, rotated: boolean,
   uiPort = DEFAULT_UI_PORT): string[] {
-  const link = (base: string) => `${base}/?access=${token}`;
   const lines = [
     "",
-    `${PRODUCT_NAME} 已启动（远程访问模式）。按 Ctrl+C 关闭。`,
-    `本机打开：${link(`http://127.0.0.1:${uiPort}`)}`,
-    publicUrl
-      ? `发给使用者的链接：${link(publicUrl)}`
-      : `发给使用者的链接：把云平台给 ${uiPort} 端口分配的公网地址（只用 https 的那个）接上 /?access=${token}`,
-    source === "env" ? "（访问口令来自环境变量 VRA_ACCESS_TOKEN。）"
-      : source === "file" ? "（沿用上次的访问链接，机器重启也不变。）"
-      : rotated ? "（已换成新的访问链接；之前发出去的旧链接已经失效。）" : "（新生成的访问链接，之后重启沿用同一条。）",
-    "⚠️ 拿到链接的人能用这台机器上的全部功能（包括这里已登录的订阅 Agent），只发给你要给的人；",
-    "   换新链接、让旧链接失效：先在这里按 Ctrl+C 停掉服务，再运行 scripts/start --remote --rotate-access（新服务起来后旧链接才失效）",
+    `${PRODUCT_NAME} 已启动（账户登录模式）。按 Ctrl+C 关闭。`,
+    `本机打开：http://127.0.0.1:${uiPort}/`,
+    publicUrl ? `登录地址：${publicUrl}/` : `请打开平台为 ${uiPort} 端口分配的 https 公网地址。`,
+    "请使用管理员创建的用户名和密码登录。新增账户在独立的「用户管理」菜单中添加。",
+    "首次部署请先在本机模式创建管理员账户，再开启远程模式。",
   ];
-  if (!publicUrl) {
-    lines.push("提示：启动时加 --public-url <平台给的 https 地址>，访问 cookie 才能确定带上 Secure 标记（有的代理不告诉后台用户走的是 https）。");
-  }
-  if (publicUrl && isPlainRemoteHttp(publicUrl)) {
-    lines.push("⚠️ 这个公网地址是明文 http：使用者在页面里填的 API key 会明文经过网络。请改用平台给的 https 地址。");
-  }
+  if (rotated) lines.push("会话签名密钥已轮换，已有会话需重新登录。");
+  if (!publicUrl) lines.push("提示：启动时加 --public-url <平台给的 https 地址>，确保登录 cookie 带 Secure 标记。");
+  if (publicUrl && isPlainRemoteHttp(publicUrl)) lines.push("请使用 https 公网地址，明文 http 会暴露传输中的登录凭据。");
   return lines;
 }
 

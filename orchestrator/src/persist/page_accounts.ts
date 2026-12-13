@@ -1,13 +1,4 @@
-/**
- * 页面账户(2026-12-12):用户名 + 密码登录页面 —— 与邀请口令(管理员发一串给对方)是两条路:
- * 账户由管理员在系统配置页建,持有人用用户名 + 密码进门。
- *
- * - 密码只存 scrypt 哈希(随机盐,盐在哈希串里);明文只在请求里,不落库、不进日志;
- * - 用户名不存在时也跑同一遍 scrypt 再拒:响应时间也不泄露「这个用户名存不存在」;
- * - cookie 值 acct.* 的签发 / 解析 / 验签在 account_cookie.ts(纯函数);签名载荷含 created_at ——
- *   撤销 = 删行(表没有 revoked 列),删行或同名重建后旧 cookie 自然失效;
- * - 角色沿用 beta_users 的 admin / member:admin 管账户与用户,member 只进门用功能。
- */
+/** Administrator-created accounts, password hashing, session version revocation and account lifecycle. */
 import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 
 import { ensureAccessToken } from "../access_token.ts";

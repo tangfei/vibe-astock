@@ -296,30 +296,13 @@ function fakeChild(): ChildProcess {
   }) as unknown as ChildProcess;
 }
 
-test("远程模式启动提示:链接拼对;首次 / 沿用 / 换新 / 环境变量四种说法各不相同,首次不谎称「旧链接已失效」", () => {
+test("remote startup prints account login URLs without secrets", () => {
   const token = "t".repeat(43);
-  const text = (source: "env" | "file" | "new", publicUrl: string | null, rotated: boolean) =>
-    remoteLinkLines({ token, source }, publicUrl, rotated).join("\n");
-
-  const first = text("new", "https://abc.example.app", false);
-  assert.match(first, new RegExp(`本机打开：http://127\\.0\\.0\\.1:${UI_PORT}/\\?access=${token}`));
-  assert.match(remoteLinkLines({ token, source: "file" }, null, false, 6100).join("\n"),
-    new RegExp(`本机打开：http://127\\.0\\.0\\.1:6100/\\?access=${token}[\\s\\S]*给 6100 端口分配的公网地址`), "换了端口,链接和提示跟着换");
-  assert.match(first, new RegExp(`发给使用者的链接：https://abc\\.example\\.app/\\?access=${token}`));
-  assert.match(first, /新生成的访问链接，之后重启沿用同一条/);
-  assert.doesNotMatch(first, /旧链接已经失效|明文/);
-  assert.match(text("new", null, true), /已换成新的访问链接；之前发出去的旧链接已经失效/);
-  assert.match(text("file", null, false), /沿用上次的访问链接/);
-  assert.match(text("env", null, false), /来自环境变量 VRA_ACCESS_TOKEN/);
-  // 没给公网地址:告诉部署者怎么拼,且只认 https 那个
-  assert.match(text("file", null, false), new RegExp(`公网地址（只用 https 的那个）接上 /\\?access=${token}`));
-  // 明文 http 公网地址要警告;本机地址不警告
-  assert.match(text("file", "http://1.2.3.4:5930", false), /明文 http/);
-  assert.doesNotMatch(text("file", "http://127.0.0.1:5930", false), /明文 http/);
-  // 换链接要先停服务;没给 --public-url 时建议补上(cookie 的 Secure 才判断得准)
-  assert.match(text("file", null, false), /先在这里按 Ctrl\+C 停掉服务，再运行 scripts\/start --remote --rotate-access/);
-  assert.match(text("file", null, false), /--public-url/);
-  assert.doesNotMatch(text("file", "https://abc.example.app", false), /提示：启动时加 --public-url/);
+  const lines = remoteLinkLines({ token, source: "new" }, "https://abc.example.app", false).join("\n");
+  assert.ok(lines.includes("https://abc.example.app/"));
+  assert.ok(lines.includes(`http://127.0.0.1:${UI_PORT}/`));
+  assert.doesNotMatch(lines, /access=|t{43}/);
+  assert.ok(remoteLinkLines({ token, source: "file" }, null, false, 6100).join("\n").includes("6100"));
 });
 
 test("启动健康检查前即可响应 Ctrl+C、终止与关闭终端信号", async () => {

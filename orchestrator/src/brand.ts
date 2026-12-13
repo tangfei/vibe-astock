@@ -5,6 +5,7 @@
  * 合并上游修复时这个文件保留本仓库的值。
  */
 export const PRODUCT_NAME = "Vibe AStock";
+export const LOGIN_WELCOME = "向阳而行";
 /** 侧栏左上角的字标:前半段常规色、后半段主题色(和 web 的 brand.ts 同值;品牌配置的默认值也从这里来) */
 export const BRAND_MARK = ["短线", "罗盘"] as const;
 /** 侧栏字标下面那行小字:默认空 = 不显示那行小字(字标本身是 BRAND_MARK);系统配置页可自填标语(和 web 的 brand.ts 同值;市场名不进 Core —— 纯净度词表会拦) */

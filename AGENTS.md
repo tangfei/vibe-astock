@@ -65,42 +65,27 @@ scripts/start     # Windows:scripts\start.cmd
   (本机构建:`node scripts/portable/build.mts`;冒烟:`node scripts/portable/smoke.mts <解压出来的目录>`),
   包里 Node / Python 的版本、下载地址和 SHA256 只写在 `scripts/portable/runtimes.json`,升级运行时只改这一个文件。
 
-## 3. 在你自己的云端电脑上部署(Muse 一类个人云端 Agent)
+## 3. 在你自己的云端电脑上部署
 
-最简单的做法:在你自己的云端电脑上装好,用**远程模式**启动,把打印出来的链接发给使用者。不需要连回使用者的电脑,也不需要 SSH。
+远程模式只接受管理员创建的账户，不提供公开注册、邀请码、口令表单或带口令链接登录。
+
+1. 运行 setup。首次部署由设备维护者在本机模式的独立「用户管理」菜单，或本机 Bearer 鉴权 API 创建首位管理员；不要把 API 令牌交给浏览器用户。
+2. 用远程模式启动，指定平台提供的根地址：
 
 ```bash
-git clone https://github.com/simonlin1212/vibe-astock.git
-cd vibe-astock
-scripts/setup
-scripts/start --remote --no-open --public-url https://<平台给页面端口(默认 5940)分配的公网地址>
+scripts/start --remote --no-open --public-url https://<平台分配的页面根地址>
 ```
 
-1. 远程模式先把页面打包(首次约半分钟),再在 5940 端口对外提供页面;本机 API(默认 8770,被占用时自动换)仍只听回环地址,不对外。
-   页面端口在远程模式下不会自动换(云平台映射的是固定端口):5940 被占用就先停掉占用它的程序,或用 `--port <端口>` 换成平台开放的端口,`--public-url` 也对应那个端口。
-2. 启动成功后终端打印「本机打开」和「发给使用者的链接」(`https://…/?access=<访问口令>`)两行。
-   不知道公网地址就省掉 `--public-url`,按提示把平台给 5940 端口的 https 地址接上 `/?access=…`;
-   知道的话尽量带上:有的平台代理不告诉后台用户走的是 https,带上它访问 cookie 才能确定加 Secure 标记。
-3. 把「发给使用者的链接」交给使用者本人。第一次打开后,口令换成浏览器里的 HttpOnly cookie、地址栏里的口令被去掉;
-   之后 30 天内直接打开公网地址即可,过期或换了浏览器再用一次完整链接。
+3. 把不含凭据的登录地址交给使用者。管理员在「用户管理」添加账户，使用者用自己的用户名和密码登录。页面顶栏可随时退出；旧邀请口令和主口令不能再登录。
 
-- 启动器在前台常驻,Ctrl+C 关闭。要放后台跑,必须让它脱离当前终端会话:Linux 用
-  `setsid scripts/start --remote --no-open … > va.log 2>&1 < /dev/null &`;macOS 没有 `setsid`,可用
-  `tmux new -d -s va 'scripts/start --remote --no-open …'`(要先装 tmux,`tmux capture-pane -p -t va` 看打印的链接),
-  或用平台自带的服务管理。**不要用 `nohup`**:启动器自己处理挂断信号(收到就连同页面和 API 一起退出),
-  `nohup` 拦不住,终端会话一结束服务就停。**日志里有访问口令**,别外传。
-- **只用 https 公网地址。** 使用者会在页面里填自己的模型 API key,明文 http 会让 key 在网上裸奔;`--public-url` 是公网 http 时启动器会警告。
-- 页面只能挂在根地址(`https://xxx/`),不支持挂在子路径(如 `https://xxx/proxy/5940/`)下。
-- 访问口令存在 `.local/access.token`(权限 600),重启沿用同一条链接。换新链接、让旧链接失效:先停掉正在运行的服务
-  (前台按 Ctrl+C;后台运行时给启动器进程发 SIGTERM,如 `pkill -TERM -f orchestrator/src/startup.ts`,它会一起关掉页面和 API),
-  再运行 `scripts/start --remote --rotate-access`;新服务起来后,旧链接和旧 cookie 立即失效。
-  平台要自己管口令时,设环境变量 `VRA_ACCESS_TOKEN`(至少 32 位,只含字母、数字、`-`、`_`)。
-- 拿到链接的人能用这台云端电脑上的全部功能。链接只交给使用者本人;不要写进仓库、公开频道或分享截图。
-- 远程模式下页面不能修改 WorkBuddy 的位置(需要时由你用环境变量 `CODEBUDDY_BIN` 指定后重启);页面里填的模型地址只收
-  https 公网域名,不能是 IP 地址、localhost 或内网名字。这只按地址字面拦,解析到内网 IP 的公网域名拦不住 ——
-  不要在能访问敏感内网服务的机器上开远程模式。
-- 大脑优先用模型 API(使用者在页面里填自己的 key)。云端电脑上没有使用者本人的订阅登录,就不要选本机 CLI 大脑。
-- 远程模式目前只支持 macOS / Linux。
+- 页面服务对外提供账户登录、页面与 API 代理；实际 API 仍只听回环。生产使用 https，页面只支持根路径。
+- 本机模式与 `VRA_LAN` 仍供受信任的设备维护者使用，不能代替多用户账户模式对公网开放。
+- `VRA_ACCESS_TOKEN` / `.local/access.token` 只用作服务端会话签名密钥，不是登录凭据。`--rotate-access` 轮换该密钥后，已有会话需重新登录；不打印带密钥的 URL。
+- 要后台运行使用 systemd、tmux 或脱离终端的会话；不要使用 `nohup`。保留 `.local/`，不要把账户、资料、模型凭据或日志公开。
+- 模型 API 可以使用管理员配置并经过真实探针的共享来源；用户也可以在自己的浏览器账户空间配置 API。本机订阅登录仅供设备维护者本人使用。
+- 管理员只能通过应用显式共享看到他人的私人内容；操作系统文件所有者仍能访问磁盘原文件。持仓、成交、金额及交易日志不能自动发给 AI。
+- 用户、角色、停用与恢复、密码重置只在管理员入口处理。最后一位有效管理员不能被撤销、停用或降级。
+
 
 ## 4. 给你读的接口与架构文档
 

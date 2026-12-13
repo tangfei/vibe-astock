@@ -3,6 +3,7 @@
  * Vibe AStock 和 Vibe Research 是同一套代码(VR 是上游),两边只有这里不同 —— 合并上游时保留本仓库的值。
  */
 export const PRODUCT_NAME = "Vibe AStock";
+export const LOGIN_WELCOME = "向阳而行";
 /** 侧栏左上角的字标:前半段常规色、后半段主题色(与 orchestrator/src/brand.ts 同值;后端品牌配置的默认值) */
 export const BRAND_MARK = ["短线", "罗盘"] as const;
 /** 侧栏字标下面那行小字:默认空 = 不显示那行小字;系统配置页可自填标语(与 orchestrator/src/brand.ts 同值) */

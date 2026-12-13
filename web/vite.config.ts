@@ -5,7 +5,7 @@ import path from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type ProxyOptions } from "vite";
 import { apiTokenPath } from "./vite-token";
-import { gateActor, gateRole, remoteAccessMiddlewares, type TokenVerifier } from "./remote-access";
+import { gateActor, gateRole, requestIsHttps, remoteAccessMiddlewares, type TokenVerifier } from "./remote-access";
 import { API_PORT, UI_PORT } from "./src/verticals/finance/lib/brand";
 import { ACCESS_COOKIE } from "../orchestrator/src/brand";
 
@@ -48,11 +48,8 @@ function apiToken(): string {
   return "";
 }
 
-/**
- * 门上验邀请口令:问本机 API 的 /access/verify(2026-12-12 起内测用户带名字与角色进门)。
- * 问不到(API 没起 / 超时 / 401)一律不认 —— 主口令在门本地比对,不受这里影响。
- */
-const verifyInvite: TokenVerifier = async (token) => {
+
+const verifyAccount: TokenVerifier = async (token) => {
   try {
     const bearer = apiToken();
     const r = await fetch(`http://127.0.0.1:${apiPort}/access/verify`, {
@@ -71,8 +68,8 @@ const verifyInvite: TokenVerifier = async (token) => {
   }
 };
 
-// 门要晚于 apiPort / apiToken 定义(verifyInvite 请求时才读它们,构造 remoteGate 时就要拿到函数引用)
-const remoteGate = remote ? remoteAccessMiddlewares(process.env.VRA_ACCESS_TOKEN, { publicUrl: process.env.VRA_PUBLIC_URL || null, verify: remote ? verifyInvite : undefined }) : [];
+// 门要晚于 apiPort / apiToken 定义(verifyAccount 请求时才读它们,构造 remoteGate 时就要拿到函数引用)
+const remoteGate = remote ? remoteAccessMiddlewares(process.env.VRA_ACCESS_TOKEN, { publicUrl: process.env.VRA_PUBLIC_URL || null, verify: remote ? verifyAccount : undefined }) : [];
 
 const apiProxy: Record<string, ProxyOptions> = {
   "/api": {
@@ -93,6 +90,7 @@ const apiProxy: Record<string, ProxyOptions> = {
           proxyReq.removeHeader("x-vra-access-cookie");
           proxyReq.removeHeader("x-vra-remote");
           proxyReq.setHeader("x-vra-remote", "1");
+          if (requestIsHttps(req, process.env.VRA_PUBLIC_URL)) proxyReq.setHeader("x-forwarded-proto", "https");
           // The cookie name comes from the shared brand module.
           const cookie = String(req.headers.cookie ?? "").split(";").map((x) => x.trim()).find((x) => x.startsWith(`${ACCESS_COOKIE}=`));
           if (cookie) proxyReq.setHeader("x-vra-access-cookie", cookie.slice(ACCESS_COOKIE.length + 1));

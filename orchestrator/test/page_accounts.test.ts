@@ -189,7 +189,7 @@ test("HTTP /access/verify:acct.* cookie → 用户名与角色;撤销 / 错密�
       const r = await fetch(`${base}/access/verify`, { method: "POST", headers: auth(), body: JSON.stringify({ token }) });
       return { status: r.status, body: await r.json() as { ok: boolean; actor?: string; role?: string } };
     };
-    assert.deepEqual(await verify(MASTER), { status: 200, body: { ok: true, actor: "owner", role: "admin" } }, "主口令照常");
+    assert.equal((await verify(MASTER)).status, 401, "会话签名密钥不能用于登录");
     assert.deepEqual(await verify(cookieValue), { status: 200, body: { ok: true, actor: "alice", role: "member" } });
     assert.equal((await verify(issueAccountCookieValue("x".repeat(43), "alice", alice.created_at))).status, 401, "别的密钥签的");
     assert.equal((await verify("acct.b3Y")).status, 401, "格式不全的 acct.*");

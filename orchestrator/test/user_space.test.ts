@@ -30,6 +30,12 @@ async function verifySpaces() {
     createdIds.push(alice.id);
     const bob = await createPageAccount(ctx, "bob", "fixture-password");
     createdIds.push(bob.id);
+    const legacyOwner = await createPageAccount(ctx, "legacy_owner", "fixture-password");
+    createdIds.push(legacyOwner.id);
+    await (await openStore(ctx)).run("UPDATE page_accounts SET username = ? WHERE id = ?", ["owner", legacyOwner.id]);
+    const ownerSpace = await userSpace(ctx, "owner");
+    assert.equal(ownerSpace.identity.role, "member", "an old account named owner must not inherit installation authority");
+    assert.notEqual(ownerSpace.ctx.dataRoot, root);
     const aliceSpace = await userSpace(ctx, "alice");
     assert.notEqual(aliceSpace.ctx.dataRoot, root);
     assert.equal((await userSpace(ctx, "admin")).ctx.dataRoot, root);

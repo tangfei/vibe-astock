@@ -16,7 +16,7 @@
  */
 export const NAV_ICONS = [
   "Home", "Swords", "Activity", "Flame", "Zap", "Gavel", "Radar", "Thermometer", "LayoutGrid", "CandlestickChart",
-  "FlaskConical", "ListFilter", "ListChecks", "Star", "Wallet", "CalendarDays", "Bell", "Library", "FileText", "NotebookPen", "Settings", "BookOpenCheck",
+  "FlaskConical", "ListFilter", "ListChecks", "Star", "Wallet", "CalendarDays", "Bell", "Library", "FileText", "NotebookPen", "Settings", "BookOpenCheck", "Users",
   // 各板块（sectors.json 的 icon 字段）
   "Bot", "Cpu", "MemoryStick", "Cable", "CircuitBoard", "Microchip", "BatteryFull", "Plane", "Car", "Pill",
   "UtilityPole", "Shield", "Atom", "Rocket", "Dna", "Pickaxe", "BrainCircuit", "Glasses", "BatteryCharging", "Database",
@@ -36,6 +36,7 @@ export interface NavSection {
   listsSectors?: true;
   /** 固定在侧栏底部（系统配置） */
   pinned?: true;
+  adminOnly?: true;
 }
 
 export const NAV_SECTIONS: NavSection[] = [
@@ -74,6 +75,7 @@ export const NAV_SECTIONS: NavSection[] = [
     { to: "/notes", label: "研究记录", icon: "NotebookPen" },
     { to: "/shared", label: "共享空间", icon: "Library" },
   ] },
+  { label: "用户管理", icon: "Users", pages: [{ to: "/users", label: "用户管理", icon: "Users" }], pinned: true, adminOnly: true },
   { label: "系统配置", icon: "Settings", pages: [{ to: "/settings", label: "系统配置", icon: "Settings" }], pinned: true },
 ];
 

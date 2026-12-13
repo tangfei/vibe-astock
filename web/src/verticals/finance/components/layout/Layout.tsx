@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, Outlet, useLocation, useNavigation } from "react-router-dom";
 import {
   Activity, Bell, BookOpenCheck, Flame, Gavel, Zap, CalendarDays, CandlestickChart, ChevronsLeft, ChevronsRight, Eye, EyeOff, FileText, FlaskConical, Home, LayoutGrid, Library, ListFilter, ListChecks, Menu, X, Moon, NotebookPen, Radar, Settings, Star, Sun, Swords, Thermometer, Wallet,
-  Atom, BatteryCharging, BatteryFull, Bot, BrainCircuit, Cable, Car, CircuitBoard, Cpu, Database, Dna, Glasses, MemoryStick, Microchip, Pickaxe, Pill, Plane, Rocket, Shield, UtilityPole,
+  Atom, BatteryCharging, BatteryFull, Bot, BrainCircuit, Cable, Car, CircuitBoard, Cpu, Database, Dna, Glasses, MemoryStick, Microchip, Pickaxe, Pill, Plane, Rocket, Shield, UtilityPole, Users, LogOut,
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -17,11 +17,12 @@ import { aiConnectionLabel, aiDotClass } from "@/lib/aiConnection";
 import { useNotifyUnread } from "@/hooks/useNotifyUnread";
 import { NAV_SECTIONS, isGroup, navPageOf, navTitle, sectionHome, withSectors, type NavIcon, type NavSection } from "@/lib/nav";
 import sectorsData from "@/data/sectors.json";
-import { backend, type BrandingConfig } from "@/lib/backend";
+import { backend, type BrandingConfig, type AccessMe } from "@/lib/backend";
 import { BRAND_MARK, PRODUCT_TAGLINE } from "@/lib/brand";
+import { toast } from "sonner";
 
 const ICONS: Record<NavIcon, LucideIcon> = {
-  Home, Swords, Activity, Flame, Zap, Gavel, Radar, Thermometer, LayoutGrid, CandlestickChart, FlaskConical, ListFilter, ListChecks, Star, Wallet, CalendarDays, Bell, Library, FileText, NotebookPen, Settings, BookOpenCheck,
+  Home, Swords, Activity, Flame, Zap, Gavel, Radar, Thermometer, LayoutGrid, CandlestickChart, FlaskConical, ListFilter, ListChecks, Star, Wallet, CalendarDays, Bell, Library, FileText, NotebookPen, Settings, BookOpenCheck, Users,
   Bot, Cpu, MemoryStick, Cable, CircuitBoard, Microchip, BatteryFull, Plane, Car, Pill,
   UtilityPole, Shield, Atom, Rocket, Dna, Pickaxe, BrainCircuit, Glasses, BatteryCharging, Database,
 };
@@ -41,9 +42,18 @@ const hasInbox = (s: NavSection) => s.pages.some((p) => p.to === "/inbox");
 // 产业研究的二级接上各板块（名单和图标就是产业研究页读的那份）
 const SECTIONS = withSectors(NAV_SECTIONS, sectorsData.sectors);
 const MAIN_SECTIONS = SECTIONS.filter((s) => !s.pinned);
-const PINNED_SECTIONS = SECTIONS.filter((s) => s.pinned);
 
 export function Layout() {
+  const [signingOut, setSigningOut] = useState(false);
+  const signOut = async () => {
+    if (signingOut) return;
+    setSigningOut(true);
+    try { await backend.logout(); window.dispatchEvent(new Event("vra:logout")); window.location.replace("/"); }
+    catch (e) { toast.error(e instanceof Error ? e.message : "退出失败，请重试"); setSigningOut(false); }
+  };
+  const [me, setMe] = useState<AccessMe | null>(null);
+  useEffect(() => { let live = true; backend.accessMe().then((identity) => { if (live) setMe(identity); }).catch(() => { if (live) setMe(null); }); return () => { live = false; }; }, []);
+  const PINNED_SECTIONS = SECTIONS.filter((s) => s.pinned && (!s.adminOnly || me?.role === "admin"));
   const { pathname } = useLocation();
   const navigation = useNavigation();
   const aiRuntime = useAiRuntime();
@@ -72,9 +82,11 @@ export function Layout() {
   const here = navPageOf(pathname, SECTIONS);
   const isOpen = (s: NavSection) => openGroups[s.label] ?? here?.section === s;
   const toggleGroup = (s: NavSection) => {
-    const next = !isOpen(s);
-    setOpenGroups((prev) => ({ ...prev, [s.label]: next }));
-    storageSet(groupKey(s.label), next ? "open" : "closed");
+    setOpenGroups((prev) => {
+      const next = !(prev[s.label] ?? here?.section === s);
+      storageSet(groupKey(s.label), next ? "open" : "closed");
+      return { ...prev, [s.label]: next };
+    });
   };
   /** 弹开一个组而不跳页：行点击的「开」半边（已在组里时）、三角收起后的回弹都用它。
       「关」半边走 toggleGroup。2026-12-12 Simon：一级行点击 = 二级开和关，不再只有三角能收 */
@@ -90,11 +102,12 @@ export function Layout() {
     if (!hereLabel) return;
     const sec = SECTIONS.find((x) => x.label === hereLabel);
     if (!sec || !isGroup(sec)) return;
-    if (openGroups[hereLabel] === false) {
-      setOpenGroups((prev) => ({ ...prev, [hereLabel]: true }));
+    setOpenGroups((prev) => {
+      if (prev[hereLabel] !== false) return prev;
       storageSet(groupKey(hereLabel), "open");
-    }
-  }, [hereLabel, openGroups]);
+      return { ...prev, [hereLabel]: true };
+    });
+  }, [hereLabel, pathname]);
   /** 侧栏收成图标时，点一级图标在旁边弹出它的二级栏目 */
   const [flyout, setFlyout] = useState<{ label: string; top: number } | null>(null);
   const flyoutRef = useRef<HTMLDivElement | null>(null);
@@ -348,6 +361,7 @@ export function Layout() {
               <span className="hidden text-muted-foreground sm:inline">工作空间 /</span><strong className="truncate font-semibold">{currentTitle}</strong>
             </div>
             <div className="flex items-center gap-1.5" style={{ marginRight: "var(--ai-trigger-space, 0px)" }}>
+              {me && me.spaceId !== "owner" && <button type="button" onClick={() => void signOut()} disabled={signingOut} aria-label="退出登录" title={`退出 ${me.actor} 的登录`} className="flex items-center gap-1.5 rounded px-2 py-1.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"><LogOut className="h-4 w-4" /><span className="hidden sm:inline">{signingOut ? "正在退出…" : "退出登录"}</span></button>}
               <button onClick={privacy.toggle} aria-pressed={privacy.on}
                 aria-label={privacy.on ? "关闭隐私模式" : "打开隐私模式"}
                 title={privacy.on

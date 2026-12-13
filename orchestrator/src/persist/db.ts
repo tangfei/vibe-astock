@@ -89,6 +89,7 @@ export const MIGRATIONS: Migration[] = [
       ORDER BY CASE WHEN username = 'admin' THEN 0 ELSE 1 END, created_at LIMIT 1
       ON CONFLICT(key) DO NOTHING;` },
   { version: 8, sql: `ALTER TABLE page_accounts ADD COLUMN session_version TEXT NOT NULL DEFAULT '';` },
+  { version: 9, sql: `DROP TABLE IF EXISTS beta_users;` },
 ];
 
 const SCHEMA_MIGRATIONS_SQL = `CREATE TABLE IF NOT EXISTS schema_migrations (

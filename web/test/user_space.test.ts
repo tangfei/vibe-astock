@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { scopedStorage } from "../src/core/userStorage.ts";
 import { withRenderer } from "./helpers/render.ts";
+import { createElement } from "react";
 
 test("browser storage separates accounts and legacy data belongs only to original owner", () => {
   const map = new Map<string, string>([["vr-chat", "old owner conversation"]]);
@@ -24,5 +25,19 @@ test("shared space renders author, scope, read-only status and revocation rights
     assert.match(html, /Industry observations/); assert.match(html, /Alice/); assert.match(html, /指定用户可见/); assert.match(html, /只读快照/); assert.doesNotMatch(html, /撤回共享/);
     const own = r.html(SharedItems, { items: [item], me: { actor: "Alice", role: "member", spaceId: "alice" }, onRevoke() {} });
     assert.match(own, /撤回共享/);
+  });
+});
+
+test("standalone user management waits for identity and denies ordinary users", async () => {
+  await withRenderer(async (r) => {
+    const { UserManagementContent } = await r.load("/src/verticals/finance/pages/Users.tsx");
+    const { createMemoryRouter, RouterProvider } = await r.load("/test/helpers/router-ssr.ts");
+    assert.match(r.html(UserManagementContent, { me: null }), /正在确认管理员身份/);
+    const MemberView = () => createElement(RouterProvider, { router: createMemoryRouter([{ path: "*", element: createElement(UserManagementContent, { me: { actor: "member", role: "member" } }) }], { initialEntries: ["/users"] }) });
+    const denied = r.html(MemberView, {});
+    assert.match(denied, /仅管理员可访问/);
+    assert.doesNotMatch(denied, /添加账户|页面账户用户名/);
+    const admin = r.html(UserManagementContent, { me: { actor: "admin", role: "admin" } });
+    assert.match(admin, /添加账户/);
   });
 });

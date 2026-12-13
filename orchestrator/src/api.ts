@@ -1,18 +1,5 @@
 #!/usr/bin/env node
-/**
- * 薄 HTTP API(Phase 1 M3):默认只绑 127.0.0.1(非回环地址绑定需显式 VRA_API_TOKEN 且关闭 cookie 登录,见 isLoopbackHost);**每个请求都要鉴权**:Bearer token(VRA_API_TOKEN 或自动生成写入 .local/api.token)对所有路由有效,
- * 回环下 /login?token= 换来的 cookie 只放行 COOKIE_GET_ROUTES 白名单里的只读 GET;拒绝非本机 Origin / 跨站 / 非 JSON POST(防浏览器 CSRF);同一 service 层;返回只含相对路径,错误脱敏。
- * 用法:node orchestrator/src/api.ts [--port <API_PORT,见 brand.ts>] [--host 127.0.0.1]
- * 路由:GET /endpoints[?layer=&market=&q=]  POST /fetch {endpoint, symbol?, args?, session?}  POST /research {symbol, market?, stages?, endpoints?, knowledge?}
- *      GET /runs  GET /runs/:id/status|manifest|report|evidence[?field=&q=]|viewer  GET /knowledge/:market/:symbol  GET /health
- *      内测用户与刷新账本(2026-12-12):POST /access/verify|/access/login(页面服务器的门 / 登录页调,回 actor 与 role);
- *      GET /access/me、GET /access/users|/access/refresh-log、POST /access/users|/access/users/:id/revoke|:id/role(只认管理员:门附的 x-vra-role = admin,直连按部署者本人算)。
- *      页面账户(2026-12-12):POST /access/account-login(用户名 + 密码,同一个暴力尝试闸门,过了种 acct.* cookie;
- *      /access/verify 也认 acct.* cookie);GET /access/accounts、POST /access/accounts、POST /access/accounts/:id/revoke(只认管理员,列表不带密码哈希)。
- *      显式刷新(refresh)按 actor 记一行刷新账本:界面刷新由代理附 x-vra-actor,定时任务传 "schedule"。
- * 薄 UI(M4):GET /login?token=<token> 用 token 换 HttpOnly+SameSite=Strict Cookie 并跳 /ui;GET /ui(运行列表)/ GET /ui/runs/:id(报告 + 查看器链接)。
- *      Cookie 只对白名单只读 GET 有效(COOKIE_GET_ROUTES:/ui、/ui/runs/:id、/runs、/runs/:id/viewer|report|status);其余 GET 与所有 POST 只认 Bearer(防 CSRF);所有响应带 SECURITY_HEADERS。
- */
+/** Authenticated HTTP API. Remote users require an active account session; local Bearer access is reserved for the installation operator. */
 import fs from "node:fs";
 import { productVersion } from "./version.ts";
 import http from "node:http";
@@ -39,9 +26,9 @@ import "./branding.ts";
 import { VIEWER_CSP } from "./viewer.ts";
 import { loadSavedAgentPaths } from "./local_agent_runtime.ts";
 import { ACCESS_COOKIE, API_COOKIE, API_PORT, PRODUCT_NAME } from "./brand.ts";
-import { ensureAccessToken, isValidAccessToken } from "./access_token.ts";
+import { ensureAccessToken } from "./access_token.ts";
 import { ACCOUNT_COOKIE_PREFIX, issueAccountCookieValue } from "./account_cookie.ts";
-import { createBetaUser, listBetaUsers, listRefreshLog, loginRateLimited, logRefresh, revokeBetaUser, setBetaUserRole, verifyAccessToken } from "./persist/access_users.ts";
+import { listRefreshLog, loginRateLimited, logRefresh } from "./persist/access_users.ts";
 import { ACCOUNT_PASSWORD_MAX, ACCOUNT_PASSWORD_MIN, ACCOUNT_USERNAME_RE, checkPageAccountPassword, createPageAccount, findPageAccountByUsername, listPageAccounts, resolveAccountCookie, revokePageAccount, updatePageAccount } from "./persist/page_accounts.ts";
 import { userSpace, type UserIdentity } from "./user_space.ts";
 import { listShared, publishShared, revokeShared } from "./sharing.ts";
@@ -173,11 +160,7 @@ function accessCookieValue(req: http.IncomingMessage): string | null {
 /** 访问 cookie 的寿命:30 天,与页面服务器的口令门同值(见 web/remote-access.ts) */
 const ACCESS_COOKIE_MAX_AGE_SECONDS = 30 * 24 * 3600;
 
-/**
- * 这次请求是谁:页面服务器的门 / 代理带上 `x-vra-actor`(主口令 = "owner",邀请口令 = 用户的名字);
- * 没带头的直连(本机 CLI / MCP / 测试)按 owner 算 —— 本机持有 Bearer 令牌的就是部署者本人。
- * 🔴 名字是中文,HTTP 头只认 Latin-1 —— 门上头时**百分号编码**,这里解回来;解不动就原样用(老链接 / 手拼的头)。
- */
+
 function actorOf(req: http.IncomingMessage): string {
   const raw = req.headers["x-vra-actor"];
   let s = String(Array.isArray(raw) ? raw[0] ?? "" : raw ?? "").trim().slice(0, 128);
@@ -271,22 +254,14 @@ export function createApiServer(installationCtx: ServiceContext, opts: { token: 
       if (!bearerOk && !cookieOk) return send(res, 401, { error: "unauthorized" });
       const remote = req.headers["x-vra-remote"] === "1";
       const access = remote ? String(req.headers["x-vra-access-cookie"] ?? "") : (!bearerOk ? accessCookieValue(req) : null);
-      const publicLogin = req.method === "POST" && ["/access/account-login", "/access/login", "/access/verify"].includes(url.pathname);
+      const publicLogin = req.method === "POST" && ["/access/account-login", "/access/verify"].includes(url.pathname);
       if (!publicLogin && access) {
         if (access.startsWith(ACCOUNT_COOKIE_PREFIX)) {
           const account = await resolveAccountCookie(installationCtx, access);
           if (!account) return send(res, 401, { error: "unauthorized", message: "登录已失效，请重新登录" });
           const space = await userSpace(installationCtx, account.username);
           identity = space.identity; privateCtx = space.ctx;
-        } else {
-          const v = await verifyAccessToken(installationCtx, access);
-          if (!v.ok) return send(res, 401, { error: "unauthorized" });
-          if (access !== ensureAccessToken(installationCtx.repoRoot).token) {
-            const id = crypto.createHash("sha256").update(access).digest("hex").slice(0, 16);
-            identity = { id, actor: v.actor!, role: v.role!, legacy: false };
-            privateCtx = { ...installationCtx, dataRoot: safePath(installationCtx, "users", id) };
-          }
-        }
+        } else return send(res, 401, { error: "unauthorized" });
       } else if (remote && !publicLogin) return send(res, 401, { error: "unauthorized" });
       // Never trust a caller's display headers as a source of authority.
       if (remote || !bearerOk) { req.headers["x-vra-actor"] = encodeURIComponent(identity.actor); req.headers["x-vra-role"] = identity.role; }
@@ -308,28 +283,12 @@ export function createApiServer(installationCtx: ServiceContext, opts: { token: 
       const q = Object.fromEntries(url.searchParams.entries());
       // ---- 访问口令:verify 给页面服务器的门调(每个未缓存的 cookie 问一次),login 给登录页的表单 ----
       // 两条共用一个暴力尝试闸门(口令 32 位起步,猜不动,但门还是留一道);verify 不写 cookie,login 写
-      if (req.method === "POST" && (url.pathname === "/access/verify" || url.pathname === "/access/login")) {
-        if (loginRateLimited()) return send(res, 429, { error: "rate_limited", message: "尝试太频繁,请过一分钟再试" });
+      if (req.method === "POST" && url.pathname === "/access/verify") {
         const b = await readBody(req);
         const token = typeof b.token === "string" ? b.token : "";
-        // acct.* = 账户登录签发的 cookie(门没缓存时每次问这里):主口令验签 + 查表;撤销 / 行不在 → 401
-        if (url.pathname === "/access/verify" && token.startsWith(ACCOUNT_COOKIE_PREFIX)) {
-          const me = await resolveAccountCookie(ctx, token);
-          if (!me) return send(res, 401, { ok: false, error: "bad_token", message: "账户 cookie 无效,或账户已被撤销" });
-          return send(res, 200, { ok: true, actor: me.username, role: me.role });
-        }
-        // cookie 值只可能是验通过的口令(主口令 / 邀请口令都是 [A-Za-z0-9_-]),拼进 Set-Cookie 没有注入面;这里再挡一道
-        if (!isValidAccessToken(token)) return send(res, url.pathname === "/access/verify" ? 401 : 400, { ok: false, error: "bad_token", message: "口令不合格:至少 32 位,只能用字母、数字、- 和 _" });
-        const v = await verifyAccessToken(ctx, token);
-        if (!v.ok || !v.actor || !v.role) return send(res, 401, { ok: false, error: "bad_token", message: "口令不对:向部署者要完整链接或邀请口令" });
-        if (url.pathname === "/access/verify") return send(res, 200, { ok: true, actor: v.actor, role: v.role });
-        const secure = requestIsHttps(req);
-        res.writeHead(200, {
-          "Content-Type": "application/json; charset=utf-8", ...SECURITY_HEADERS,
-          "Set-Cookie": `${ACCESS_COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${ACCESS_COOKIE_MAX_AGE_SECONDS}${secure ? "; Secure" : ""}`,
-        });
-        res.end(JSON.stringify({ ok: true, actor: v.actor, role: v.role }));
-        return undefined;
+        const account = await resolveAccountCookie(installationCtx, token);
+        if (!account) return send(res, 401, { ok: false, error: "bad_session" });
+        return send(res, 200, { ok: true, actor: account.username, role: account.role });
       }
       // ---- 页面账户:用户名 + 密码登录(与上面共用一个暴力尝试闸门);过了种 acct.* cookie ----
       // cookie 值 = acct.<base64url(username)>.<hex hmac>(密钥 = 主访问口令,签名载荷含 created_at:撤销 / 同名重建即失效)
@@ -342,7 +301,6 @@ export function createApiServer(installationCtx: ServiceContext, opts: { token: 
         if (!ACCOUNT_USERNAME_RE.test(username) || password.length > ACCOUNT_PASSWORD_MAX) return send(res, 401, { ok: false, error: "bad_credentials", message: "用户名或密码不对" });
         const account = await checkPageAccountPassword(ctx, username, password);
         if (!account) return send(res, 401, { ok: false, error: "bad_credentials", message: "用户名或密码不对" });
-        // 签名密钥 = 主访问口令(与门、邀请口令同源):读不出主口令就不发 cookie —— 发了门也验不过
         let master = "";
         try { master = ensureAccessToken(ctx.repoRoot).token; }
         catch { return send(res, 500, { ok: false, error: "no_master_token", message: "主访问口令不可用:检查 .local/access.token 或 VRA_ACCESS_TOKEN" }); }
@@ -407,29 +365,6 @@ export function createApiServer(installationCtx: ServiceContext, opts: { token: 
         try { await updatePageAccount(installationCtx, parts[2]!, b as never); }
         catch (e) { return send(res, 400, { error: "bad_account_update", message: e instanceof Error ? e.message : "更新失败" }); }
         return send(res, 200, { ok: true });
-      }
-      if (url.pathname === "/access/users") {
-        const denied = adminOnly(); if (denied !== null) return denied;
-        if (req.method === "GET") return send(res, 200, { users: await listBetaUsers(ctx) });
-        if (req.method === "POST") {
-          const b = await readBody(req);
-          const name = typeof b.display_name === "string" ? b.display_name.trim() : "";
-          if (!name || name.length > 40) return send(res, 400, { error: "bad_name", message: "给内测用户起个名字(最多 40 字)" });
-          const role = b.role === undefined || b.role === "member" ? "member" : b.role === "admin" ? "admin" : null;
-          if (role === null) return send(res, 400, { error: "bad_role", message: "角色只能是 admin 或 member" });
-          // 明文邀请口令只在这一次响应里交还(库里只存哈希),界面提醒部署者转给对方后自己收好
-          return send(res, 200, await createBetaUser(ctx, name, role));
-        }
-      }
-      if (parts[0] === "access" && parts[1] === "users" && parts[3] === "revoke" && parts.length === 4 && req.method === "POST") {
-        const denied = adminOnly(); if (denied !== null) return denied;
-        return (await revokeBetaUser(ctx, parts[2]!)) ? send(res, 200, { ok: true }) : send(res, 404, { error: "no_such_user" });
-      }
-      if (parts[0] === "access" && parts[1] === "users" && parts[3] === "role" && parts.length === 4 && req.method === "POST") {
-        const denied = adminOnly(); if (denied !== null) return denied;
-        const b = await readBody(req);
-        if (b.role !== "admin" && b.role !== "member") return send(res, 400, { error: "bad_role", message: "角色只能是 admin 或 member" });
-        return (await setBetaUserRole(ctx, parts[2]!, b.role)) ? send(res, 200, { ok: true }) : send(res, 404, { error: "no_such_user" });
       }
       // ---- 页面账户(用户名 + 密码登录):名单 / 加账户 / 撤销,只对管理员;名单与响应都不带密码哈希 ----
       if (url.pathname === "/access/accounts") {

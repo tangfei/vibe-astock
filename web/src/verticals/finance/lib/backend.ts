@@ -218,7 +218,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
       ...init,
       headers: {
         Accept: "application/json",
-        ...(init?.body ? { "Content-Type": "application/json" } : {}),
+        ...(init?.body || ["POST", "PUT", "PATCH", "DELETE"].includes((init?.method ?? "GET").toUpperCase()) ? { "Content-Type": "application/json" } : {}),
         ...init?.headers,
       },
     });
@@ -310,16 +310,6 @@ export const backend = {
   settingPut: (key: string, value: string) => call<{ ok: boolean }>(`/settings/${encodeURIComponent(key)}`, { method: "PUT", body: JSON.stringify({ value }) }),
   /** 我是谁(门 / 代理附头;直连按部署者本人算):设置页据此决定显不显示「用户管理」 */
   accessMe: (signal?: AbortSignal) => call<AccessMe>("/access/me", { signal }),
-  /** 内测用户列表(只认管理员) */
-  accessUsers: (signal?: AbortSignal) => call<{ users: BetaUserRow[] }>("/access/users", { signal }),
-  /** 加一个内测用户;明文邀请口令只在响应里给这一次(库里存哈希),调用方显示后别再存 */
-  accessAddUser: (displayName: string, role: AccessRole = "member") => call<{ user: BetaUserRow; token: string }>("/access/users", {
-    method: "POST", body: JSON.stringify({ display_name: displayName, role }),
-  }),
-  /** 撤销(幂等:再撤一次也是 ok) */
-  accessRevokeUser: (id: string) => call<{ ok: boolean }>(`/access/users/${encodeURIComponent(id)}/revoke`, { method: "POST" }),
-  /** 提权 / 降权 */
-  accessSetRole: (id: string, role: AccessRole) => call<{ ok: boolean }>(`/access/users/${encodeURIComponent(id)}/role`, { method: "POST", body: JSON.stringify({ role }) }),
   /** 刷新账本:谁真取过数(只认管理员) */
   accessRefreshLog: (limit = 50, signal?: AbortSignal) => call<{ rows: RefreshLogRow[] }>(`/access/refresh-log?limit=${limit}`, { signal }),
   /** 页面账户(用户名 + 密码登录):名单 / 加账户 / 撤销(只认管理员;名单不带密码哈希) */
@@ -793,7 +783,6 @@ export type AccessRole = "admin" | "member";
 /** 当前是谁:actor = "owner"(部署者本人)或邀请口令里的名字 */
 export interface AccessMe { actor: string; role: AccessRole; spaceId?: string; legacy?: boolean }
 export interface SharedItem { id: string; owner_id: string; owner_name: string; title: string; body: string; audience: string[]; created_at: string }
-export interface BetaUserRow { id: string; display_name: string; role: AccessRole; revoked: boolean; created_at: string; last_seen_at: string | null }
 /** 刷新账本一行:谁在什么时候真取了哪个端点(定时任务记 "schedule") */
 export interface RefreshLogRow { id: string; actor: string; endpoint: string; outcome: "ok" | "failed" | string; created_at: string }
 /** 页面账户(用户名 + 密码登录):密码只存哈希,名单里不会有它 */

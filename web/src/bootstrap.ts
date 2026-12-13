@@ -12,7 +12,7 @@ async function boot() {
     nativeStorage.setItem(activeKey, id);
     window.addEventListener("storage", (event) => {
       if (event.key === activeKey && event.newValue !== id) {
-        document.body.replaceChildren(document.createTextNode("账户状态已变化，正在重新登录…"));
+        document.body.replaceChildren(document.createTextNode("登录状态已变化，正在重新登录…"));
         window.location.replace("/");
       }
     });

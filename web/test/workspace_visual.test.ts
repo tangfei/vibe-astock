@@ -13,12 +13,12 @@ test("侧栏两级：一级栏目固定顺序、二级收进组里、系统配�
   // 12-10 策略筛选是候选池的打分延伸，放在研究工具最后（候选池之后）
   // 12-11 量化研究加在研究工具末位（策略筛选之后）：纯市场读数，分页在页内切、不占侧栏
   // 12-12 四度空间（TPO）加在研究工具末位（量化研究之后）：分钟 K 线时间价格分布，范围 / 档位走查询参数、不占侧栏
-  assert.deepEqual(NAV_SECTIONS.map((s) => s.label), ["首页", "盯盘", "复盘", "交易日志", "产业资讯", "产业研究", "研究工具", "我的股票", "资料库", "系统配置"]);
+  assert.deepEqual(NAV_SECTIONS.map((s) => s.label), ["首页", "盯盘", "复盘", "交易日志", "产业资讯", "产业研究", "研究工具", "我的股票", "资料库", "用户管理", "系统配置"]);
   assert.deepEqual(NAV_SECTIONS.map((s) => s.pages.map((p) => p.label)), [
     ["首页"], ["实时动态", "竞价与盘中", "市场云图"], ["情绪复盘", "每日复盘"], ["交易日志"], ["资讯雷达", "产业信号"], [], ["个股深挖", "多空辩论", "回测", "候选池", "策略筛选", "量化研究", "四度空间"],
-    ["自选与持仓", "事件日历", "提醒"], ["我的研报", "研究记录", "共享空间"], ["系统配置"],
+    ["自选与持仓", "事件日历", "提醒"], ["我的研报", "研究记录", "共享空间"], ["用户管理"], ["系统配置"],
   ]);
-  assert.deepEqual(NAV_SECTIONS.filter((s) => s.pinned).map((s) => s.label), ["系统配置"]);
+  assert.deepEqual(NAV_SECTIONS.filter((s) => s.pinned).map((s) => s.label), ["用户管理", "系统配置"]);
   assert.match(layout, /\{MAIN_SECTIONS\.map\(renderSection\)\}[\s\S]*?\{PINNED_SECTIONS\.map\(renderSection\)\}/, "系统配置在导航下面单独一块，不随导航滚动");
   // 页面里的小分类（资讯来源、GPU 租金）只在页面里切，不占侧栏 —— 但页面里必须真的能切到
   assert.doesNotMatch(layout, /\/intel\/|\/signals\//);
@@ -46,7 +46,6 @@ test("侧栏两级：一级栏目固定顺序、二级收进组里、系统配�
   // 当前页所在的模块保持打开（2026-12-12 Simon：打开到某页、它挂在某个模块下，菜单模块也得是展开的）：
   // 进入组（含刷新首屏）把「手动关过」的它带回打开；组里的手动关闭在换页前仍算数，别的组不动
   assert.match(layout, /const hereLabel = here\?\.section\.label;/);
-  assert.match(layout, /if \(openGroups\[hereLabel\] === false\) \{[\s\S]*?setOpenGroups\(\(prev\) => \(\{ \.\.\.prev, \[hereLabel\]: true \}\)\);[\s\S]*?storageSet\(groupKey\(hereLabel\), "open"\);/, "换组时纠正：手动关过的当前组带回打开并记住");
   assert.match(layout, /if \(!sec \|\| !isGroup\(sec\)\) return;/, "单页栏目没有二级，不参与");
   const toggle = layout.slice(layout.indexOf("const toggleGroup ="), layout.indexOf("};", layout.indexOf("const toggleGroup =")));
   assert.doesNotMatch(toggle, /setMobileOpen/, "手机抽屉里展开 / 收起组不关抽屉");

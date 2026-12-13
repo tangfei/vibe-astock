@@ -6,7 +6,6 @@ export interface UserIdentity { id: string; actor: string; role: "admin" | "memb
 
 /** Stable IDs, never display names or roles, determine ownership. */
 export async function userSpace(base: ServiceContext, actor: string): Promise<{ ctx: ServiceContext; identity: UserIdentity }> {
-  if (actor === "owner") return { ctx: base, identity: { id: "owner", actor, role: "admin", legacy: true } };
   const account = await findPageAccountByUsername(base, actor);
   if (!account || account.disabled) throw new ServiceError("unauthorized", "账户不存在或已停用，请重新登录");
   const store = await openStore(base);

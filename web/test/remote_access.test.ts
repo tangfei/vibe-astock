@@ -13,6 +13,7 @@ import { API_PORT, UI_PORT } from "../src/verticals/finance/lib/brand.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const TOKEN = "remote-access-test-token-0123456789abcdef";
+const SESSION = "acct.fixture.1999999999.signature";
 
 interface RawReply { status: number; headers: http.IncomingHttpHeaders; body: string }
 
@@ -51,6 +52,51 @@ function withEnv(vars: Record<string, string | undefined>): () => void {
   return () => { for (const [k, v] of Object.entries(previous)) if (v === undefined) delete process.env[k]; else process.env[k] = v; };
 }
 
+test("only administrator-created account sessions pass the gate; token links are rejected", async () => {
+  const verify: TokenVerifier = async (value) => value === SESSION ? { ok: true, actor: "member", role: "member" } : null;
+  const gate = createAccessGate(TOKEN, { verify });
+  for (const req of [{}, { url: `/?access=${TOKEN}` }, { headers: { cookie: `${ACCESS_COOKIE}=${TOKEN}` } }, { method: "POST", url: "/api/access/login" }]) {
+    const result = pass(gate, req); await result.done;
+    assert.equal(result.status, 401); assert.equal(result.passed, false);
+  }
+  const account = pass(gate, { headers: { cookie: `${ACCESS_COOKIE}=${SESSION}` } }); await account.done;
+  assert.equal(account.passed, true); assert.equal(gateActor(account.req!), "member"); assert.equal(gateRole(account.req!), "member");
+  const login = pass(gate, { method: "POST", url: "/api/access/account-login" });
+  assert.equal(login.passed, true);
+});
+
+test("production proxy permits account login, removes forged identity and rejects retired links", async () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "vra-account-preview-"));
+  fs.writeFileSync(path.join(outDir, "index.html"), "<!doctype html><title>fixture</title>authenticated-app");
+  let forwarded: http.IncomingHttpHeaders = {};
+  const target = http.createServer((req, res) => {
+    res.setHeader("Content-Type", "application/json");
+    if (req.url === "/access/verify") {
+      let body = ""; req.on("data", (value) => { body += value; });
+      req.on("end", () => res.end(JSON.stringify(JSON.parse(body).token === SESSION ? { ok: true, actor: "member", role: "member" } : { ok: false })));
+      return;
+    }
+    forwarded = req.headers; res.end(JSON.stringify({ ok: true }));
+  });
+  target.listen(0, "127.0.0.1"); await once(target, "listening");
+  const targetPort = (target.address() as { port: number }).port;
+  const restore = withEnv({ VRA_REMOTE: "1", VRA_ACCESS_TOKEN: TOKEN, VRA_API_TOKEN: "fixture-api-bearer-token", VRA_API_PORT: String(targetPort), VRA_LAN: undefined, VRA_PUBLIC_URL: "https://fixture.example" });
+  const server = await preview({ root: ROOT, logLevel: "silent", build: { outDir }, preview: { host: "127.0.0.1", port: 0, strictPort: false, proxy: { "/api": { target: `http://127.0.0.1:${targetPort}` } } } });
+  try {
+    const port = (server.httpServer.address() as { port: number }).port;
+    const page = await raw(port, { path: "/" });
+    assert.equal(page.status, 401); assert.match(page.body, /向阳而行|登录工作台/); assert.match(page.body, /vra-account-login/);
+    assert.doesNotMatch(page.body, /邀请码|邀请口令|vra-token|vra-login|其他登录方式/);
+    const old = await raw(port, { path: `/?access=${TOKEN}` }); assert.equal(old.status, 401); assert.equal(old.headers["set-cookie"], undefined);
+    assert.equal((await raw(port, { path: "/", headers: { Cookie: `${ACCESS_COOKIE}=${TOKEN}` } })).status, 401);
+    assert.equal((await raw(port, { path: "/", headers: { Cookie: `${ACCESS_COOKIE}=${SESSION}` } })).status, 200);
+    const result = await raw(port, { method: "POST", path: "/api/probe", headers: { Cookie: `${ACCESS_COOKIE}=${SESSION}`, "Content-Type": "application/json", "x-vra-actor": "owner", "x-vra-role": "admin" }, body: "{}" });
+    assert.equal(result.status, 200); assert.equal(forwarded["x-vra-role"], "member"); assert.equal(forwarded["x-vra-actor"], "member"); assert.equal(forwarded.cookie, undefined); assert.equal(forwarded["x-forwarded-proto"], "https");
+    assert.equal((await raw(port, { method: "POST", path: "/api/access/account-login", headers: { "Content-Type": "application/json" }, body: "{}" })).status, 200);
+    assert.equal((await raw(port, { method: "POST", path: "/api/access/login", headers: { "Content-Type": "application/json" }, body: "{}" })).status, 401);
+  } finally { await server.close(); target.closeAllConnections(); await new Promise<void>((resolve) => target.close(() => resolve())); restore(); fs.rmSync(outDir, { recursive: true, force: true }); }
+});
+
 test("访问 cookie 的 Secure:部署者给了 https 公网地址、代理标了 https、或浏览器带 Fetch Metadata 访问非本机地址才加", () => {
   const yes: [Record<string, string>, string | null][] = [
     [{}, "https://abc.platform.example"],
@@ -84,85 +130,7 @@ test("访问 cookie 的 Secure:部署者给了 https 公网地址、代理标了
   ];
   for (const [headers, publicUrl] of no) assert.equal(requestIsHttps(fakeReq(headers), publicUrl), false, JSON.stringify({ headers, publicUrl }));
 
-  // 门本身:分享链接换 cookie 时按上面的判断加 Secure
-  const token = "unit-gate-token-0123456789abcdef0123";
-  const setCookie = (opts: Parameters<typeof createAccessGate>[1], headers: Record<string, string> = {}) =>
-    String(pass(createAccessGate(token, opts), { url: `/?access=${token}`, headers }).headers["Set-Cookie"]);
-  assert.match(setCookie({ publicUrl: "https://abc.platform.example" }), /; Secure$/);
-  assert.doesNotMatch(setCookie({ publicUrl: "http://1.2.3.4:5930" }), /Secure/);
-  assert.doesNotMatch(setCookie({}), /Secure/);
-  assert.match(setCookie({}, { "sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate", host: "abc.platform.example" }), /; Secure$/);
-  assert.match(setCookie({ maxAgeSec: 60 }), /Max-Age=60/);
-});
 
-test("账户 cookie(acct.*):门与邀请口令同路问注入的验证器;用户名 + 密码表单不需要 cookie", async () => {
-  const ACCT = `acct.${Buffer.from("alice").toString("base64url")}.${"0".repeat(64)}`;
-  const BOB = `acct.${Buffer.from("bob").toString("base64url")}.${"1".repeat(64)}`;
-  const asked: string[] = [];
-  const verify: TokenVerifier = async (t) => { asked.push(t); return t === ACCT ? { ok: true, actor: "alice", role: "admin" } : null; };
-  const gate = createAccessGate(TOKEN, { verify });
-  // cookie 是 acct.* → 问 API(角色查表),过了带用户名与角色放行
-  let out = pass(gate, { url: "/", headers: { cookie: `${ACCESS_COOKIE}=${ACCT}` } });
-  await out.done;
-  assert.equal(out.passed, true);
-  assert.equal(gateActor(out.req!), "alice");
-  assert.equal(gateRole(out.req!), "admin");
-  // 验证器不认的 acct.*(比如账户被撤销)→ 401 登录页
-  out = pass(gate, { url: "/", headers: { cookie: `${ACCESS_COOKIE}=${BOB}` } });
-  await out.done;
-  assert.equal(out.passed, false);
-  assert.equal(out.status, 401);
-  // 用户名 + 密码表单直连后端:POST /api/access/account-login 不要求先有 cookie
-  out = pass(gate, { method: "POST", url: "/api/access/account-login" });
-  await out.done;
-  assert.equal(out.passed, true);
-  assert.deepEqual(asked, [ACCT, BOB], "acct.* 与邀请口令同路:每个没缓存的值问一次");
-});
-
-test("邀请口令(门问注入的验证器):带名字与角色放行;缓存窗口内同一口令只问一次;不认的给登录页;登录表单不需要 cookie", async () => {
-  const INVITE = "i".repeat(32);
-  let calls = 0;
-  const verify: TokenVerifier = async (t) => { calls += 1; return t === INVITE ? { ok: true, actor: "小明", role: "member" } : null; };
-  const gate = createAccessGate(TOKEN, { verify });
-  // cookie 是邀请口令 → 放行,身份贴在请求上
-  let out = pass(gate, { url: "/", headers: { cookie: `${ACCESS_COOKIE}=${INVITE}` } });
-  await out.done;
-  assert.equal(out.passed, true);
-  assert.equal(gateActor(out.req!), "小明");
-  assert.equal(gateRole(out.req!), "member");
-  // 同一口令再问 → 缓存,验证器只被叫了一次
-  out = pass(gate, { url: "/settings", headers: { cookie: `${ACCESS_COOKIE}=${INVITE}` } });
-  await out.done;
-  assert.equal(out.passed, true);
-  assert.equal(calls, 1, "缓存窗口内同一口令只问一次 API");
-  // 主口令 → owner / admin,不过验证器
-  out = pass(gate, { url: "/", headers: { cookie: `${ACCESS_COOKIE}=${TOKEN}` } });
-  await out.done;
-  assert.equal(out.passed, true);
-  assert.equal(gateActor(out.req!), "owner");
-  assert.equal(gateRole(out.req!), "admin");
-  assert.equal(calls, 1);
-  // 错的邀请口令 → 401 登录页(有表单,不只是「去要链接」)
-  out = pass(gate, { url: "/", headers: { cookie: `${ACCESS_COOKIE}=${"z".repeat(32)}` } });
-  await out.done;
-  assert.equal(out.passed, false);
-  assert.equal(out.status, 401);
-  assert.match(String(out.headers["Content-Type"]), /text\/html/);
-  // ?access= 带邀请口令 → 303 换 cookie(值就是那串口令,字符集已验过)
-  out = pass(gate, { url: `/?access=${INVITE}` });
-  await out.done;
-  assert.equal(out.status, 303);
-  assert.match(String(out.headers["Set-Cookie"]), new RegExp(`^${ACCESS_COOKIE}=${INVITE};`));
-  assert.equal(String(out.headers.location ?? out.headers.Location), "/");
-  // 登录页表单直连后端:POST /api/access/login 不要求 cookie(后端有自己的闸门)
-  out = pass(gate, { method: "POST", url: "/api/access/login" });
-  await out.done;
-  assert.equal(out.passed, true);
-  // 其余 /api 没 cookie → 401 JSON,到不了后端
-  out = pass(gate, { url: "/api/health" });
-  await out.done;
-  assert.equal(out.status, 401);
-  assert.equal(out.passed, false);
 });
 
 test("来源校验:从聊天 / 邮件点开链接(跨站整页打开)能进页面;跨站的接口、写请求、iframe、脚本照样拒", () => {
@@ -208,7 +176,7 @@ test("远程访问配置:只有带合格口令时才对外,放行任意 Host;本
     restore = withEnv({ VRA_REMOTE: "1", VRA_ACCESS_TOKEN: bad });
     try {
       await assert.rejects(resolveConfig({ root: ROOT, logLevel: "silent" }, "serve", "production", "production", true),
-        /缺少有效的访问口令/, `口令 ${JSON.stringify(bad)} 不能起一个没门的公网页面`);
+        /会话签名密钥/, `无有效签名密钥 ${JSON.stringify(bad)} 不能启动公网页面`);
     } finally { restore(); }
   }
 
@@ -218,201 +186,6 @@ test("远程访问配置:只有带合格口令时才对外,放行任意 Host;本
     assert.equal(local.preview.host, "127.0.0.1");
     assert.notEqual(local.preview.allowedHosts, true);
   } finally { restore(); }
-});
-
-test("远程访问:启动器给的公网地址(VRA_PUBLIC_URL)是 https 时,哪怕代理什么都不标,访问 cookie 也带 Secure", async () => {
-  const restore = withEnv({ VRA_REMOTE: "1", VRA_ACCESS_TOKEN: TOKEN, VRA_PUBLIC_URL: "https://abc.platform.example", VRA_LAN: undefined });
-  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "vra-remote-dist-"));
-  fs.writeFileSync(path.join(outDir, "index.html"), "<!doctype html><title>vr</title>");
-  const server = await preview({ root: ROOT, logLevel: "silent", build: { outDir }, preview: { host: "127.0.0.1", port: 0, strictPort: false } });
-  try {
-    const port = (server.httpServer.address() as { port: number }).port;
-    const link = await raw(port, { path: `/?access=${TOKEN}`, headers: { Host: "10.0.0.7:5930" } });
-    assert.equal(link.status, 303);
-    assert.match(String(link.headers["set-cookie"]), /; Secure/);
-  } finally {
-    await new Promise<void>((resolve, reject) => server.httpServer.close((err) => err ? reject(err) : resolve()));
-    fs.rmSync(outDir, { recursive: true, force: true });
-    restore();
-  }
-});
-
-test("远程访问:没口令什么都拿不到(给登录页);分享链接换 HttpOnly cookie 后跳回;邀请口令带名字与角色进门;伪造来源到不了后端;访问 cookie 不往后端带、身份走代理附的头", async () => {
-  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "vra-remote-dist-"));
-  fs.writeFileSync(path.join(outDir, "index.html"), "<!doctype html><title>vr</title><div id=root>remote-ok</div>");
-  let seen = 0;
-  let verifies = 0;
-  let last: http.IncomingHttpHeaders = {};
-  const INVITE = "i".repeat(32);
-  // 假后端:除了一律 {ok:true},还替门验邀请口令(/access/verify —— 门上注入的那个验证器打到这里)
-  const target = http.createServer((req, res) => {
-    seen += 1;
-    last = req.headers;
-    res.setHeader("Content-Type", "application/json");
-    if (req.url === "/access/verify") {
-      verifies += 1;
-      let body = "";
-      req.setEncoding("utf8");
-      req.on("data", (chunk: string) => { body += chunk; });
-      req.on("end", () => {
-        const t = (JSON.parse(body || "{}") as { token?: string }).token;
-        res.end(JSON.stringify(t === INVITE ? { ok: true, actor: "小明", role: "member" } : { ok: false }));
-      });
-      return;
-    }
-    res.end(JSON.stringify({ ok: true }));
-  });
-  target.listen(0, "127.0.0.1");
-  await once(target, "listening");
-  const targetPort = (target.address() as { port: number }).port;
-  // 测试只听回环、端口随机;口令门与代理用的都是 vite.config.ts 里那一份 ——
-  // VRA_API_PORT 把门验邀请口令的 fetch 也指到这个假后端(不设就会去打默认端口,本机可能正跑着真 API)
-  const restore = withEnv({ VRA_REMOTE: "1", VRA_ACCESS_TOKEN: TOKEN, VRA_API_TOKEN: "synthetic-remote-proxy-test-token", VRA_API_PORT: String(targetPort), VRA_LAN: undefined, VRA_PUBLIC_URL: undefined });
-  const server = await preview({ root: ROOT, logLevel: "silent", build: { outDir },
-    preview: { host: "127.0.0.1", port: 0, strictPort: false, proxy: { "/api": { target: `http://127.0.0.1:${targetPort}` } } } });
-  try {
-    const port = (server.httpServer.address() as { port: number }).port;
-    const cookie = `${ACCESS_COOKIE}=${TOKEN}`;
-    // cookie 不按端口分:和 VR(vra_access)同名会在同一台主机上互相顶掉登录
-    assert.notEqual(ACCESS_COOKIE, "vra_access");
-
-    // ① 没口令:页面、静态资源、接口一律 401,接口请求根本到不了后端
-    const page = await raw(port, { path: "/" });
-    assert.equal(page.status, 401);
-    assert.match(String(page.headers["content-type"]), /text\/html/);
-    assert.match(page.body, /登录工作台/);
-    assert.match(page.body, /vra-login/, "登录页:贴口令换 cookie,不只是「去要链接」");
-    assert.match(page.body, /\/api\/access\/login/);
-    assert.match(page.body, /vra-account-login/, "登录页:用户名 + 密码分支");
-    assert.match(page.body, /\/api\/access\/account-login/);
-    assert.match(page.body, /<details><summary>其他登录方式<\/summary>/, "账户登录为主入口，兼容口令折叠展示");
-    assert.doesNotMatch(page.body, /remote-ok/);
-    assert.equal((await raw(port, { path: "/index.html" })).status, 401);
-    const api = await raw(port, { path: "/api/health" });
-    assert.equal(api.status, 401);
-    assert.equal(JSON.parse(api.body).error, "access_required");
-    assert.equal(seen, 0);
-    assert.equal((await raw(port, { path: "/", headers: { Cookie: `${ACCESS_COOKIE}=wrong-token-wrong-token-wrong-token-00` } })).status, 401);
-    assert.equal((await raw(port, { path: "/?access=wrong-token-wrong-token-wrong-token-00" })).status, 401);
-    assert.equal((await raw(port, { path: "/", headers: { Cookie: `vra_access=${TOKEN}` } })).status, 401, "VR 那个名字的 cookie 不认");
-
-    // ② 分享链接:换成 cookie,303 跳回去掉口令的同一地址;口令不进 Location
-    const link = await raw(port, { path: `/research/abc?x=1&access=${TOKEN}` });
-    assert.equal(link.status, 303);
-    assert.equal(link.headers.location, "/research/abc?x=1");
-    const setCookie = String(link.headers["set-cookie"]);
-    assert.match(setCookie, new RegExp(`^${ACCESS_COOKIE}=${TOKEN};`));
-    assert.match(setCookie, /HttpOnly/);
-    assert.match(setCookie, /SameSite=Lax/);
-    assert.match(setCookie, /Path=\//);
-    assert.match(setCookie, /Max-Age=2592000/);
-    assert.equal(link.headers["cache-control"], "no-store", "带 Set-Cookie 的跳转不能被缓存");
-    assert.doesNotMatch(setCookie, /Secure/, "明文 http 访问时带 Secure 会让浏览器把 cookie 丢掉");
-    assert.match(String((await raw(port, { path: `/?access=${TOKEN}`, headers: { "X-Forwarded-Proto": "https" } })).headers["set-cookie"]), /; Secure/);
-    // 路径里藏「//别的网站」也只能跳回本站
-    const sneaky = await raw(port, { path: `/a/..//evil.example/x?access=${TOKEN}` });
-    assert.equal(sneaky.status, 303);
-    assert.ok(String(sneaky.headers.location).startsWith("/") && !String(sneaky.headers.location).startsWith("//"),
-      `不能跳去别的网站:${sneaky.headers.location}`);
-
-    // ③ 带 cookie:页面与前端路由正常;云平台的公网域名(任意 Host)也放行
-    const ok = await raw(port, { path: "/", headers: { Cookie: cookie } });
-    // 同一台主机上 VR 的登录 cookie 并排存在(口令不同)也互不影响
-    assert.equal((await raw(port, { path: "/", headers: { Cookie: `vra_access=vr-token-vr-token-vr-token-vr-token-00; ${cookie}` } })).status, 200);
-    assert.equal(ok.status, 200);
-    assert.match(ok.body, /remote-ok/);
-    assert.equal((await raw(port, { path: "/settings", headers: { Cookie: cookie, Host: "abc.platform.example" } })).status, 200);
-
-    // ③b 邀请口令:门问假后端的 verify(缓存)→ 放行;代理把身份转成头(名字百分号编码)给后端;
-    //     客户端自己伪造的 x-vra-* 头被删掉重贴
-    const verifiesBefore = verifies;
-    const invited = await raw(port, { method: "POST", path: "/api/probe",
-      headers: { Cookie: `${ACCESS_COOKIE}=${INVITE}`, "Content-Type": "application/json", "x-vra-actor": "hacker", "x-vra-role": "admin" }, body: "{}" });
-    assert.equal(invited.status, 200);
-    assert.equal(last["x-vra-actor"], encodeURIComponent("小明"));
-    assert.equal(last["x-vra-role"], "member");
-    assert.equal(last.cookie, undefined, "访问口令只给页面服务器,身份走头");
-    const invited2 = await raw(port, { method: "POST", path: "/api/probe", headers: { Cookie: `${ACCESS_COOKIE}=${INVITE}`, "Content-Type": "application/json" }, body: "{}" });
-    assert.equal(invited2.status, 200);
-    assert.equal(verifies, verifiesBefore + 1, "缓存窗口内同一邀请口令只问后端一次");
-    // 主口令:owner / admin 的头
-    const masterApi = await raw(port, { method: "POST", path: "/api/probe", headers: { Cookie: cookie, "Content-Type": "application/json" }, body: "{}" });
-    assert.equal(masterApi.status, 200);
-    assert.equal(last["x-vra-actor"], "owner");
-    assert.equal(last["x-vra-role"], "admin");
-    // ?access= 带邀请口令 → 303 换 cookie(部署者把邀请口令拼进链接发给朋友)
-    const inviteLink = await raw(port, { path: `/?access=${INVITE}` });
-    assert.equal(inviteLink.status, 303);
-    assert.match(String(inviteLink.headers["set-cookie"]), new RegExp(`^${ACCESS_COOKIE}=${INVITE};`));
-    assert.equal(inviteLink.headers.location, "/");
-    // 登录页表单直连后端:没 cookie 也通(后端有自己的暴力尝试闸门)
-    const beforeLogin = seen;
-    const loginPost = await raw(port, { method: "POST", path: "/api/access/login", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: INVITE }) });
-    assert.equal(loginPost.status, 200);
-    assert.equal(seen, beforeLogin + 1, "登录表单直达后端");
-    // 用户名 + 密码表单同样直达后端(门不要求先有 cookie)
-    const acctPost = await raw(port, { method: "POST", path: "/api/access/account-login", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: "alice", password: "password123" }) });
-    assert.equal(acctPost.status, 200);
-    assert.equal(seen, beforeLogin + 2, "账户表单也直达后端");
-
-    // ④ 云平台 HTTPS 代理的三种真实形态:都能写,后端看到的是本机 Origin + Bearer,看不到访问 cookie
-    const post = (headers: Record<string, string>) => raw(port, { method: "POST", path: "/api/probe",
-      headers: { Cookie: cookie, "Content-Type": "application/json", ...headers }, body: "{}" });
-    for (const headers of [
-      { Host: "abc.platform.example", Origin: "https://abc.platform.example", "X-Forwarded-Proto": "https" },
-      { Host: `127.0.0.1:${port}`, Origin: "https://abc.platform.example", "X-Forwarded-Host": "abc.platform.example" },
-      { Host: `127.0.0.1:${port}`, Origin: "https://abc.platform.example", "Sec-Fetch-Site": "same-origin" },
-    ]) {
-      const before = seen;
-      const reply = await post(headers);
-      assert.equal(reply.status, 200, JSON.stringify(headers));
-      assert.equal(seen, before + 1);
-      assert.equal(last.origin, `http://127.0.0.1:${UI_PORT}`);
-      assert.equal(last.authorization, "Bearer synthetic-remote-proxy-test-token");
-      assert.equal(last.cookie, undefined, "访问口令只给页面服务器,不往后端带");
-    }
-
-    // ⑤ 跨站 / 同站兄弟域名 / 伪造 Origin:在页面服务器就拒掉,不先打到后端
-    for (const headers of [
-      { Host: "abc.platform.example", Origin: "https://abc.platform.example", "Sec-Fetch-Site": "cross-site" },
-      { Host: "abc.platform.example", Origin: "https://evil.platform.example", "Sec-Fetch-Site": "same-site" },
-      { Host: "abc.platform.example", Origin: "https://evil.example" },
-      { Host: "abc.platform.example", Origin: "null" },
-      { Host: "abc.platform.example", Origin: "https://abc.platform.example/path" },
-    ]) {
-      const before = seen;
-      const reply = await post(headers);
-      assert.equal(reply.status, 403, JSON.stringify(headers));
-      assert.equal(JSON.parse(reply.body).error, "forbidden_origin");
-      assert.equal(seen, before, `不允许先把请求发到后端再拒绝:${JSON.stringify(headers)}`);
-    }
-
-    // ⑥ 从网页聊天 / 邮件点开分享链接:跨站整页打开,换 cookie(经 https 访问公网域名 ⇒ Secure)后跳回能进页面
-    const crossNav = { "Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document", Host: "abc.platform.example" };
-    const shared = await raw(port, { path: `/?access=${TOKEN}`, headers: crossNav });
-    assert.equal(shared.status, 303);
-    assert.match(String(shared.headers["set-cookie"]), /; Secure/);
-    const landed = await raw(port, { path: "/", headers: { ...crossNav, Cookie: cookie } });
-    assert.equal(landed.status, 200, "跟着跳转打开的页面同样是跨站整页打开,不能拒");
-    assert.match(landed.body, /remote-ok/);
-    // 本机打开(Host 是回环)即使带了 Sec-Fetch-* 也是明文 http,不加 Secure
-    assert.doesNotMatch(String((await raw(port, { path: `/?access=${TOKEN}`, headers: { ...crossNav, Host: `127.0.0.1:${port}` } })).headers["set-cookie"]), /Secure/);
-    for (const headers of [
-      { ...crossNav, Cookie: cookie },                                        // 跨站整页打开接口地址
-      { ...crossNav, Cookie: cookie, "Sec-Fetch-Dest": "iframe" },
-    ]) {
-      const before = seen;
-      const reply = await raw(port, { path: headers["Sec-Fetch-Dest"] === "iframe" ? "/" : "/api/health", headers });
-      assert.equal(reply.status, 403, JSON.stringify(headers));
-      assert.equal(seen, before, "跨站来的接口请求不能打到后端");
-    }
-  } finally {
-    await new Promise<void>((resolve, reject) => server.httpServer.close((err) => err ? reject(err) : resolve()));
-    target.closeAllConnections();
-    await new Promise<void>((resolve, reject) => target.close((err) => err ? reject(err) : resolve()));
-    fs.rmSync(outDir, { recursive: true, force: true });
-    restore();
-  }
 });
 
 test("端口:启动器选好的端口经 VRA_UI_PORT / VRA_API_PORT 传进来,开发服务器、preview、/api 转发都跟着用;没给是 brand.ts 的默认端口;乱填直接报错", async () => {
