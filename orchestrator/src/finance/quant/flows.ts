@@ -6,7 +6,8 @@
  *   ③ ETF 份额(etf_shares):沪市缺省日 D → tradeWindow 枚举上一交易日 → 再取 D−1 → 按代码 join;
  *      质量门:前一日份额 ≤ 0 或 |变化| > 150% → 「份额异常,疑似拆分或数据问题」进 excluded,不进 rows;
  *      深市只有当日快照:只给家数 + 「变化率从上线日累计」。
- * 不荐股:只描述已发生的资金与杠杆现象,不给买卖建议。
+ * 不荐股:只描述已发生的资金与杠杆现象,不给买卖建议;方向读数(条件命中率)是历史同结构日子的
+ * 次日上涨频率,算式见 calc/SPEC.md §2e,web 量化研究页统一渲染 —— 历史频率读数,不是买卖建议。
  */
 import { localClock } from "../../notify.ts";
 import type { Consistency } from "../../snapshot.ts";
@@ -53,7 +54,7 @@ const ETF_CHANGE_MAX = 150;
 const YI = 1e8;
 
 export const FLOWS_SOURCE = "东财两融历史汇总(em_market_margin)+ 东财全市场龙虎榜(em_daily_dragon_tiger)+ 交易所 ETF 份额(etf_shares:沪市按日归档 / 深交所当日快照)";
-export const FLOWS_NOTE = "三块各自标注数据日:两融 T+1 发布、龙虎榜与 ETF 份额 T 日盘后;取不到的块写明原因,不填 0。只描述已发生的资金与杠杆现象,不是买卖建议。";
+export const FLOWS_NOTE = "结构读数 + 条件命中率方向读数(条件 / 样本数,算式见 calc/SPEC.md §2e);三块各自标注数据日:两融 T+1 发布、龙虎榜与 ETF 份额 T 日盘后;取不到的块写明原因,不填 0。只描述已发生的资金与杠杆现象;历史频率读数,不是买卖建议。";
 export const FLOWS_TIMELINESS = "两融余额 T 日数据 T+1 发布(最新一条通常是上一个交易日);龙虎榜与沪市 ETF 份额 T 日盘后发布;深市 ETF 只有当日快照(T 日晚为预估、T+1 早为确认值)。页面默认读缓存(各源缓存上限 1 小时),refresh=1 现取。";
 
 /** 固定缺口清单 */

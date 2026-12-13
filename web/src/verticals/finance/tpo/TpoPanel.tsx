@@ -7,22 +7,36 @@
  */
 import { Grid3x3 } from "lucide-react";
 import { useAiPage } from "../../../core/ai/pageContext";
+import { DirectionReadCard } from "../components/DirectionReadCard";
 import { cleanReason } from "../shortline/api";
 import { Section } from "../shortline/FactsPanels";
 import { plain, safeArray } from "../shortline/format";
 import { GapsAndSource, ViewSlot } from "../shortline/ViewBits";
 import { fmtPrice, TpoChart } from "./TpoChart";
 import { useTpo } from "./useTpo";
-import type { TpoResult } from "./viewTypes";
+import type { TpoDirectionCondition, TpoResult } from "./viewTypes";
+
+/** 日 / 周 / 月档?跨期合成剖面(每根 K 线一列);与 orchestrator finance/tpo/profile.ts 同一套 */
+const MULTI_PERIODS = new Set(["day", "week", "month"]);
+export function isMultiPeriod(period: string): boolean { return MULTI_PERIODS.has(period); }
+/** 档位的页面叫法:分钟档「m5 分钟」;日 / 周 / 月档「日 K / 周 K / 月 K」 */
+export function tpoPeriodLabel(period: string): string {
+  if (period === "day") return "日 K";
+  if (period === "week") return "周 K";
+  if (period === "month") return "月 K";
+  return `${period} 分钟`;
+}
 
 /** 口径弹窗:网格与读数的确定性口径(测试对着查) */
 export const TPO_CALIBER =
   "桶宽(自动):当日高低 span ÷ 26 取整到 {1, 2, 2.5, 5}×10^k;行按 floor(价格 ÷ 桶宽)归位,网格原点 = 当日最低所在行。\n" +
   "POC = 字母最多的行;并列取离当日中点 (最低+最高)÷2 最近,再并列取低行。\n" +
   "价值区域:自 POC 逐行扩(每步取上 / 下相邻行中字母多的一侧,并列先上侧),到全部字母的 70%(向上取整)为止,上下边界是 VAH / VAL。\n" +
-  "IB = 自首根 K 线时间起 30 分钟内各根的最高 / 最低。\n" +
+  "IB = 自首根 K 线时间起 30 分钟内各根的最高 / 最低;日 / 周 / 月档 30 分钟窗口不足一根 K 线,IB = 首根 K 线高低。\n" +
   "HVN / LVN = 字母数 ≥ 均值×1.5 / 0 < 字母数 ≤ 均值×0.5 的行;缺口 = 0 字母的连续价格桶段。\n" +
-  "分钟 K 线只有不复权价;腾讯分钟线最多回看 320 根,窗口外的日子如实报缺口,不造数。";
+  "分钟 K 线只有不复权价;腾讯分钟线最多回看 320 根,窗口外的日子如实报缺口,不造数。\n" +
+  "日 / 周 / 月档:每根 K 线一列、跨期合成剖面;默认前复权(腾讯 qfq),最多回看 640 根;末根所在周期没走完 = 未收完(半根)。\n" +
+  "方向读数 = 条件命中率:窗口内同结构日中次日收涨(收盘 > 前收)的比例,带样本数,样本不足报空(算式与样本数见 calc/SPEC.md §2e);它是历史频率读数,不是预测模型,也不构成买卖建议。";
 
 /** AI 的建议问题:解读框架,不是买卖建议(测试对着查不带荐股措辞) */
 export const TPO_SUGGESTIONS = [
@@ -60,27 +74,47 @@ function ReadingRow({ label, value, note }: { label: string; value: string; note
   );
 }
 
+/** 方向读数(条件命中率):出得了卡就用 DirectionReadCard(口径与脚注只写一处);
+ *  没取到 / 没算出来如实写原因,不静默丢掉、不拿 0 冒充 */
+function DirectionBlock({ r }: { r: TpoResult }) {
+  const dir = r.direction;
+  if (dir && safeArray(dir.conditions).length > 0) {
+    return <DirectionReadCard direction={dir} note="方向读数固定按日 K 计算,与上方分布档位无关" />;
+  }
+  const why = dir ? (dir.reason || "原因没给") : (r.direction_error || "原因没给");
+  return (
+    <div className="mb-4 rounded-lg border border-border/60 p-3 text-[12px] leading-relaxed text-muted-foreground">
+      <b className="text-foreground">方向读数 · 条件命中率</b> 没给出:{cleanReason(why)} —— 不拿 0 冒充;算式与样本数见 calc/SPEC.md §2e。
+    </div>
+  );
+}
+
 export function TpoView({ r }: { r: TpoResult }) {
   const gaps = safeArray<string>(r.gaps);
   const d = r.profile?.details ?? null;
+  const multi = isMultiPeriod(r.period);
   if (!r.available || !d) {
     return (
       <div className="space-y-4">
         <Section icon={Grid3x3} title="四度空间" available={false} reason={cleanReason(r.reason ?? "")}>{null}</Section>
+        <DirectionBlock r={r} />
         <GapsAndSource gaps={gaps} source={r.source} />
       </div>
     );
   }
   const unit = r.unit;
   const gapsList = safeArray<{ from_idx: number; to_idx: number }>(d.gaps);
-  const settledText = r.settled ? "当日已收完" : "盘中未收完 —— 数字还会变,本次结果不缓存";
+  const settledText = r.settled
+    ? (multi ? "末根已收完" : "当日已收完")
+    : (multi ? "本期未收完 —— 数字还会变,本次结果不缓存" : "盘中未收完 —— 数字还会变,本次结果不缓存");
   return (
     <div className="space-y-4">
       <div className="rounded-lg border border-border bg-muted/20 px-3 py-2 text-[12px] leading-relaxed">
         <p className="font-semibold text-foreground">{plain(r.note)}</p>
         <p className="mt-0.5"><b className="text-foreground">{plain(r.summary)}</b></p>
-        <p className="mt-0.5 text-[11px] text-muted-foreground">数据日 {r.day} · {r.period} 分钟 · {r.bars ?? "—"} 根 · {settledText} · {plain(r.timeliness)}</p>
+        <p className="mt-0.5 text-[11px] text-muted-foreground">数据日 {r.day} · {tpoPeriodLabel(r.period)} · {r.bars ?? "—"} 根 · {settledText} · {plain(r.timeliness)}</p>
       </div>
+      <DirectionBlock r={r} />
       <Section icon={Grid3x3} title="TPO 网格" hint="行 = 价格桶、列 = 时间桶,格子里是该时段的字母;横向滚动看全部时段。" caliber={TPO_CALIBER}>
         <TpoChart d={d} />
       </Section>
@@ -100,18 +134,21 @@ export function TpoView({ r }: { r: TpoResult }) {
               <ReadingRow label="价值区域(VAL ~ VAH)" value={`${fmtPrice(d.value_area.val)} ~ ${fmtPrice(d.value_area.vah)} ${unit}(${d.value_area.letters} 字母)`}
                 note={`覆盖 ${covPct(d.value_area.coverage)} 字母(目标 ${d.value_area.target} 个,70% 向上取整);行 ${d.value_area.lo_idx}–${d.value_area.hi_idx}`} />
               <ReadingRow label="IB(开盘区间)" value={`${fmtPrice(d.ib.low)} ~ ${fmtPrice(d.ib.high)} ${unit}(${d.ib.bars} 根)`}
-                note={`自首根 ${d.ib.first_time} 起 ${d.ib.minutes} 分钟`} />
-              <ReadingRow label="当日高低" value={`${fmtPrice(d.day.high)} / ${fmtPrice(d.day.low)} ${unit}`}
-                note={`中点 ${fmtPrice(d.day.mid)};覆盖时段 ${d.day.first_time} ~ ${d.day.last_time}`} />
+                note={d.ib.basis === "first_bar"
+                  ? "IB = 首根 K 线高低(日 / 周 / 月档:30 分钟窗口不足一根 K 线)"
+                  : `自首根 ${d.ib.first_time} 起 ${d.ib.minutes} 分钟`} />
+              <ReadingRow label={multi ? "窗口高低" : "当日高低"} value={`${fmtPrice(d.day.high)} / ${fmtPrice(d.day.low)} ${unit}`}
+                note={`中点 ${fmtPrice(d.day.mid)};覆盖${multi ? "周期" : "时段"} ${d.day.first_time} ~ ${d.day.last_time}`} />
               <ReadingRow label="价格桶宽" value={`${fmtPrice(d.bucket)} ${unit}(${d.bucket_mode === "auto" ? "自动" : "固定"})`}
                 note={`网格原点 ${fmtPrice(d.base)};${fmtPrice(d.bucket)} × ${d.rows.length} 行`} />
               <ReadingRow label="网格" value={`${d.rows.length} 行 × ${d.columns.length} 列`}
-                note={`字母共 ${d.total_letters} 个;当日 ${d.bars} 根 K 线`} />
+                note={`字母共 ${d.total_letters} 个;${multi ? "窗口内" : "当日"} ${d.bars} 根 K 线`} />
               <ReadingRow label="HVN / LVN" value={`${safeArray<number>(d.hvn_rows).length} 行 / ${safeArray<number>(d.lvn_rows).length} 行`}
                 note="HVN = 字母数 ≥ 均值×1.5;LVN = 0 < 字母数 ≤ 均值×0.5" />
               <ReadingRow label="缺口" value={`${gapsList.length} 段 · ${gapRows(gapsList)} 行`}
                 note={gapsList.length ? `如行 ${gapsList[0]!.from_idx}–${gapsList[0]!.to_idx}(0 字母的连续价格桶)` : "没有 0 字母的价格桶段"} />
-              <ReadingRow label="收完没有" value={settledText} note="当日最后一根 ≥ 15:00,或数据日在今天之前,才算收完" />
+              <ReadingRow label="收完没有" value={settledText}
+                note={multi ? "末根(最新一期)的周期走完才算收完:日档当天没收盘、周 / 月档本期没走完 = 半根" : "当日最后一根 ≥ 15:00,或数据日在今天之前,才算收完"} />
             </tbody>
           </table>
         </div>
@@ -121,23 +158,49 @@ export function TpoView({ r }: { r: TpoResult }) {
   );
 }
 
-/** AI 页面上下文:只放市场分布读数与缺口,不带任何买卖措辞 */
+/** 方向读数进 AI 上下文的几行:条件 + 最新一根是否满足 + 历史次日上涨率 + 样本数;
+ *  没取到 / 没算出来写明原因,不静默丢掉、不拿 0 冒充。算式与样本数见 calc/SPEC.md §2e */
+function directionLines(r: TpoResult): string[] {
+  const dir = r.direction;
+  if (!dir || safeArray(dir.conditions).length === 0) {
+    const why = dir?.reason || r.direction_error || "原因没给";
+    return [`- 方向读数(条件命中率)没给出:${cleanReason(why)} —— 不拿 0 冒充。`];
+  }
+  const conds = safeArray<TpoDirectionCondition>(dir.conditions);
+  const out = [
+    `- 方向读数 = 条件命中率(条件 + 最新一根是否满足 + 历史同结构日子的次日上涨率 + 样本数;窗口 ${dir.first_date ?? "?"}..${dir.last_date ?? "?"},最少样本 ${dir.min_samples ?? "?"};算式见 calc/SPEC.md §2e):`,
+  ];
+  for (const c of conds) {
+    const rate = c.up_rate == null
+      ? `报空(样本 ${c.samples},不足最少样本 ${dir.min_samples ?? "?"})`
+      : `${Math.round(c.up_rate * 100)}%(样本 ${c.samples})`;
+    out.push(`  - ${c.label}:最新一根${c.state ? "满足" : "不满足"};历史次日上涨率 ${rate}`);
+  }
+  out.push("- 方向读数是历史频率读数,不是预测模型,不构成买卖建议。");
+  return out;
+}
+
+/** AI 页面上下文:只放市场分布读数、方向读数与缺口,不带任何买卖措辞 */
 export function tpoSummary(r: TpoResult): string {
   const d = r.profile?.details ?? null;
-  const head = `四度空间(TPO):${r.symbol} ${r.day || "最新"} · ${r.period} 分钟。`;
+  const multi = isMultiPeriod(r.period);
+  const head = `四度空间(TPO):${r.symbol} ${r.day || "最新"} · ${tpoPeriodLabel(r.period)}。`;
   if (!r.available || !d) {
-    return [head, `没算出来:${cleanReason(r.reason ?? "") || "原因不明"}`, plain(r.note)].join("\n");
+    return [head, `没算出来:${cleanReason(r.reason ?? "") || "原因不明"}`, ...directionLines(r), plain(r.note)].join("\n");
   }
   const out = [
     head,
     plain(r.summary),
     `- POC:${fmtPrice(d.poc.mid)} ${r.unit}(字母 ${d.poc.count} 个;桶 ${fmtPrice(d.poc.low)} ~ ${fmtPrice(d.poc.high)})`,
     `- 价值区域:VAL ${fmtPrice(d.value_area.val)} ~ VAH ${fmtPrice(d.value_area.vah)} ${r.unit}(${d.value_area.letters} 字母,覆盖 ${covPct(d.value_area.coverage)})`,
-    `- IB(首 ${d.ib.minutes} 分钟):${fmtPrice(d.ib.low)} ~ ${fmtPrice(d.ib.high)} ${r.unit}(${d.ib.bars} 根)`,
-    `- 当日高低:${fmtPrice(d.day.high)} / ${fmtPrice(d.day.low)} ${r.unit};时段 ${d.day.first_time} ~ ${d.day.last_time}`,
+    d.ib.basis === "first_bar"
+      ? `- IB(首根 K 线高低):${fmtPrice(d.ib.low)} ~ ${fmtPrice(d.ib.high)} ${r.unit}(${d.ib.bars} 根)`
+      : `- IB(首 ${d.ib.minutes} 分钟):${fmtPrice(d.ib.low)} ~ ${fmtPrice(d.ib.high)} ${r.unit}(${d.ib.bars} 根)`,
+    `- ${multi ? "窗口高低" : "当日高低"}:${fmtPrice(d.day.high)} / ${fmtPrice(d.day.low)} ${r.unit};${multi ? "周期" : "时段"} ${d.day.first_time} ~ ${d.day.last_time}`,
+    ...directionLines(r),
     `- 桶宽 ${fmtPrice(d.bucket)} ${r.unit}(${d.bucket_mode === "auto" ? "自动" : "固定"});网格 ${d.rows.length} 行 × ${d.columns.length} 列;字母共 ${d.total_letters} 个;${d.bars} 根 K 线`,
     `- HVN ${safeArray<number>(d.hvn_rows).length} 行 · LVN ${safeArray<number>(d.lvn_rows).length} 行 · 缺口 ${safeArray(d.gaps).length} 段(${gapRows(safeArray<{ from_idx: number; to_idx: number }>(d.gaps))} 行)`,
-    `- ${r.settled ? "当日已收完" : "盘中未收完,数字还会变"}`,
+    `- ${r.settled ? (multi ? "末根已收完" : "当日已收完") : (multi ? "末根未收完,数字还会变" : "盘中未收完,数字还会变")}`,
     plain(r.note),
   ];
   if (r.timeliness) out.push(`时效:${plain(r.timeliness)}`);

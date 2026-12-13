@@ -441,8 +441,9 @@ export const backend = {
   /** 异动接近度:后端读台账里的自选,按交易所规则推算;refresh=true 不用缓存 */
   abnormal: (opts: { refresh?: boolean } = {}) => call<AbnormalResult>(`/view/abnormal${opts.refresh ? "?refresh=1" : ""}`),
   /**
-   * 四度空间(TPO):指数 / 个股某交易日的分钟 K 线时间价格分布(视图 tpo_profile,结果类型见 `tpo/viewTypes.ts`)。
-   * symbol 必填(带前缀代码);day 不给 = 后端认的最新有分钟数据交易日;period 是腾讯分钟档(m1 ~ m60)。
+   * 四度空间(TPO):指数 / 个股分钟 K 线某交易日的日内分布,或日 / 周 / 月 K 线的跨期合成剖面
+   * (视图 tpo_profile,结果类型见 `tpo/viewTypes.ts`;方向读数 = 条件命中率,随结果带出)。
+   * symbol 必填(带前缀代码);day 不给 = 后端认的最新有数据的一天 / 末根;period ∈ m1 ~ m60 / day / week / month。
    */
   tpoProfile: <T>(opts: { symbol?: string; day?: string; period?: string; refresh?: boolean }, signal?: AbortSignal) => {
     const qs = new URLSearchParams();

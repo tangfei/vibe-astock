@@ -4,10 +4,13 @@
  * 3 分钟内涨跌 ≥ 1.5% 记急拉 / 急跌,碰到 / 离开涨停价记封板 / 开板,同一只同一类 5 分钟不重复。
  * 行业资金流那一段搬去了「资金流向」分页(BoardFlowSection 整段搬走,不是复制)—— 这一页只管
  * 「我的票 + 情绪读数」,资金流是另一条叙事线,不为留 AI 上下文在这儿继续取一份没人看的数据。
- * 只列客观读数,不排序打分、不给买卖倾向。
+ * 只列客观读数,不排序打分、不给买卖倾向;市场级方向读数 = 条件命中率(条件 / 样本数,算式见
+ * calc/SPEC.md §2e),历史频率读数、不是买卖建议,统一渲染 DirectionReadCard(基准指数日 K)。
  */
 import { useState, type ReactNode } from "react";
 import { BarChart3, Building2, Layers, Radio, Wallet, Zap } from "lucide-react";
+import { DirectionReadCard, type DirectionRead } from "@/components/DirectionReadCard";
+import { DIRECTION_BENCHMARK, DIRECTION_CARD_NOTE, useTpoDirection } from "@/lib/direction";
 import { cn } from "@/lib/utils";
 import { useAiPage } from "../../../core/ai/pageContext";
 import { Section } from "./FactsPanels";
@@ -101,11 +104,11 @@ const SECTOR: Col = { key: "sector", head: "行业", cell: (r: LadderWatchRow) =
 const SEAL: Col = { key: "seal", head: "", cell: (r: LadderWatchRow) => (r.at_limit ? <span className="rounded bg-danger/15 px-1.5 py-0.5 text-[10px] font-bold text-danger">封住</span> : null) };
 const RANK: Col = { key: "rank", head: "#", cell: (r: WatchRow & { rank: number }) => <span className="font-mono text-muted-foreground">{r.rank || "—"}</span> };
 
-function AlertFeed({ v, threshold, scope, onThreshold, onScope }: { v: WatchView; threshold: number; scope: Scope; onThreshold: (n: number) => void; onScope: (s: Scope) => void }) {
+function AlertFeed({ v, threshold, scope, direction, onThreshold, onScope }: { v: WatchView; threshold: number; scope: Scope; direction?: DirectionRead | null; onThreshold: (n: number) => void; onScope: (s: Scope) => void }) {
   const shown = filterAlerts(v.alerts, threshold, scope);
   return (
     <Section icon={Zap} title="盘中异动"
-      hint={`急拉 / 急跌(${v.rules.window_min} 分钟内 ±${v.rules.surge_pct}%)· 封板 / 开板 · 同一只同一类 ${v.rules.cooldown_min} 分钟内不重复。客观行情事件,不是推荐也不是预测。`}>
+      hint={`急拉 / 急跌(${v.rules.window_min} 分钟内 ±${v.rules.surge_pct}%)· 封板 / 开板 · 同一只同一类 ${v.rules.cooldown_min} 分钟内不重复。客观行情事件,不是推荐也不是预测;另附市场级条件命中率方向读数(条件 / 样本数,算式见 calc/SPEC.md §2e)—— 历史频率读数,不是买卖建议。`}>
       <div className="mb-2 flex flex-wrap items-center gap-2 text-[12px]">
         <div role="group" aria-label="急拉急跌的幅度" className="inline-flex items-center gap-1 rounded-lg border border-border/60 p-0.5">
           {THRESHOLDS.map((t) => (
@@ -125,6 +128,8 @@ function AlertFeed({ v, threshold, scope, onThreshold, onScope }: { v: WatchView
         </div>
         <span className="text-[11px] text-muted-foreground">只筛这一页;封板、开板一直显示。低于 {v.rules.surge_pct}% 的变动不记。</span>
       </div>
+      {/* 市场级方向读数:tpo 端点按基准指数(沪深300)日 K 算的条件命中率;异动是个股已发生的行情事件,方向卡读的是市场基准,不逐只挂 */}
+      <DirectionReadCard direction={direction} note={DIRECTION_CARD_NOTE} />
       {shown.length === 0 ? (
         <p role="status" className="text-[13px] text-muted-foreground">
           {v.alerts.length ? `按当前筛选没有异动(今天共记下 ${v.alerts.length} 条)。`
@@ -149,9 +154,11 @@ function AlertFeed({ v, threshold, scope, onThreshold, onScope }: { v: WatchView
   );
 }
 
-export function LiveView({ v, threshold, scope, ladderMin, onThreshold, onScope, onLadderMin, error, paused = false }: {
+export function LiveView({ v, threshold, scope, ladderMin, onThreshold, onScope, onLadderMin, direction, error, paused = false }: {
   v: WatchView; threshold: number; scope: Scope; ladderMin: LadderFilter;
   onThreshold: (n: number) => void; onScope: (s: Scope) => void; onLadderMin: (n: LadderFilter) => void;
+  /** 市场级方向读数(tpo_profile 端点的 direction 键,基准指数日 K);没取到 = null,方向卡如实不出现 */
+  direction?: DirectionRead | null;
   error: string | null;
   /** 页面切到后台:不再取行情,异动也不判断 */
   paused?: boolean;
@@ -173,7 +180,7 @@ export function LiveView({ v, threshold, scope, ladderMin, onThreshold, onScope,
         {error && <span role="alert" className="text-warning">这次没取到:{error}。先显示上一次的内容,稍后自动重试</span>}
       </div>
 
-      <AlertFeed v={v} threshold={threshold} scope={scope} onThreshold={onThreshold} onScope={onScope} />
+      <AlertFeed v={v} threshold={threshold} scope={scope} direction={direction} onThreshold={onThreshold} onScope={onScope} />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Section icon={Wallet} title="持仓" hint="只列现价、今日涨跌和浮动盈亏 %;股数和成本在「自选与持仓」页。">
@@ -268,6 +275,8 @@ export function LiveTab() {
   const [threshold, setThreshold] = useState(THRESHOLDS[0]!);
   const [scope, setScope] = useState<Scope>("all");
   const [ladderMin, setLadderMin] = useState<LadderFilter>(1);
+  // 方向读数是市场级(基准指数日 K),挂一次即可,不跟 3 秒行情轮询
+  const direction = useTpoDirection(DIRECTION_BENCHMARK);
   useAiPage(data ? {
     key: "watch:live",
     title: `盯盘 · 实时动态 ${data.date}`,
@@ -280,5 +289,5 @@ export function LiveTab() {
       ? <div className="glass p-6"><p role="status" className="text-sm text-muted-foreground">实时动态这次没取到:{error}。稍后自动重试。</p></div>
       : <div className="glass flex min-h-[10rem] items-center justify-center p-6"><p role="status" className="text-sm text-muted-foreground">实时动态加载中…第一次要取名单和几百只票的行情,稍等几秒</p></div>;
   }
-  return <LiveView v={data} threshold={threshold} scope={scope} ladderMin={ladderMin} onThreshold={setThreshold} onScope={setScope} onLadderMin={setLadderMin} error={error} paused={!live} />;
+  return <LiveView v={data} threshold={threshold} scope={scope} ladderMin={ladderMin} onThreshold={setThreshold} onScope={setScope} onLadderMin={setLadderMin} direction={direction} error={error} paused={!live} />;
 }

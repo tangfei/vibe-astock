@@ -1,7 +1,9 @@
 // 盯盘两个分页:实时动态、竞价与盘中路径。数据形状照后端 watch.ts / intraday.ts,断言用户看得到什么。
+// 盘中异动段附市场级方向读数卡(条件命中率,tpo_profile 端点的 direction 键,基准指数日 K):没取到 → 卡不出现。
 import assert from "node:assert/strict";
 import test from "node:test";
 import { textOf, withRenderer } from "./helpers/render.ts";
+import type { DirectionRead } from "../src/verticals/finance/components/DirectionReadCard.ts";
 import type { IntradayResult, Snapshot, WatchView } from "../src/verticals/finance/shortline/watchTypes.ts";
 
 const DIR = "/src/verticals/finance/shortline";
@@ -28,6 +30,19 @@ const LIVE: WatchView = {
   notes: ["行情这一轮分 9 批取,1 批没取到,稍后自动重试"],
   rules: { surge_pct: 1.5, window_min: 3, cooldown_min: 5 },
   source: "腾讯实时行情",
+};
+
+/** 方向读数夹具:与 quant.test.ts / orchestrator tpo.test.ts 同构(tpo_profile 端点 direction 键,details 已摊平)。
+ *  四个条件两个满足、一个样本不足报空 —— 样本不足照写「(不足 N 报空)」,不拿小样本冒充概率 */
+const DIRECTION: DirectionRead = {
+  status: "ok",
+  conditions: [
+    { key: "above_ma20", label: "收盘在 20 日均线上方", state: true, samples: 40, up_count: 24, up_rate: 0.6 },
+    { key: "breakout_20", label: "收盘创前 20 日新高", state: false, samples: 12, up_count: null, up_rate: null },
+    { key: "three_up", label: "连续三根收涨", state: true, samples: 31, up_count: 16, up_rate: 0.5161290322580645 },
+    { key: "upper_third", label: "收盘在当日区间上三分之一", state: false, samples: 0, up_count: null, up_rate: null },
+  ],
+  lookback: 120, min_samples: 30, bars: 160, first_date: "2026-04-13", last_date: "2026-10-09",
 };
 
 test("实时动态:盯盘中的状态、异动流带来源;持仓只列现价涨跌和浮动盈亏 %;没取到写「没取到」;非今天的行情标出来", async () => {
@@ -59,6 +74,34 @@ test("实时动态:盯盘中的状态、异动流带来源;持仓只列现价涨
     const paused = textOf(r.html(LiveView, { ...props, paused: true }));
     assert.match(paused, /页面在后台,已暂停刷新\(北京时间 \S+ 的读数\);切回来就接着取/, "切到后台要说已暂停");
     assert.doesNotMatch(paused, /盯盘中|每 3 秒刷新/, "暂停时不说在盯");
+  });
+});
+
+test("盘中异动:市场级方向读数卡(基准指数日 K)跟着异动流走;提示语点名方向读数;没取到 → 卡不出现", async () => {
+  await withRenderer(async (r) => {
+    const { LiveView } = await r.load(`${DIR}/LiveTab.tsx`);
+    const props = { v: LIVE, threshold: 1.5, scope: "all", ladderMin: 1, onThreshold: noop, onScope: noop, onLadderMin: noop, error: null };
+
+    // 段头提示:客观行情事件之外,附市场级条件命中率方向读数(算式出处 + 不是买卖建议)
+    const t0 = textOf(r.html(LiveView, props));
+    assert.match(t0, /客观行情事件,不是推荐也不是预测;另附市场级条件命中率方向读数\(条件 \/ 样本数,算式见 calc\/SPEC\.md §2e\)—— 历史频率读数,不是买卖建议。/);
+    assert.doesNotMatch(t0, /方向读数 · 条件命中率/, "direction 没取到 → 卡如实不出现,异动流照旧");
+    assert.match(t0, /10:01:30 封板 新华传媒 600825 触及涨停 8\.8 昨日9板/);
+
+    // 取到 direction → 卡出现在异动段(筛选行之后、异动列表之前),结构读数不动
+    const t = textOf(r.html(LiveView, { ...props, direction: DIRECTION }));
+    assert.match(t, /方向读数 · 条件命中率/);
+    assert.match(t, /历史同结构日子的次日上涨频率\(2026-04-13 ~ 2026-10-09\)/, "窗口首末日写清楚");
+    assert.match(t, /收盘在 20 日均线上方 最新一根满足 60% 次日上涨率 · n=40/);
+    assert.match(t, /连续三根收涨 最新一根满足 52% 次日上涨率 · n=31/);
+    assert.match(t, /收盘创前 20 日新高 最新一根不满足 — 次日上涨率 · n=12\(不足 30 报空\)/, "样本不足报空");
+    assert.match(t, /收盘在当日区间上三分之一 最新一根不满足 — 次日上涨率 · n=0\(不足 30 报空\)/);
+    assert.match(t, /算式见 calc\/SPEC\.md §2e/);
+    assert.match(t, /市场级条件命中率方向读数\(基准指数日 K\)/, "脚注点名市场级口径:读的是基准指数,不是逐只个股");
+    assert.match(t, /10:01:30 封板 新华传媒 600825 触及涨停 8\.8 昨日9板/, "异动流照旧");
+    assert.match(t, /大票涨幅前十\(500 亿以上 378 只\)/, "结构读数不动");
+    // 方向卡与提示语都不带荐股措辞(「不是推荐」是否定式,查的是肯定式荐股词)
+    assert.doesNotMatch(t, /买入建议|卖出建议|目标价|建议买入|建议卖出/);
   });
 });
 

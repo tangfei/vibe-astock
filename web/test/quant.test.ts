@@ -1,12 +1,15 @@
-// 量化研究 MVP 的 web 层:页面壳(两个分页 + 缺省回落)、拥挤与趋同、资金与杠杆动向。
+// 量化研究 MVP 的 web 层:页面壳(两个分页 + 缺省回落)、拥挤与趋同、资金与杠杆动向、方向读数卡。
 // 夹具按 quant/viewTypes.ts 的钉死契约造(与 orchestrator 兄弟实现同构);SSR 首屏跑不了 effect,
 // 所以取数中的样子断言「加载中…」文字,取到以后的样子把数据当 props 传给 CrowdingView / FlowView,
-// 请求构造单独钉在 backend.shortlineView 这一层(照 index_contrib.test.ts 的做法)。
+// 请求构造单独钉在 backend.shortlineView / backend.tpoProfile 这一层(照 index_contrib.test.ts 的做法)。
+// 方向读数(条件命中率,calc/SPEC.md §2e)与结构读数同屏:面板头声明点名方向读数,不藏数字。
 // 🔴 只断言用户看得到的内容,不断言源码文字。
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createElement } from "react";
 import { backend } from "../src/verticals/finance/lib/backend.ts";
+import { DIRECTION_BENCHMARK } from "../src/verticals/finance/lib/direction.ts";
+import type { DirectionRead } from "../src/verticals/finance/components/DirectionReadCard.ts";
 import type { CrowdingResult, FlowsResult } from "../src/verticals/finance/quant/viewTypes.ts";
 import { textOf, withRenderer } from "./helpers/render.ts";
 
@@ -38,7 +41,7 @@ const CROWDING: CrowdingResult = {
   },
   gaps: ["高换手占比:通达信盘后包没有换手率字段,逐股 baostock 全市场太慢,列为缺口不造数"],
   summary: "成交额集中度中位,风格池分位偏高",
-  note: "结构读数,不是信号 —— 拥挤是风险状态描述,不等于价格一定反转;每个数字的算式见口径与证据",
+  note: "结构读数 + 条件命中率方向读数(条件 / 样本数,算式见 calc/SPEC.md §2e);拥挤是风险状态描述,不等于价格一定反转;历史频率读数,不是买卖建议",
   timeliness: "通达信盘后包,一个交易日收盘后一套",
   source: "通达信盘后包",
   generated_at: "2026-12-10T10:00:00.000Z",
@@ -74,10 +77,23 @@ const FLOWS: FlowsResult = {
   },
   gaps: ["深市 ETF 份额快照 2026-12-10 没取到"],
   summary: "两融余额小幅上升,ETF 份额变化集中在宽基",
-  note: "结构读数,不是信号。",
+  note: "结构读数 + 条件命中率方向读数(条件 / 样本数,算式见 calc/SPEC.md §2e);三块各自标注数据日:两融 T+1 发布、龙虎榜与 ETF 份额 T 日盘后;取不到的块写明原因,不填 0。只描述已发生的资金与杠杆现象;历史频率读数,不是买卖建议。",
   timeliness: "两融 T+1,龙虎榜与 ETF 份额为盘后当日",
   source: "交易所盘后披露",
   generated_at: "2026-12-10T10:30:00.000Z",
+};
+
+/** 方向读数夹具:与 orchestrator test/tpo.test.ts 的 DIRECTION 同构(tpo_profile 端点 direction 键,details 已摊平)。
+ *  四个条件两个满足、一个样本不足报空 —— 样本不足照写「(不足 N 报空)」,不拿小样本冒充概率 */
+const DIRECTION: DirectionRead = {
+  status: "ok",
+  conditions: [
+    { key: "above_ma20", label: "收盘在 20 日均线上方", state: true, samples: 40, up_count: 24, up_rate: 0.6 },
+    { key: "breakout_20", label: "收盘创前 20 日新高", state: false, samples: 12, up_count: null, up_rate: null },
+    { key: "three_up", label: "连续三根收涨", state: true, samples: 31, up_count: 16, up_rate: 0.5161290322580645 },
+    { key: "upper_third", label: "收盘在当日区间上三分之一", state: false, samples: 0, up_count: null, up_rate: null },
+  ],
+  lookback: 120, min_samples: 30, bars: 160, first_date: "2026-04-13", last_date: "2026-10-09",
 };
 
 /* ────────────────────────── 页面壳 ────────────────────────── */
@@ -99,7 +115,7 @@ test("页面壳:量化研究两个分页,缺省与不认识的 :tab 都回落拥
     assert.match(def.t, /量化研究/);
     assert.match(def.t, /拥挤与趋同/);
     assert.match(def.t, /资金与杠杆动向/);
-    assert.match(def.t, /结构读数,不是信号/, "页头副标题带着口径声明");
+    assert.match(def.t, /条件命中率方向读数/, "页头副标题带着口径声明(结构读数 + 方向读数)");
     assert.match(def.t, /刷新/);
     assert.match(def.t, /拥挤与趋同加载中…/, "缺省回落拥挤与趋同");
     assert.doesNotMatch(def.t, /资金与杠杆动向加载中…/);
@@ -127,14 +143,14 @@ test("分页首屏:取数中照实说「加载中…」,不摆假数", async () 
 
 /* ────────────────────────── 拥挤与趋同 ────────────────────────── */
 
-test("拥挤与趋同:面板头声明「结构读数,不是信号」;readings 行带值、分位、算式;风格超额带窗口说明", async () => {
+test("拥挤与趋同:面板头声明「结构读数 + 条件命中率方向读数」;readings 行带值、分位、算式;风格超额带窗口说明", async () => {
   await withRenderer(async (r) => {
     const { CrowdingView, crowdingSummary, CROWD_CALIBER, NOT_SIGNAL } = await r.load(`${QDIR}/CrowdingTab.tsx`);
     const t = textOf(r.html(CrowdingView, { r: CROWDING }));
 
-    // 面板头那句钉死的话
-    assert.match(t, /结构读数,不是信号 —— 拥挤是风险状态描述,不等于价格一定反转;每个数字的算式见口径与证据/);
-    assert.equal(NOT_SIGNAL, "结构读数,不是信号 —— 拥挤是风险状态描述,不等于价格一定反转;每个数字的算式见口径与证据");
+    // 面板头那句钉死的话:方向读数报出来,不藏(与后端 CROWDING_NOTE 同一口径)
+    assert.ok(t.includes(NOT_SIGNAL), "面板头声明照常量钉死");
+    assert.equal(NOT_SIGNAL, "结构读数 + 条件命中率方向读数(条件 / 样本数,算式见 calc/SPEC.md §2e);拥挤是风险状态描述,不等于价格一定反转;历史频率读数,不是买卖建议");
     assert.match(t, /成交额集中度中位,风格池分位偏高/);
     assert.match(t, /数据日 2026-12-10 · 通达信盘后包,一个交易日收盘后一套/);
 
@@ -195,14 +211,53 @@ test("拥挤与趋同:整页 / 池子没算出来写原因不写 0;空 readings 
   });
 });
 
+/* ────────────────────────── 方向读数卡(条件命中率) ────────────────────────── */
+
+test("方向读数卡:direction 带来 → 逐条件报命中率与样本数;没带来 → 卡如实不出现,结构读数照旧", async () => {
+  await withRenderer(async (r) => {
+    const { CrowdingView } = await r.load(`${QDIR}/CrowdingTab.tsx`);
+    const { FlowView } = await r.load(`${QDIR}/FlowTab.tsx`);
+
+    const t = textOf(r.html(CrowdingView, { r: CROWDING, direction: DIRECTION }));
+    assert.match(t, /方向读数 · 条件命中率/);
+    assert.match(t, /历史同结构日子的次日上涨频率\(2026-04-13 ~ 2026-10-09\)/, "窗口首末日写清楚,不冒充全历史");
+    assert.match(t, /收盘在 20 日均线上方 最新一根满足 60% 次日上涨率 · n=40/);
+    assert.match(t, /收盘创前 20 日新高 最新一根不满足 — 次日上涨率 · n=12\(不足 30 报空\)/, "样本不足报空,不拿小样本冒充概率");
+    assert.match(t, /连续三根收涨 最新一根满足 52% 次日上涨率 · n=31/, "0.5161… ×100 取整 = 52%");
+    assert.match(t, /收盘在当日区间上三分之一 最新一根不满足 — 次日上涨率 · n=0\(不足 30 报空\)/);
+    assert.match(t, /算式见 calc\/SPEC\.md §2e/, "算式出处上屏");
+    assert.match(t, /市场级条件命中率方向读数\(基准指数日 K\)/, "脚注点名市场级口径,不是逐只个股");
+
+    // 资金页同一张卡、同一份口径(渲染统一走 DirectionReadCard)
+    const tf = textOf(r.html(FlowView, { r: FLOWS, direction: DIRECTION }));
+    assert.match(tf, /方向读数 · 条件命中率/);
+    assert.match(tf, /收盘在 20 日均线上方 最新一根满足 60% 次日上涨率 · n=40/);
+    assert.match(tf, /市场级条件命中率方向读数\(基准指数日 K\)/);
+
+    // 没取到 direction(null / 缺省)→ 卡不出现,结构读数与缺口照旧(不显示成 0、不冒充)
+    for (const dir of [null, undefined]) {
+      const t2 = textOf(r.html(CrowdingView, { r: CROWDING, direction: dir }));
+      assert.doesNotMatch(t2, /方向读数 · 条件命中率/);
+      assert.match(t2, /成交额集中度中位/);
+      const t3 = textOf(r.html(FlowView, { r: FLOWS, direction: dir }));
+      assert.doesNotMatch(t3, /方向读数 · 条件命中率/);
+      assert.match(t3, /两融余额小幅上升/);
+    }
+
+    // 方向卡脚注不带荐股措辞(整卡文字对着查)
+    assert.doesNotMatch(t, /买入|卖出|目标价|推荐/, "方向读数不带荐股措辞");
+  });
+});
+
 /* ────────────────────────── 资金与杠杆动向 ────────────────────────── */
 
 test("资金与杠杆动向:三块各自标数据日;两融 T+1、龙虎榜、ETF 份额按变化幅度降序", async () => {
   await withRenderer(async (r) => {
-    const { FlowView, flowsSummary } = await r.load(`${QDIR}/FlowTab.tsx`);
+    const { FlowView, flowsSummary, NOT_SIGNAL } = await r.load(`${QDIR}/FlowTab.tsx`);
     const t = textOf(r.html(FlowView, { r: FLOWS }));
 
-    assert.match(t, /结构读数,不是信号 —— 描述已发生的资金与杠杆动向,不等于价格一定怎么走/);
+    assert.ok(t.includes(NOT_SIGNAL), "面板头声明照常量钉死");
+    assert.equal(NOT_SIGNAL, "结构读数 + 条件命中率方向读数(条件 / 样本数,算式见 calc/SPEC.md §2e);描述已发生的资金与杠杆动向,不等于价格一定怎么走;历史频率读数,不是买卖建议");
     assert.match(t, /两融余额小幅上升,ETF 份额变化集中在宽基/);
     assert.match(t, /三榜数据日不同,逐块标注/);
 
@@ -299,4 +354,21 @@ test("请求契约:quant_crowding / quant_flows 是当下口径 —— 不发 da
   assert.match(urls[0]!, /^\/api\/view\/quant_crowding\?/, "当下口径不发 date,后端自己定最近定稿交易日");
   assert.doesNotMatch(urls[0]!, /date=/);
   assert.match(urls[1]!, /^\/api\/view\/quant_flows\?refresh=1$/);
+});
+
+test("请求契约:方向读数走 tpo_profile,只带 symbol(基准指数日 K);段头刷新才带 refresh=1", async () => {
+  assert.equal(DIRECTION_BENCHMARK, "sh000300", "基准指数 = 沪深300,与量化研究风格超额基准同款写法");
+  const urls: string[] = [];
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    urls.push(String(input));
+    return new Response(JSON.stringify({ direction: null }), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  try {
+    await backend.tpoProfile<{ direction: unknown }>({ symbol: DIRECTION_BENCHMARK });
+    await backend.tpoProfile<{ direction: unknown }>({ symbol: DIRECTION_BENCHMARK, refresh: true });
+  } finally { globalThis.fetch = oldFetch; }
+  assert.equal(urls.length, 2);
+  assert.match(urls[0]!, /^\/api\/view\/tpo_profile\?symbol=sh000300$/, "日 K 口径不发 period / day");
+  assert.match(urls[1]!, /^\/api\/view\/tpo_profile\?symbol=sh000300&refresh=1$/);
 });

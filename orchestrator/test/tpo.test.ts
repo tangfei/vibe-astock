@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 
 import "../src/finance/register.ts";
 import "../src/finance/register_tasks.ts";
-import { TPO_GAPS, tpoProfile, type TpoEndpointResult } from "../src/finance/tpo/profile.ts";
+import { TPO_GAPS, TPO_GAPS_MULTI, isMultiPeriod, tpoPeriodLabel, tpoProfile, type TpoEndpointResult } from "../src/finance/tpo/profile.ts";
 import { detectPython } from "../src/init.ts";
 import { ServiceError, type ServiceContext } from "../src/service.ts";
 import { SNAPSHOT_SCHEMA, snapshotKey } from "../src/snapshot.ts";
@@ -88,18 +88,31 @@ const cleanup = (ctx: ServiceContext) => { closeAllStoresSync(); fs.rmSync(ctx.r
 const r3 = (x: number) => Math.round(x * 1000) / 1000;
 const COUNTS = [1, 1, 1, 2, 3, 4, 5, 4, 5, 4, 4, 3, 2, 2, 1, 1, 1]; // 合计 44
 const COL_TIMES = ["09:35", "09:40", "09:45", "09:50", "09:55", "10:00"]; // calc fixture A 的 6 根 m5
-function tpoResult(over: { pocMid?: number; vaVal?: number; vaVah?: number; settled?: boolean; day?: string; code?: string; unit?: string } = {}): TpoEndpointResult {
+/** 方向读数夹具:四个条件两个满足、一个样本不足报空 —— 与 calc conditional_up_rate 的信封同构(details 已摊平) */
+const DIRECTION = {
+  status: "ok", reason: "", value: null, unit: "",
+  conditions: [
+    { key: "above_ma20", label: "收盘在 20 日均线上方", state: true, samples: 40, up_count: 24, up_rate: 0.6 },
+    { key: "breakout_20", label: "收盘创前 20 日新高", state: false, samples: 12, up_count: null, up_rate: null },
+    { key: "three_up", label: "连续三根收涨", state: true, samples: 31, up_count: 16, up_rate: 0.5161290322580645 },
+    { key: "upper_third", label: "收盘在当日区间上三分之一", state: false, samples: 0, up_count: null, up_rate: null },
+  ],
+  lookback: 120, min_samples: 30, bars: 160, first_date: "2026-04-13", last_date: "2026-10-09",
+};
+function tpoResult(over: { pocMid?: number; vaVal?: number; vaVah?: number; settled?: boolean; day?: string; code?: string; unit?: string; period?: string; bars?: number } = {}): TpoEndpointResult {
   const rows = COUNTS.map((c, i) => ({
     idx: i, low: r3(9.8 + i * 0.05), high: r3(9.8 + (i + 1) * 0.05), mid: r3(9.8 + (i + 0.5) * 0.05),
     count: c, letters: Array.from({ length: c }, (_, k) => String.fromCharCode(65 + k)),
   }));
+  const period = over.period ?? "m5";
+  const bars = over.bars ?? 6;
   return {
-    code: over.code ?? "sh000001", day: over.day ?? ANCHOR, period: "m5", unit: over.unit ?? "点", settled: over.settled ?? true, bars: 6,
+    code: over.code ?? "sh000001", day: over.day ?? ANCHOR, period, unit: over.unit ?? "点", settled: over.settled ?? true, bars,
     window: { first: "2026-09-30", last: over.day ?? ANCHOR, bars: 288 },
     profile: {
       status: "ok", value: over.pocMid ?? 10.225, unit: "点", reason: null,
       details: {
-        bars: 6,
+        bars,
         day: { low: 9.8, high: 10.6, mid: 10.2, first_time: "09:35", last_time: "10:00" },
         bucket: 0.05, bucket_mode: "auto", base: 9.8,
         rows,
@@ -107,12 +120,13 @@ function tpoResult(over: { pocMid?: number; vaVal?: number; vaVah?: number; sett
         row_counts: COUNTS, total_letters: 44,
         poc: { idx: 8, low: 10.2, high: 10.25, mid: over.pocMid ?? 10.225, count: 5, letters: ["B", "C", "D", "E", "F"] },
         value_area: { lo_idx: 4, hi_idx: 11, val: over.vaVal ?? 10.0, vah: over.vaVah ?? 10.4, letters: 32, coverage: 32 / 44, target: 31 },
-        ib: { minutes: 30, first_time: "09:30", bars: 6, high: 10.6, low: 9.8 },
+        ib: { minutes: 30, first_time: "09:30", bars, high: 10.6, low: 9.8, basis: isMultiPeriod(period) ? "first_bar" : "minutes" },
         hvn_rows: [5, 6, 7, 8, 9, 10], lvn_rows: [0, 1, 2, 14, 15, 16],
         gaps: [],
-        params: { period: "m5", day: over.day ?? ANCHOR, bucket: "auto", max_rows: 26, va_pct: 0.7, ib_minutes: 30, hvn_factor: 1.5, lvn_factor: 0.5 },
+        params: { period, day: over.day ?? ANCHOR, bucket: "auto", max_rows: 26, va_pct: 0.7, ib_minutes: 30, hvn_factor: 1.5, lvn_factor: 0.5 },
       },
     },
+    direction: DIRECTION, direction_error: null,
     source_url: "https://web.ifzq.gtimg.cn/appstock/app/kline/mkline?param=sh000001,m5,,,320",
     calc_version: "0.6.0",
   };
@@ -132,7 +146,7 @@ test("四度空间:坏 symbol / 坏 day / 未来日 / 坏 period / 坏 refresh �
     const bad: Record<string, string>[] = [
       { symbol: "bj920001" }, { symbol: "600000" }, { symbol: "sh00000x" },
       { day: "2026-13-40" }, { day: "20261009" }, { day: "2026-10-11" },
-      { period: "m2" }, { period: "day" }, { refresh: "2" },
+      { period: "m2" }, { period: "quarter" }, { period: "d1" }, { refresh: "2" },
     ];
     for (const q of bad) {
       await assert.rejects(tpoProfile(ctx, q, sig(), NOW), (e: unknown) => e instanceof ServiceError && e.code === "bad_query", JSON.stringify(q));
@@ -174,8 +188,15 @@ test("四度空间:缺省 sh000001 / m5;reshape 出分布;summary 逐件报数;�
     assert.ok(r.summary.includes("网格 17 行 × 6 列"));
     assert.ok(r.summary.includes("当日已收完"));
     assert.ok(r.note.includes("不是信号"));
+    assert.ok(r.note.includes("条件命中率"));
     assert.ok(r.timeliness.includes("320 根"));
     assert.ok(r.source.includes("tpo_profile"));
+    // 方向读数:信封原样带出(条件 + 样本数),分钟档 IB 口径 = minutes
+    assert.equal(r.direction?.status, "ok");
+    assert.equal(r.direction?.conditions?.length, 4);
+    assert.equal(r.direction?.conditions?.[0]?.samples, 40);
+    assert.equal(r.direction_error, null);
+    assert.equal(r.profile!.details!.ib.basis, "minutes");
     // 取数请求:代码原样传、档位进 args
     const calls = ctx.calls();
     assert.equal(calls.length, 1);
@@ -194,6 +215,53 @@ test("四度空间:symbol 大小写归一;day 给了就进 args;个股单位照�
     assert.equal(r.period, "m15");
     const calls = ctx.calls();
     assert.deepEqual(calls[0]!, { ep: "tpo_profile", sym: "sz300308", args: { period: "m15", day: ANCHOR } });
+  } finally { cleanup(ctx); }
+});
+
+// ── 日 / 周 / 月档:跨期合成剖面 + 方向读数 ──
+test("四度空间:日 / 周 / 月档合法;args 照传;summary / 时效 / 缺口 / 来源走跨期口径;方向读数原样带出", async () => {
+  const ctx = fakeCtx("tpo-multi");
+  try {
+    assert.ok(isMultiPeriod("day") && isMultiPeriod("week") && isMultiPeriod("month"));
+    assert.ok(!isMultiPeriod("m5") && !isMultiPeriod("m60"));
+    assert.equal(tpoPeriodLabel("day"), "日 K");
+    assert.equal(tpoPeriodLabel("week"), "周 K");
+    assert.equal(tpoPeriodLabel("month"), "月 K");
+    assert.equal(tpoPeriodLabel("m5"), "m5 分钟");
+    ctx.setCfg({ tpo_latest: { result: tpoResult({ period: "day", bars: 640 }) } });
+    const r = await tpoProfile(ctx, { period: "day" }, sig(), NOW);
+    assert.ok(r.available);
+    assert.equal(r.period, "day");
+    assert.deepEqual(r.gaps, [...TPO_GAPS_MULTI]);
+    assert.ok(r.timeliness.includes("640 根"));
+    assert.ok(r.source.includes("conditional_up_rate"));
+    // 跨期口径:IB = 首根 K 线高低;settled 说「末根」;档位叫「日 K」
+    assert.ok(r.summary.includes("日 K"));
+    assert.ok(r.summary.includes("IB(首根 K 线高低)"));
+    assert.ok(r.summary.includes("末根已收完"));
+    assert.equal(r.profile!.details!.ib.basis, "first_bar");
+    // 方向读数:信封原样带出(条件 + 样本数 + 窗口),与档位无关
+    assert.equal(r.direction?.status, "ok");
+    assert.equal(r.direction?.conditions?.length, 4);
+    assert.equal(r.direction?.min_samples, 30);
+    assert.equal(r.direction_error, null);
+    const calls = ctx.calls();
+    assert.deepEqual(calls[0]!, { ep: "tpo_profile", sym: "sh000001", args: { period: "day" } });
+  } finally { cleanup(ctx); }
+});
+
+test("四度空间:方向读数没取到 → direction_error 写明原因原样带出,分布读数照出", async () => {
+  const ctx = fakeCtx("tpo-dirfail");
+  try {
+    const res = tpoResult();
+    res.direction = null;
+    res.direction_error = "日 K 线没取到(RuntimeError): 腾讯 K 线三个入口均不可用";
+    ctx.setCfg({ tpo_latest: { result: res } });
+    const r = await tpoProfile(ctx, {}, sig(), NOW);
+    assert.ok(r.available, "方向读数是缺口,分布照出");
+    assert.equal(r.direction, null);
+    assert.ok(r.direction_error?.includes("日 K 线没取到"));
+    assert.ok(r.summary.includes("POC 10.225点"));
   } finally { cleanup(ctx); }
 });
 

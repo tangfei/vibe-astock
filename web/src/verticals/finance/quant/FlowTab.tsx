@@ -1,10 +1,13 @@
 /**
  * 量化研究 · 资金与杠杆动向:两融、龙虎榜日榜、ETF 份额变化,三块都是市场结构读数。
- * 🔴 结构读数,不是信号;三榜数据日不同(两融披露 T+1),逐块标出自己的数据日,不混着比。
+ * 🔴 结构读数 + 条件命中率方向读数;三榜数据日不同(两融披露 T+1),逐块标出自己的数据日,不混着比;
+ * 方向读数是历史频率读数,不是买卖建议(条件 / 样本数,算式见 calc/SPEC.md §2e,统一渲染 DirectionReadCard)。
  * 当下口径(useNowView,不发 date);每块 available false → 原因照写,取不到不显示成 0。
  */
 import { Landmark, PieChart, Trophy } from "lucide-react";
 import { useAiPage } from "../../../core/ai/pageContext";
+import { DirectionReadCard, type DirectionRead } from "../components/DirectionReadCard";
+import { DIRECTION_BENCHMARK, DIRECTION_CARD_NOTE, useTpoDirection } from "../lib/direction";
 import { cleanReason } from "../shortline/api";
 import { Section } from "../shortline/FactsPanels";
 import { finite, plain, rate, safeArray, signed, yi } from "../shortline/format";
@@ -13,8 +16,8 @@ import { GapsAndSource, ViewSlot } from "../shortline/ViewBits";
 import { percentileText } from "./CrowdingTab";
 import type { FlowsEtf, FlowsLhb, FlowsMargin, FlowsResult } from "./viewTypes";
 
-/** 面板头那句钉死的话:测试对着它查(和拥挤页同一套口径声明) */
-export const NOT_SIGNAL = "结构读数,不是信号 —— 描述已发生的资金与杠杆动向,不等于价格一定怎么走";
+/** 面板头那句钉死的话:测试对着它查(与拥挤页同一套口径声明 —— 方向读数报出来,不藏) */
+export const NOT_SIGNAL = "结构读数 + 条件命中率方向读数(条件 / 样本数,算式见 calc/SPEC.md §2e);描述已发生的资金与杠杆动向,不等于价格一定怎么走;历史频率读数,不是买卖建议";
 
 const MARGIN_CALIBER =
   "两融是交易所盘后披露,T+1:今天看到的是上一交易日的数。\n" +
@@ -162,7 +165,7 @@ function EtfSection({ e }: { e: FlowsEtf }) {
   );
 }
 
-export function FlowView({ r }: { r: FlowsResult }) {
+export function FlowView({ r, direction }: { r: FlowsResult; direction?: DirectionRead | null }) {
   const gaps = safeArray<string>(r.gaps);
   if (!r.available) {
     return (
@@ -180,6 +183,8 @@ export function FlowView({ r }: { r: FlowsResult }) {
         <p className="mt-0.5 text-muted-foreground">{plain(r.note)}</p>
         <p className="mt-0.5 text-[11px] text-muted-foreground/70">页面数据日 {r.date} · 三榜数据日不同,逐块标注 · {plain(r.timeliness)}</p>
       </div>
+      {/* 市场级方向读数:tpo 端点按基准指数(沪深300)日 K 算的条件命中率;没取到 / 样本不成形 → 卡如实不出现 */}
+      <DirectionReadCard direction={direction} note={DIRECTION_CARD_NOTE} />
       <MarginSection m={r.margin ?? MISSING_MARGIN} />
       <LhbSection l={r.lhb ?? MISSING_LHB} />
       <EtfSection e={r.etf ?? MISSING_ETF} />
@@ -228,6 +233,8 @@ export function flowsSummary(r: FlowsResult): string {
 
 export function FlowTab({ refreshNonce, onBusy }: { refreshNonce: number; onBusy?: (busy: boolean) => void }) {
   const [st] = useNowView<FlowsResult>("quant_flows", undefined, refreshNonce, onBusy);
+  // 市场级方向读数与三榜并行取:同一个 tpo_profile 端点的 direction 键(基准指数日 K)
+  const direction = useTpoDirection(DIRECTION_BENCHMARK, refreshNonce);
   const r = st.state === "done" ? st.data : null;
   useAiPage(r ? {
     key: "quant:flows",
@@ -235,5 +242,5 @@ export function FlowTab({ refreshNonce, onBusy }: { refreshNonce: number; onBusy
     context: flowsSummary(r),
     suggestions: SUGGESTIONS,
   } : null);
-  return <ViewSlot st={st} label="资金与杠杆动向">{(d) => <FlowView r={d} />}</ViewSlot>;
+  return <ViewSlot st={st} label="资金与杠杆动向">{(d) => <FlowView r={d} direction={direction} />}</ViewSlot>;
 }

@@ -11,7 +11,8 @@
  *   ③ 风格超额:国证2000 / 中证1000 对沪深300 的 20 / 60 / 120 日超额(百分点),
  *      指数日 K 用 tx_kline(tradeWindow 同款端点),按日期对齐取交集;某指数取不到 → 该行不可用给原因,不拖垮整页。
  * 高换手占比:盘后包没有换手率字段,逐股 baostock 全市场太慢 —— 缺口,不造数。
- * 结构读数描述的是风险状态,不是信号:拥挤不等于价格一定反转。
+ * 结构读数描述的是风险状态,不是信号:拥挤不等于价格一定反转;方向读数(条件命中率)是历史同结构日子的
+ * 次日上涨频率,算式见 calc/SPEC.md §2e,同样是历史频率读数、不是买卖建议(web 量化研究页统一渲染)。
  */
 import { localClock } from "../../notify.ts";
 import type { Consistency } from "../../snapshot.ts";
@@ -64,7 +65,7 @@ const EXCESS_KLINE_MAX_AGE_MS = 5 * 60_000;
 const POOL_INDEX_NAME = "国证2000";
 
 export const CROWDING_SOURCE = "通达信盘后包横截面(quant_market_crowding,单日单源)+ 国证2000 成分(指数官网)+ 指数日 K(tx_kline);成交额口径不与东财 / 新浪混比";
-export const CROWDING_NOTE = "结构读数,不是信号 —— 拥挤是风险状态描述,不等于价格一定反转;每个数字的算式见口径与证据";
+export const CROWDING_NOTE = "结构读数 + 条件命中率方向读数(条件 / 样本数,算式见 calc/SPEC.md §2e);拥挤是风险状态描述,不等于价格一定反转;历史频率读数,不是买卖建议";
 export const CROWDING_TIMELINESS =
   "通达信盘后包按日发布(当天 17 点前不算定稿,端点自己定最近定稿交易日);分位历史从上线日起按取数快照逐日累计(cache_only),样本不足写样本天数;页面默认读缓存,refresh=1 现取。";
 

@@ -1,6 +1,7 @@
 // 量化研究视图层:拥挤与趋同(quant_crowding)+ 资金与杠杆动向(quant_flows)+ 页面取数登记。
 // 假取数器按端点给信封(协议同 fetch_endpoint.py);分位的历史累计用直接播种快照验证 cache_only 口径。
 // 纪律:取不到的读数写明原因不填 0;样本不足写「样本不足(N=X)」;结构读数不是信号;不荐股。
+// note 口径:结构读数 + 条件命中率方向读数(条件 / 样本数,算式见 calc/SPEC.md §2e),历史频率读数、不是买卖建议。
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -217,7 +218,8 @@ test("拥挤:九项结构读数的值与单位;没播种快照 → no_snapshot �
     assert.equal(by.top10_share!.sample_days, 0);
     assert.equal(by.top10_share!.percentile, null);
     assert.equal(by.top10_share!.sample_note, "样本不足(N=0):分位从上线日按快照累计");
-    assert.equal(r.note, "结构读数,不是信号 —— 拥挤是风险状态描述,不等于价格一定反转;每个数字的算式见口径与证据");
+    assert.equal(r.note, "结构读数 + 条件命中率方向读数(条件 / 样本数,算式见 calc/SPEC.md §2e);拥挤是风险状态描述,不等于价格一定反转;历史频率读数,不是买卖建议");
+    assert.ok(r.note.includes("条件命中率方向读数"), "note 要点名方向读数,不藏数字");
     assert.ok(r.summary.includes("成交额前 10% 只数占 41.2%"));
     assert.ok(r.summary.includes("样本不足(N=0)"));
     assert.deepEqual(r.gaps, [...CROWDING_GAPS], "缺口 = 固定九条;no_snapshot 跳过不算失败缺口");
@@ -479,6 +481,7 @@ test("资金:三块齐 → summary 一段话逐块报数", async () => {
     assert.ok(r.summary.includes("龙虎榜 12 家上榜"));
     assert.ok(r.summary.includes("沪市 ETF 份额变化最大 510300"));
     assert.ok(r.note.includes("T+1"));
+    assert.ok(r.note.includes("条件命中率方向读数"), "note 要点名方向读数,不藏数字");
     assert.ok(r.source.includes("etf_shares"));
   } finally { cleanup(ctx); }
 });

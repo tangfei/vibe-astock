@@ -1,10 +1,13 @@
 /**
  * 量化研究 · 拥挤与趋同:成交额集中度、拥挤分位与风格超额,全是市场结构读数。
- * 🔴 结构读数,不是信号 —— 拥挤是风险状态描述,不等于价格一定反转;每个数字带算式,口径见 Caliber。
+ * 🔴 结构读数 + 条件命中率方向读数 —— 拥挤是风险状态描述,不等于价格一定反转;每个数字带算式,口径见 Caliber;
+ * 方向读数是历史频率读数,不是买卖建议(条件 / 样本数,算式见 calc/SPEC.md §2e,统一渲染 DirectionReadCard)。
  * 当下口径(useNowView,不发 date):后端自己定最近定稿交易日;取不到写原因,不显示成 0。
  */
 import { Gauge, Layers3 } from "lucide-react";
 import { useAiPage } from "../../../core/ai/pageContext";
+import { DirectionReadCard, type DirectionRead } from "../components/DirectionReadCard";
+import { DIRECTION_BENCHMARK, DIRECTION_CARD_NOTE, useTpoDirection } from "../lib/direction";
 import { cleanReason } from "../shortline/api";
 import { Section } from "../shortline/FactsPanels";
 import { finite, plain, safeArray } from "../shortline/format";
@@ -12,8 +15,8 @@ import { useNowView } from "../shortline/useView";
 import { GapsAndSource, ViewSlot } from "../shortline/ViewBits";
 import type { CrowdingReading, CrowdingResult, CrowdingStyleRow } from "./viewTypes";
 
-/** 面板头那句钉死的话:测试对着它查 */
-export const NOT_SIGNAL = "结构读数,不是信号 —— 拥挤是风险状态描述,不等于价格一定反转;每个数字的算式见口径与证据";
+/** 面板头那句钉死的话:测试对着它查(与后端 CROWDING_NOTE 同一口径 —— 方向读数报出来,不藏) */
+export const NOT_SIGNAL = "结构读数 + 条件命中率方向读数(条件 / 样本数,算式见 calc/SPEC.md §2e);拥挤是风险状态描述,不等于价格一定反转;历史频率读数,不是买卖建议";
 
 /** 拥挤读数的口径弹窗:单日单源、成交额口径不混比、分位按快照累计、高换手占比是缺口(测试对着查) */
 export const CROWD_CALIBER =
@@ -59,7 +62,7 @@ type StylePool = CrowdingResult["style"]["pool"];
 /** 后端契约钉死风格区在;只防版本错配时的裸 undefined —— 缺了照实写「没取到」,不造数 */
 const MISSING_POOL: StylePool = { available: false, reason: "风格池结构没取到", share: null, share_percentile: null, sample_days: 0, sample_note: null, index_name: "" };
 
-export function CrowdingView({ r }: { r: CrowdingResult }) {
+export function CrowdingView({ r, direction }: { r: CrowdingResult; direction?: DirectionRead | null }) {
   const gaps = safeArray<string>(r.gaps);
   if (!r.available) {
     return (
@@ -81,6 +84,8 @@ export function CrowdingView({ r }: { r: CrowdingResult }) {
         <p className="mt-0.5 text-muted-foreground">{plain(r.note)}</p>
         <p className="mt-0.5 text-[11px] text-muted-foreground/70">数据日 {r.date} · {plain(r.timeliness)}</p>
       </div>
+      {/* 市场级方向读数:tpo 端点按基准指数(沪深300)日 K 算的条件命中率;没取到 / 样本不成形 → 卡如实不出现 */}
+      <DirectionReadCard direction={direction} note={DIRECTION_CARD_NOTE} />
       <Section icon={Gauge} title="拥挤读数" hint="每个数都附算式与分位;分位是「这个读数在上线以来的快照里排到哪」,不是预测。" caliber={CROWD_CALIBER}>
         {readings.length === 0 ? <p className="text-[13px] text-muted-foreground">没有可显示的读数。</p> : (
           <div className="overflow-x-auto">
@@ -174,6 +179,8 @@ export function crowdingSummary(r: CrowdingResult): string {
 
 export function CrowdingTab({ refreshNonce, onBusy }: { refreshNonce: number; onBusy?: (busy: boolean) => void }) {
   const [st] = useNowView<CrowdingResult>("quant_crowding", undefined, refreshNonce, onBusy);
+  // 市场级方向读数与拥挤读数并行取:同一个 tpo_profile 端点的 direction 键(基准指数日 K)
+  const direction = useTpoDirection(DIRECTION_BENCHMARK, refreshNonce);
   const r = st.state === "done" ? st.data : null;
   useAiPage(r ? {
     key: "quant:crowding",
@@ -181,5 +188,5 @@ export function CrowdingTab({ refreshNonce, onBusy }: { refreshNonce: number; on
     context: crowdingSummary(r),
     suggestions: SUGGESTIONS,
   } : null);
-  return <ViewSlot st={st} label="拥挤与趋同">{(d) => <CrowdingView r={d} />}</ViewSlot>;
+  return <ViewSlot st={st} label="拥挤与趋同">{(d) => <CrowdingView r={d} direction={direction} />}</ViewSlot>;
 }
