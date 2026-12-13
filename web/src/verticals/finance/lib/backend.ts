@@ -286,6 +286,13 @@ async function startShortlineAi<T>(view: "shortline_review" | "shortline_weekly_
 }
 
 export const backend = {
+  logout: () => call<{ ok: boolean }>("/access/logout", { method: "POST" }),
+  changePassword: (currentPassword: string, password: string) => call<{ ok: boolean }>("/access/password", { method: "POST", body: JSON.stringify({ currentPassword, password }) }),
+  updateAccount: (id: string, patch: { role?: AccessRole; disabled?: boolean; password?: string }) => call<{ ok: boolean }>(`/access/accounts/${encodeURIComponent(id)}/update`, { method: "POST", body: JSON.stringify(patch) }),
+  directory: () => call<{ accounts: { id: string; username: string }[] }>("/access/directory"),
+  sharedItems: () => call<{ items: SharedItem[] }>("/sharing"),
+  shareItem: (source: { kind: string; id: string } | { run_id: string }, audience: string[]) => call<{ item: SharedItem }>("/sharing", { method: "POST", body: JSON.stringify({ ...source, audience }) }),
+  revokeShare: (id: string) => call<{ ok: boolean }>(`/sharing/${encodeURIComponent(id)}/revoke`, { method: "POST" }),
   importPositions: (files: { name: string; content_base64: string }[], signal?: AbortSignal) => {
     const runtime = requestRuntime();
     return call<ImportResult>("/import", { method: "POST", signal,
@@ -784,12 +791,13 @@ export interface LocalAgentStatus {
  */
 export type AccessRole = "admin" | "member";
 /** 当前是谁:actor = "owner"(部署者本人)或邀请口令里的名字 */
-export interface AccessMe { actor: string; role: AccessRole }
+export interface AccessMe { actor: string; role: AccessRole; spaceId?: string; legacy?: boolean }
+export interface SharedItem { id: string; owner_id: string; owner_name: string; title: string; body: string; audience: string[]; created_at: string }
 export interface BetaUserRow { id: string; display_name: string; role: AccessRole; revoked: boolean; created_at: string; last_seen_at: string | null }
 /** 刷新账本一行:谁在什么时候真取了哪个端点(定时任务记 "schedule") */
 export interface RefreshLogRow { id: string; actor: string; endpoint: string; outcome: "ok" | "failed" | string; created_at: string }
 /** 页面账户(用户名 + 密码登录):密码只存哈希,名单里不会有它 */
-export interface PageAccountRow { id: string; username: string; role: AccessRole; created_at: string }
+export interface PageAccountRow { id: string; username: string; role: AccessRole; created_at: string; disabled?: boolean }
 
 /** 一段产出里数字的着落。三档分开报 —— 混成一个数等于什么都没说 */
 export interface DebateNumberAudit {

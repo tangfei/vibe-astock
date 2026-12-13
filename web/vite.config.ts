@@ -7,6 +7,7 @@ import { defineConfig, type ProxyOptions } from "vite";
 import { apiTokenPath } from "./vite-token";
 import { gateActor, gateRole, remoteAccessMiddlewares, type TokenVerifier } from "./remote-access";
 import { API_PORT, UI_PORT } from "./src/verticals/finance/lib/brand";
+import { ACCESS_COOKIE } from "../orchestrator/src/brand";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..");
@@ -89,6 +90,12 @@ const apiProxy: Record<string, ProxyOptions> = {
           // 🔴 先删客户端自带的:不删的话朋友能伪造 x-vra-actor 顶掉别人的名字(甚至 admin)。
           proxyReq.removeHeader("x-vra-actor");
           proxyReq.removeHeader("x-vra-role");
+          proxyReq.removeHeader("x-vra-access-cookie");
+          proxyReq.removeHeader("x-vra-remote");
+          proxyReq.setHeader("x-vra-remote", "1");
+          // The cookie name comes from the shared brand module.
+          const cookie = String(req.headers.cookie ?? "").split(";").map((x) => x.trim()).find((x) => x.startsWith(`${ACCESS_COOKIE}=`));
+          if (cookie) proxyReq.setHeader("x-vra-access-cookie", cookie.slice(ACCESS_COOKIE.length + 1));
           const actor = gateActor(req);
           if (actor) {
             proxyReq.setHeader("x-vra-actor", encodeURIComponent(actor));

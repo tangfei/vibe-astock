@@ -14,6 +14,7 @@ import { PageTabs, type PageTab } from "../components/ui/PageTabs";
 import { BTN_GHOST, BTN_GHOST_DANGER } from "@/components/ui/btnStyles";
 import { BrandingCard } from "../components/BrandingCard";
 import { AccessUsersCard } from "../components/AccessUsers";
+import { AccountPanel } from "../components/AccountPanel";
 import { API_PORT } from "@/lib/brand";
 
 /**
@@ -179,7 +180,7 @@ export function Settings() {
       .then(setInfo)
       .catch((e: unknown) => setErr(e instanceof Error ? e.message : String(e)));
     // 读不到身份就当不是管理员(失败关死):这一页只是入口,真正的门在后端 /access/*
-    backend.accessMe().then(setMe).catch(() => setMe(null));
+    backend.accessMe().then((identity) => { setMe(identity); if (identity.role !== "admin") setTab("ai"); }).catch(() => setMe(null));
     void refreshAgents();
   }, [refreshAgents]);
 
@@ -312,7 +313,7 @@ export function Settings() {
       ];
 
   const tabOptions: PageTab<"brand" | "ai" | "users">[] = [
-    { key: "brand", label: "品牌与外观", icon: Palette },
+    ...(me?.role !== "member" ? [{ key: "brand" as const, label: "品牌与外观", icon: Palette }] : []),
     { key: "ai", label: "接入 AI", icon: Cpu },
     ...(me?.role === "admin" ? [{ key: "users" as const, label: "用户管理", icon: Users }] : []),
   ];
@@ -323,6 +324,7 @@ export function Settings() {
         title="系统配置"
         subtitle="品牌字标与 logo、AI 运行时都在这页配：改完立即生效，配置只存在这台机器上。"
       />
+      {me && <AccountPanel me={me} />}
       <PageTabs value={tab} label="系统配置的分页"
         options={tabOptions}
         onChange={setTab} />

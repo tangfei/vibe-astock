@@ -12,14 +12,14 @@
   <a href="#数据与市场">数据</a> ·
   <a href="#支持的-ai">支持的 AI</a> ·
   <a href="#快速开始">快速开始</a> ·
-  <a href="#从旧版v1x升级">从旧版升级</a> ·
+  <a href="#账户与数据空间">账户与数据空间</a> ·
   <a href="#安全与隐私">隐私</a> ·
   <a href="#开发与测试">开发</a>
 </p>
 
 Vibe AStock 是一个本地运行的 A 股工作台。盘中在「盯盘」看持仓、自选和昨日梯队的异动；收盘后在「情绪复盘」看情绪读数，让 AI 分情绪、资金、题材、龙虎榜、龙头五段写复盘，写下明天要验证的条件，下一个交易日收盘自动对账；自己的每笔交易记进「交易日志」，按入场那天的情绪和板位回头自查。行情和统计由程序算，AI 只负责解读，每个数字都由程序核对出处；数据和记录都存在自己的电脑上。
 
-v2.0.0 起和 [Vibe Research](https://github.com/simonlin1212/Vibe-Research) 用同一套底座：接入 AI、个股深挖（A 股、港股、美股）、回测、产业资讯、产业研究、研报库、远程访问和免安装包都和它一样。用过旧版（v1.x，Python 版）的可以把数据导进来，见[从旧版升级](#从旧版v1x升级)。
+v2.0.0 起和 [Vibe Research](https://github.com/simonlin1212/Vibe-Research) 用同一套底座：接入 AI、个股深挖（A 股、港股、美股）、回测、产业资讯、产业研究、研报库、远程访问和免安装包共享基础能力。本 fork 增加账户管理、私有数据空间与显式共享；不提供旧版（v1.x，Python 版）数据导入入口。
 
 - **10 个一级栏目**：首页、盯盘、复盘、交易日志、产业资讯、产业研究、研究工具、我的股票、资料库、系统配置。短线相关的排在前面：「盯盘」下面是实时动态、竞价与盘中、市场云图，「复盘」下面是情绪复盘、每日复盘，「交易日志」单独一个栏目；「研究工具」下面是个股深挖、多空辩论、回测、候选池、策略筛选、量化研究、四度空间，「产业研究」下面直接列出各个板块。
 - **盯盘**：持仓、自选、昨日梯队、大票和成交额前十的当下读数，3 分钟涨跌超 1.5% 记急拉 / 急跌，碰到或离开涨停价记封板 / 开板；昨日涨停股 09:25 的竞价强弱，和全天六个时点的情绪路径；另有资金流向分页（板块 / 个股 / 指数贡献三个子视图）与市场云图单独一页（全市场按行业分组的矩形树图，可全屏、行业格悬停出个股排行）。
@@ -34,74 +34,34 @@ v2.0.0 起和 [Vibe Research](https://github.com/simonlin1212/Vibe-Research) 用
 
 ## 界面预览
 
-![情绪复盘 · 今日情绪](assets/screenshots/2026-10-10/shortline-today.png)
+账户登录、用户管理与共享空间为 2026-12-13 实际界面截图，使用独立测试工作区和演示账户；未接入 AI，不包含真实持仓、交易、私人资料或凭据。
 
-「情绪复盘 · 今日情绪」：昨天涨停的今天赚不赚钱、晋级顺不顺、梯队哪里断层、钱亏在哪个板位。
-
-<table>
-<tr>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/shortline-ladder.png" alt="连板天梯"><br><b>连板天梯</b>：每个高度有谁，昨天下面一层几只接上了，没接上的今天是跌停、炸板还是没涨停</td>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/shortline-rotation.png" alt="题材轮动"><br><b>题材轮动</b>：近 5 个交易日每个题材的涨停只数和名次，标出连续、回流、首次出现；只描述过去，不预测</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/watch-live.png" alt="盯盘 · 实时动态"><br><b>盯盘 · 实时动态</b>：持仓、自选、昨日梯队的当下读数和盘中异动（拍摄时是周末，显示休市）</td>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/watch-intraday.png" alt="盯盘 · 竞价与盘中"><br><b>盯盘 · 竞价与盘中</b>：昨日涨停股的竞价强弱，六个时点的情绪路径</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/shortline-review.png" alt="AI 复盘"><br><b>AI 复盘</b>：五段分开写再汇总，每个数字由程序核对，建议的验证条件一键加进明日验证</td>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/shortline-weekly.png" alt="AI 周报"><br><b>AI 周报</b>：情绪走势、题材轮动、验证回看；「本周我的交易」只在本机算</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/shortline-verify.png" alt="明日验证"><br><b>明日验证</b>：收盘后写下一个交易日的方向条件，附历史发生率，下一场收盘自动对账</td>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/shortline-samples.png" alt="涨停样本"><br><b>涨停样本</b>：昨日涨停股次日表现，按封板时间、打法、入场日情绪分组</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/journal-records.png" alt="交易日志 · 交易记录（示例数据）"><br><b>交易日志 · 交易记录（示例数据）</b>：按情绪环境、当时板位、打法、是否按计划分组看胜率</td>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/journal-review.png" alt="交易日志 · 复查（示例数据）"><br><b>交易日志 · 复查（示例数据）</b>：值得回头看的单子、最大浮盈浮亏、看错了还是没做好</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-12-12/watch-map.png" alt="市场云图"><br><b>市场云图</b>：全市场按行业分组的矩形树图，面积是总市值或成交额、颜色是当日涨跌；悬停行业格浮出该行业个股排行，点行业可下钻</td>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-12-12/tpo-market.png" alt="四度空间 · 大盘"><br><b>四度空间 · 大盘</b>：分钟 K 线的时间价格分布（TPO / Market Profile），POC、价值区域、IB 与字母密度 —— 分布是事后事实，不是信号</td>
-</tr>
-</table>
-
-<details>
-<summary>其他栏目（和 Vibe Research 共用）</summary>
+![账户登录](assets/screenshots/2026-12-13/login-desktop.png)
 
 <table>
 <tr>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/home-dark.png" alt="首页"><br><b>首页</b>：指数、自选、持仓与对话区</td>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/home-light.png" alt="首页（浅色主题）"><br><b>首页（浅色主题）</b></td>
-</tr>
-<tr>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/daily-review.png" alt="每日复盘"><br><b>每日复盘</b>：涨跌面、量能、连板高度、两融、主要指数的中长期位置</td>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/stock-overview.png" alt="个股深挖 · 概览"><br><b>个股深挖 · 概览</b>：K 线（可切复权）、财报前瞻与复盘、事件回看</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-12-12/tpo-stock.png" alt="四度空间 · 个股"><br><b>四度空间 · 个股</b>：单只股票的网格、POC、价值区域、IB，同一套算式；算式在 calc/SPEC.md，页面只摆结果</td>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-12-12/kline-indicators.png" alt="个股深挖 · 概览 K 线指标副图"><br><b>个股深挖 · 概览 · K 线指标副图（2026-12-12 重拍）</b>：可切换的 MACD / KDJ / RSI 副图与均线叠加，读数写在卡上；不是买卖信号</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/research-report.png" alt="六阶段研究报告"><br><b>六阶段研究报告</b>：正文里的数字带证据或计算编号，右侧证据附录能回查到原始数据</td>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/sectors.png" alt="产业研究"><br><b>产业研究</b>：20 个板块，每个配一组分步研究提示词</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/intel.png" alt="资讯雷达"><br><b>资讯雷达</b>：12 个行业的公开信源，近 3 天资讯</td>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/signals.png" alt="产业信号"><br><b>产业信号</b>：GPU 租金一年走势与现货价</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/holdings.png" alt="我的持仓（示例数据）"><br><b>我的持仓（示例数据）</b>：按交易流水算持仓、成本和盈亏</td>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/calendar.png" alt="事件日历"><br><b>事件日历</b>：自选和持仓的除权、财报预约，加上自己写的裁决点</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/candidates.png" alt="候选池"><br><b>候选池</b>：按条件逐只核对指数成分股，只排除、不排名</td>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/connect-ai.png" alt="接入 AI"><br><b>接入 AI</b>：第一次打开时选订阅或模型 API</td>
+<td width="50%" valign="top"><img src="assets/screenshots/2026-12-13/user-management.png" alt="管理员的用户管理界面"><br><b>用户管理</b>：创建账户、调整管理员与普通用户角色、停用与恢复账户、重置密码。</td>
+<td width="50%" valign="top"><img src="assets/screenshots/2026-12-13/shared-space.png" alt="共享空间中的示例研究记录"><br><b>共享空间</b>：主动发布研究记录或已验证报告，选择指定账户或全体用户，只读展示并支持撤回。</td>
 </tr>
 </table>
 
-</details>
+登录页也支持手机浏览器，见[手机界面](assets/screenshots/2026-12-13/login-mobile.png)。新截图的演示范围见[截图说明](assets/screenshots/2026-12-13/README.md)。
 
-截图拍摄于 2026-10-10 至 10-11（开发版，周末休市），使用单独的演示工作区，未接入 AI。持仓、自选和交易日志里的交易是为截图录入的示例数据（备注写着「示例数据」，价格取在当天真实的最高价和最低价之间），不是真实交易；AI 复盘和 AI 周报是 2026-10-10 用 Claude Code 订阅给 2026-10-09 实际写的版本，原样展示；「竞价与盘中」是旧版在 2026-09-23 交易时段存下、再从旧版导入的快照；研究报告是 2026-10-08 开发验证时跑完的一份报告；其余都是拍摄时页面取到的公开数据。市场云图、四度空间（大盘 / 个股）与概览 K 线指标副图四张拍于 2026-12-12，是部署版（读数为 2026-12-11 收盘后的公开行情），同样未接入 AI、没录私人持仓；市场云图那张裁到云图一块（[补拍说明](assets/screenshots/2026-12-12/README.md)）。截图只展示界面，不构成投资建议（[截图说明](assets/screenshots/2026-10-10/README.md)）。
+以下保留的行情截图拍摄于 2026-12-12，展示当时取到的公开市场数据，不代表当前行情：
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="assets/screenshots/2026-12-12/watch-map.png" alt="市场云图"><br><b>市场云图</b>：按行业分组展示总市值或成交额，颜色表示当日涨跌。</td>
+<td width="50%" valign="top"><img src="assets/screenshots/2026-12-12/tpo-market.png" alt="四度空间大盘视图"><br><b>四度空间 · 大盘</b>：时间价格分布、POC、价值区域与初始平衡。</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="assets/screenshots/2026-12-12/tpo-stock.png" alt="四度空间个股视图"><br><b>四度空间 · 个股</b>：用同一套确定性算式整理单只股票的分布。</td>
+<td width="50%" valign="top"><img src="assets/screenshots/2026-12-12/kline-indicators.png" alt="个股深挖的K线与指标副图"><br><b>个股深挖</b>：K 线、均线及 MACD / KDJ / RSI 指标副图；六阶段研究另保留完整证据与计算记录。</td>
+</tr>
+</table>
+
+行情截图的取数时点与展示范围见[补拍说明](assets/screenshots/2026-12-12/README.md)。已删除的旧截图不再引用。
+
 
 ## 功能
 
@@ -134,7 +94,8 @@ v2.0.0 起和 [Vibe Research](https://github.com/simonlin1212/Vibe-Research) 用
 <tr><td nowrap>我的股票</td><td nowrap>提醒</td><td>A 股交易日开盘前整理盘前提醒（隔夜外围、连板股公告与停复牌、当天新股），收盘后整理收盘摘要、自选变化和到期的判据，放进收件箱，可推到系统通知或飞书 / 企业微信 / 钉钉群</td></tr>
 <tr><td nowrap>资料库</td><td nowrap>我的研报</td><td>导入、查阅和检索自己的资料，围绕资料提问并核对原文</td></tr>
 <tr><td nowrap>资料库</td><td nowrap>研究记录</td><td>按时间回看、搜索和管理研究、回测与辩论报告</td></tr>
-<tr><td nowrap>系统配置</td><td nowrap>—</td><td>品牌字标与 logo、接入 AI：选订阅或模型 API，测试成功后全站共用；管理员还能管内测用户（发口令、撤销、提权降权），每次显式刷新记在刷新账本里；固定在侧栏底部</td></tr>
+<tr><td nowrap>资料库</td><td nowrap>共享空间</td><td>将自己的研究记录或已验证报告发布为只读快照，选择指定用户或全体用户，可随时撤回</td></tr>
+<tr><td nowrap>系统配置</td><td nowrap>—</td><td>账户与密码、接入 AI；管理员管理品牌、账户、角色、停用与恢复、密码重置和刷新账本；固定在侧栏底部</td></tr>
 </tbody>
 </table>
 
@@ -482,12 +443,12 @@ scripts/setup
 scripts/start --remote --no-open --public-url https://<平台给页面端口（默认 5940）分配的公网地址>
 ```
 
-启动后终端会打印一条带访问口令的链接（`https://…/?access=…`），用浏览器打开就能用；之后 30 天内直接打开公网地址即可。不需要 SSH，也不用连回本地电脑。后台运行、更换口令等完整步骤见 [AGENTS.md](AGENTS.md) §3。
+启动后终端会打印一条部署者专用的访问链接（`https://…/?access=…`）。部署者可用它进入工作台，在「系统配置 → 用户管理」创建账户；其他用户直接打开公网地址，用用户名和密码登录。后台运行、更换主访问口令等步骤见 [AGENTS.md](AGENTS.md) §3。
 
-- 页面、静态资源和接口的每个请求都要先过访问口令；本机 API 仍只监听回环地址。
+- 页面、静态资源和接口的每个请求都需要有效登录；本机 API 仍只监听回环地址。
 - **只用 https 公网地址**，否则页面里填的 API key 会明文传输。页面只能挂在根地址，不支持子路径。
-- 拿到链接的人能用这台电脑上的全部功能，包括你的交易日志和持仓，链接只给自己用；启动日志里也有访问口令，别外传。
-- 给朋友内测、又不想把主口令发出去：「系统配置 → 用户管理」（管理员）给每人发一条内测口令，可随时撤销、提权降权；每次显式刷新都记在刷新账本里（谁 / 哪个端点 / 成没成）。口令贴进链接（`?access=…`）或打开时的登录页都行，登录换成 cookie 后地址栏里的口令会被去掉。
+- 主访问链接代表部署者身份，可访问原管理员的数据，只由部署者保管；启动日志里的访问口令也不要外传。
+- 给其他使用者创建独立账户，分配管理员或普通用户角色。账户的数据默认隔离；需要合作时在「共享空间」主动发布内容。旧邀请口令保留为兼容入口，新增用户统一使用账户。
 - 云端电脑上通常没有你的订阅登录，在页面里用模型 API 接入即可。
 - 远程模式的页面端口不会自动换（云平台映射的是固定端口）：5940 被占用时先停掉占用它的程序，或用 `--port` 换成平台开放的端口。
 - 程序一直开着的云端电脑适合跑收盘取数和盘中快照，不会因为本机关机漏存。
@@ -542,6 +503,23 @@ Cursor：在 `~/.cursor/mcp.json`（只给某个项目用就放项目里的 `.cu
 
 - 发起研究用这台电脑的**后台默认 AI 来源**，页面「接入 AI」里的选择不算：在 `.local/config.json` 写 `provider.profile`（如 `cli-claude`），或者添加时带上环境变量，例如 `claude mcp add vibe-astock -e VRA_PROVIDER=cli-claude -- node …`、`codex mcp add vibe-astock --env VRA_PROVIDER=cli-codex -- node …`。研究会消耗所选 AI 的额度。
 - 只取数、读报告和证据不需要 AI。
+
+## 账户与数据空间
+
+远程模式使用用户名和密码登录。管理员在「系统配置 → 用户管理」创建普通用户或管理员账户，可以调整角色、停用与恢复账户、重置密码；用户在「我的账户」修改自己的密码或退出登录。最后一位有效管理员不能被停用、撤销或降级。
+
+| 内容 | 保存与访问范围 |
+|---|---|
+| 公开市场行情、数据端点快照 | 同一安装内共享，保留资料期与来源 |
+| 自选、持仓、交易日志、笔记、对话、上传资料、研究产物 | 按稳定账户 ID 隔离；新增管理员也不会自动获得其他用户的私人内容 |
+| 主动发布的研究记录或已验证报告 | 发布为只读快照，所有者选择指定账户或全体用户，可撤回 |
+| 账户、品牌、服务与定时任务设置 | 安装级配置，由管理员管理 |
+
+升级前的历史数据保留给原管理员。角色变化不会搬动私人数据，同名重建账户不会继承被撤销账户的内容。浏览器缓存也按账户分开，旧标签页不能将上一账户的数据写进新账户空间。
+
+管理员配置的共享模型通过真实对话检测后可供用户使用，服务端凭据不会交给浏览器。用户也可以在自己的浏览器账户空间配置模型 API。本机订阅使用部署者本人的 CLI 登录，不向独立用户空间开放。
+
+本机模式默认供设备所有者使用；需要多用户登录时应使用远程模式。账户隔离属于应用权限，服务器操作系统的文件所有者仍能访问磁盘原文件。
 
 ## 安全与隐私
 

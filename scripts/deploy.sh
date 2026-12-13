@@ -16,11 +16,13 @@ ROOT_DIR="${VRA_DEPLOY_REPO:-}"
 cd "$ROOT_DIR"
 
 REF=main
+LOCAL_DEPLOY=0
 FORCE=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --ref) REF="${2:?--ref 需要分支名}"; shift 2 ;;
     --force) FORCE=1; shift ;;
+    --local) LOCAL_DEPLOY=1; shift ;;
     *) echo "deploy: 不认识的参数 $1" >&2; exit 2 ;;
   esac
 done
@@ -38,8 +40,18 @@ OLD=$(git rev-parse HEAD)
 log "仓库:$PWD(当前 $(git rev-parse --short "$OLD"))"
 
 # 1) 拉最新
-git fetch --prune origin
-NEW=$(git rev-parse "origin/$REF" 2>/dev/null) || die "找不到 origin/$REF"
+if [ "$LOCAL_DEPLOY" -eq 1 ]; then
+  NEW="$OLD"
+  log "使用已检出的本地提交(不拉取或公开推送)"
+else
+  git fetch --prune origin
+  NEW=$(git rev-parse "origin/$REF" 2>/dev/null) || die "找不到 origin/$REF"
+  if [ "$NEW" != "$OLD" ] && git merge-base --is-ancestor "$NEW" "$OLD"; then
+    log "当前提交领先远端:保留已部署版本,不以旧脚本替换新脚本"
+    NEW="$OLD"
+    LOCAL_DEPLOY=1
+  fi
+fi
 PULLED=0
 STASHED=0
 if [ "$OLD" != "$NEW" ] || [ "$FORCE" -eq 1 ]; then
@@ -53,13 +65,13 @@ if [ "$OLD" != "$NEW" ] || [ "$FORCE" -eq 1 ]; then
   # bash 按 inode 握着正在跑的脚本:合并把文件换掉之后,在跑的这一份仍是旧版 ——
   # 健康探针就是不带令牌的旧版,会把活着的 API 报成死(2026-12-10 踩过一次)。
   # 合并前先比 origin 里的版本:脚本自己也变了就拷出去重执行一次,别让旧字节跑完后半程。
-  if [ "${DEPLOY_REEXEC:-0}" != 1 ] && ! git show "origin/$REF:scripts/deploy.sh" 2>/dev/null | cmp -s - "$0"; then
+  if [ "$LOCAL_DEPLOY" -ne 1 ] && [ "${DEPLOY_REEXEC:-0}" != 1 ] && ! git show "origin/$REF:scripts/deploy.sh" 2>/dev/null | cmp -s - "$0"; then
     NEXT_SELF="$(mktemp)"
     git show "origin/$REF:scripts/deploy.sh" > "$NEXT_SELF"
     log "deploy.sh 自己也被这次合并更新:用新版本重执行"
     exec env DEPLOY_REEXEC=1 VRA_DEPLOY_REPO="$PWD" bash "$NEXT_SELF" "$@"
   fi
-  git merge --ff-only "origin/$REF" || die "快进到 origin/$REF 失败(本地分叉了,手动处理)"
+  if [ "$LOCAL_DEPLOY" -ne 1 ]; then git merge --ff-only "origin/$REF" || die "快进到 origin/$REF 失败(本地分叉了,手动处理)"; fi
   PULLED=1
   log "更新:$OLD -> $(git rev-parse --short HEAD)"
 else
@@ -98,7 +110,20 @@ fi
 #      都可能把它弄丢(2026-12-12 丢过一次,页面变「未配置」)。connect_ai.py 先真实探测
 #      网关再幂等注入(标记块);模型没起就跳过不挡部署 —— 页面照常,只是 AI 显示未配置。
 #      必须在重启前跑:远程模式启动时 startup.ts 会重新打包页面,注入要赶上那一趟。
-if [ -f .runtime/connect_ai.py ]; then
+if [ -f web/src/bootstrap.ts ]; then
+  # Runtime defaults now come from an authenticated, tested server endpoint.
+  # Remove the legacy seed after stash restore; never print its content.
+  python3 - <<'PY'
+from pathlib import Path
+import re
+p = Path('web/index.html')
+s = p.read_text(encoding='utf-8')
+clean = re.sub(r'<!-- vra-qwen4-seed -->.*?</script>', '', s, flags=re.S)
+if clean != s:
+    p.write_text(clean, encoding='utf-8')
+PY
+  log "模型默认配置:使用运行时接口"
+elif [ -f .runtime/connect_ai.py ]; then
   if python3 .runtime/connect_ai.py >.runtime/connect_ai.log 2>&1; then
     log "qwen4 预配置:$(tail -1 .runtime/connect_ai.log)"
   else
@@ -135,7 +160,7 @@ else
   ok=0
   for _ in $(seq 1 15); do
     code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 3 "http://127.0.0.1:$UI_PORT/" 2>/dev/null || true)
-    if [ -n "$code" ] && [ "$code" != "000" ]; then ok=1; break; fi
+    if [ "$code" = "200" ] || [ "$code" = "401" ]; then ok=1; break; fi
     sleep 1
   done
   [ "$ok" -eq 1 ] || die "页面健康检查失败(127.0.0.1:$UI_PORT/,等了 15s)"

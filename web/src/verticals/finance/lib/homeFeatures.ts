@@ -39,5 +39,6 @@ export const HOME_FEATURE_GROUPS = [
   { title: "资料库", detail: "把研究积累留在自己手里", features: [
     { to: "/my-reports", title: "我的研报", detail: "导入、查阅和分析研究资料" },
     { to: "/notes", title: "研究记录", detail: "沉淀观点、问题与研究笔记" },
+    { to: "/shared", title: "共享空间", detail: "发布研究快照，阅读其他用户与你共享的内容" },
   ] },
 ] as const;

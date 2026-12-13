@@ -66,10 +66,11 @@ test("acct.* cookie:格式 acct.<base64url(username)>.<hex hmac>;错密钥 / 错
   const value = issueAccountCookieValue(KEY, "alice", WHEN);
   assert.ok(value.startsWith(ACCOUNT_COOKIE_PREFIX));
   const parts = value.slice(ACCOUNT_COOKIE_PREFIX.length).split(".");
-  assert.equal(parts.length, 2, "值里就两段:用户名段与签名段(字符集 cookie 安全)");
+  assert.equal(parts.length, 3, "用户名、签名过期时间、签名三段");
   assert.equal(parts[0], Buffer.from("alice").toString("base64url"));
-  assert.match(parts[1]!, /^[0-9a-f]{64}$/);
-  assert.deepEqual(parseAccountCookieValue(value), { username: "alice", mac: parts[1] });
+  assert.match(parts[2]!, /^[0-9a-f]{64}$/);
+  assert.deepEqual(parseAccountCookieValue(value), { username: "alice", expiresAt: Number(parts[1]), mac: parts[2] });
+  assert.equal(verifyAccountCookieValue(KEY, value, WHEN, Date.now() + 31 * 86400000), false, "服务器拒绝过期 cookie 重放");
   assert.equal(verifyAccountCookieValue(KEY, value, WHEN), true);
   assert.equal(verifyAccountCookieValue("j".repeat(43), value, WHEN), false, "密钥不对(换过主口令)");
   assert.equal(verifyAccountCookieValue(KEY, value, "2026-12-12T01:00:00.000Z"), false, "created_at 变了(同名重建)");
@@ -159,7 +160,7 @@ test("HTTP /access/account-login:对的用户名密码 → acct.* cookie;错密�
     assert.equal(r.status, 200);
     assert.deepEqual(await r.json(), { ok: true, actor: "alice", role: "admin" });
     const sc = String(r.headers.get("set-cookie"));
-    assert.match(sc, new RegExp(`^${ACCESS_COOKIE}=acct\\.[A-Za-z0-9_-]+\\.[0-9a-f]{64};`), "cookie 值是 acct.* 格式");
+    assert.match(sc, new RegExp(`^${ACCESS_COOKIE}=acct\\.[A-Za-z0-9_-]+\\.[0-9]{10,11}\\.[0-9a-f]{64};`), "cookie 值是 acct.* 格式");
     assert.match(sc, /HttpOnly/);
     assert.match(sc, /SameSite=Lax/);
     assert.match(sc, /Max-Age=\d+/);

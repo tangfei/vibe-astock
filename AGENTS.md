@@ -31,10 +31,10 @@ v1.x 是另一套 Python 程序,v2.0.0 起换成现在的代码(本 fork 移除�
 
 - **仓库**:个人 fork `tangfei/vibe-astock`(上游 `simonlin1212/vibe-astock`,remote 名 `upstream`),提交都推 `origin`;两份 `brand.ts`(编排器 / web)必须同值,合上游时保留本 fork 的值。
 - **生产入口 = spark**:`/home/admin/projects/vibe-astock`,systemd 用户服务 `vibe-astock.service` + `vibe-astock-qwen.service`(页面 5940 / API 8770 / qwen 网关 18771),`linger=yes` 开机自起;本机开发在 `C:\projects\vibe-astock`(Windows)。
-- **远程模式 + 公网分享**(2026-12-13 起):页面 `--remote`(登录门:访问口令 + 用户名 / 密码双表单),5940 绑 0.0.0.0、API 8770 只听回环;外部用户走 **Tailscale Funnel** `https://spark.tail2e0da1.ts.net/`(`--public-url`,cookie 带 Secure)。**分享用 member 账户**(用户管理页,一人一个可撤销),不给访问口令链接(主凭据);**数据不隔离** —— member 看得到整机台账(自选 / 持仓 / 交易日志)并用这台机器的模型。
-- **自托管模型 = qwen4**:`vibe-astock-qwen.service` = `.runtime/qwen_gateway.py`(127.0.0.1:18771 → `qwen4-basalt.service`,Qwen4-35B-A3B,端口 30000)。页面浏览器预配置由 `.runtime/connect_ai.py` 注入:标记块 `<!-- vra-qwen4-seed -->`、**seed 不带 baseURL**(网关地址在 `.local/providers/selfhosted.json` 模板里,模板自带地址不过远程模式那道 SSRF 闸);`scripts/deploy.sh` 步骤 4.5 自愈钩子重启前幂等跑它(模型没起就跳过、不挡部署)。`.runtime/` 与 `.local/` 都 git-ignored。
-- **页面账户**:`admin`(管理员)+ member;cookie `acct.*` = 用户名 + HMAC(键 = 主访问口令)。`admin` 是弱口令(与 spark sudo 同值)—— **对外分享前换强口令**(字面只在 fork-maintenance.md)。
-- **部署**:本地 commit → `push origin main` → `ssh spark` 跑 `scripts/deploy.sh`(PATH 里带 `.runtime/node-*/bin`)。它自己 fetch + merge + stash(**不预 pull**),自愈钩子重注入 qwen4 预配置,页面健康探针认任何 HTTP 响应即活(远程模式未带凭据 GET / 回 401 登录页 = 门在站岗)。API 令牌 `T=$(tr -d "\n" < .local/api.token)` 内联读、**绝不 echo**;部署日志与访问链接含令牌,别外传。
+- **用户与远程模式**:页面 `--remote` 使用正式账户登录页,5940 绑 0.0.0.0、API 8770 只听回环;外部入口仍是 **Tailscale Funnel** `https://spark.tail2e0da1.ts.net/`(`--public-url`,cookie 带 Secure)。管理员管理账户、角色、停用/恢复和密码;普通用户使用独立账户。私人台账、资料和研究按稳定账户 ID 隔离;公共行情共享;研究记录/已验证报告可主动发布只读快照并撤回。原管理员保留历史数据,新增管理员不自动获得他人私有数据。
+- **自托管模型 = qwen4**:`vibe-astock-qwen.service` = `.runtime/qwen_gateway.py`(127.0.0.1:18771 → `qwen4-basalt.service`,Qwen4-35B-A3B,端口 30000)。浏览器通过已鉴权 `/runtime-default` 在真实探针通过后启用共享模型,凭据留在服务端;网关地址仍在 `.local/providers/selfhosted.json`。不再依赖修改 `web/index.html` 注入配置,部署会清理旧 seed 标记块。`.runtime/` 与 `.local/` 都 git-ignored。
+- **页面账户**:admin / member;cookie `acct.*` 包含签名到期时间,账户会话版本随密码/角色/状态变化及退出而轮换。最后一位有效管理员不能被停用、撤销或降级。口令不得记入仓库或文档。
+- **部署**:常规为本地 commit → 隐私检查通过后 `push origin main` → spark `scripts/deploy.sh`(**不预 pull**,PATH 带 `.runtime/node-*/bin`)。`--local` 可部署 SSH 私下传入且已检出的审核提交;该模式须事先构建或加 `--force`。当前完整历史含既有口令引用,未经单独授权不重写历史、不新增公开 push。页面探针只接受 200 或登录页 401;API 探针须带 Bearer,令牌内联读且绝不 echo。
 - **改代码前跑门禁**(§5);**Windows 验证基线**(orchestrator 失败 41–51 浮动全是环境限制、web 516、pytest / mypy)见 fork-maintenance.md,别当代码问题修。
 
 ## 2. 帮使用者部署
@@ -177,7 +177,7 @@ Python 用安装时建的虚拟环境；mypy 的安装与约定见 [`docs/develo
 - 浏览器 API key 只保存在当前浏览器 `localStorage`,随请求交给本机后端;不得写入仓库、后端配置、运行账本、日志、文档或测试夹具。
 - provider 模板存在不等于已接通;接入探针通过也不等于所有业务已验收 —— 只有在实际业务页面跑通的通道才能在对应范围标为已验证。
   未接入时允许浏览栏目,不自动跳转设置。
-- 代码审计与发版前审计一律用 Opus 5,在干净上下文里做只读复审;先审一轮,具体发现修复后复验受影响范围。
+- 代码审计与发版前审计使用当前会话的模型,不固定模型品牌或版本;在独立、干净上下文里做只读复审,先审一轮,具体发现修复后复验受影响范围。不得把模型别名当作实际模型已验证的证据。
 
 ### 6.4 公开口径
 

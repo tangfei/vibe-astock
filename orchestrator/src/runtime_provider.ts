@@ -13,6 +13,7 @@
  *    用户以为在用自己选的模型,账单和产出却来自别处,而且不会有任何提示。
  */
 import { createHash } from "node:crypto";
+import { installationDataRoot } from "./data_scope.ts";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -108,6 +109,13 @@ export function resolveRuntimeProvider(
   repoRoot: string, dataRoot: string, llm: LlmOverride, baseEnv: NodeJS.ProcessEnv = process.env,
 ): ResolvedRuntimeProvider {
   const id = String(llm.provider ?? "").trim();
+  if (id === "installation-default") {
+    const root = installationDataRoot(dataRoot);
+    const selected = defaultLlm(repoRoot, root, baseEnv);
+    if (selected.provider === id) throw new RuntimeProviderError("bad_provider", "安装默认来源不能引用自身");
+    if (isCliProvider(selected.provider) && root !== path.resolve(dataRoot)) throw new RuntimeProviderError("subscription_owner_only", "独立用户空间不能使用部署者的本机订阅");
+    return resolveRuntimeProvider(repoRoot, root, selected, baseEnv);
+  }
   if (!id) throw new RuntimeProviderError("bad_provider", "没有指定 AI 来源");
   // 停用的 id(v1 的 openai = 产品内置 Codex 的订阅登录)直接报错指路,不按同名模板解析成按量 API
   const renamed = renamedProviderHint(id);
@@ -115,6 +123,7 @@ export function resolveRuntimeProvider(
 
   // ① 本机订阅 Agent:走用户自己的登录态,免 key;模型由登录态决定,界面上的模型名不转发
   if (isCliProvider(id)) {
+    if (installationDataRoot(dataRoot) !== path.resolve(dataRoot)) throw new RuntimeProviderError("subscription_owner_only", "独立用户空间请使用共享模型或自己的模型 API，本机订阅仅供部署者使用");
     if (Object.hasOwn(LOCAL_AGENT_BY_PROVIDER, id)) {
       return { runtime: "local-agent", agent: LOCAL_AGENT_BY_PROVIDER[id as keyof typeof LOCAL_AGENT_BY_PROVIDER], env: baseEnv };
     }

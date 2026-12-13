@@ -53,6 +53,7 @@ const isCli = (p: string): boolean => p.startsWith("cli-");
  */
 function isUsable(c: LlmConfig): boolean {
   if (!c.provider) return false;
+  if (c.provider === "installation-default") return Boolean(c.model.trim());
   if (isCli(c.provider)) return true;                                   // 订阅档：免 key，模型由登录态定
   if (c.provider === "openai-compatible" || c.provider === "custom") {
     return Boolean(c.baseURL && c.apiKey && c.model.trim());            // 自填端点：端点 + key + 模型名都必给，产品不替你猜模型

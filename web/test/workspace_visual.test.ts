@@ -16,7 +16,7 @@ test("侧栏两级：一级栏目固定顺序、二级收进组里、系统配�
   assert.deepEqual(NAV_SECTIONS.map((s) => s.label), ["首页", "盯盘", "复盘", "交易日志", "产业资讯", "产业研究", "研究工具", "我的股票", "资料库", "系统配置"]);
   assert.deepEqual(NAV_SECTIONS.map((s) => s.pages.map((p) => p.label)), [
     ["首页"], ["实时动态", "竞价与盘中", "市场云图"], ["情绪复盘", "每日复盘"], ["交易日志"], ["资讯雷达", "产业信号"], [], ["个股深挖", "多空辩论", "回测", "候选池", "策略筛选", "量化研究", "四度空间"],
-    ["自选与持仓", "事件日历", "提醒"], ["我的研报", "研究记录"], ["系统配置"],
+    ["自选与持仓", "事件日历", "提醒"], ["我的研报", "研究记录", "共享空间"], ["系统配置"],
   ]);
   assert.deepEqual(NAV_SECTIONS.filter((s) => s.pinned).map((s) => s.label), ["系统配置"]);
   assert.match(layout, /\{MAIN_SECTIONS\.map\(renderSection\)\}[\s\S]*?\{PINNED_SECTIONS\.map\(renderSection\)\}/, "系统配置在导航下面单独一块，不随导航滚动");

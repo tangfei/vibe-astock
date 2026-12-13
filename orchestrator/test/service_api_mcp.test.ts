@@ -529,9 +529,12 @@ test("service:startResearch 立即返回相对路径;子进程最小环境(resea
   assert.equal(r.log, "logs/svc-test-1.log");
   noAbs(r, ctx);
   assert.ok(fs.existsSync(path.join(ctx.dataRoot, r.log)));
+  await waitUntil(() => Boolean(researchStatus(ctx, r.run_id).finished_at));
   // 港股 / 美股已有完整必需取数链(报价 / 资料 / 按公告日筛过的财务 / 一致预期),可以启动
   for (const [symbol, market] of [["00700", "HK"], ["NVDA", "US"]] as const) {
-    assert.equal(startResearch(ctx, { symbol, market, no_agent: true, run_id: `svc-${market}` }).run_id, `svc-${market}`);
+    const started = startResearch(ctx, { symbol, market, no_agent: true, run_id: `svc-${market}` });
+    assert.equal(started.run_id, `svc-${market}`);
+    await waitUntil(() => Boolean(researchStatus(ctx, started.run_id).finished_at));
   }
   // 守卫本身仍在:把非 A 股端点全部停用 → 计划里一个必需取数都没有 → 拒绝空跑
   const ctxEmpty = fakeCtx();

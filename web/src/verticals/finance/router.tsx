@@ -53,6 +53,7 @@ export const router = createBrowserRouter([
       { path: "/debate", lazy: async () => ({ Component: (await import("@/pages/Debate")).DebatePage }) },
       { path: "/my-reports", lazy: async () => ({ Component: (await import("@/pages/MyReports")).MyReports }) },
       { path: "/notes", lazy: async () => ({ Component: (await import("@/pages/Notes")).Notes }) },
+      { path: "/shared", lazy: async () => ({ Component: (await import("@/pages/SharedSpace")).SharedSpace }) },
       { path: "/inbox", lazy: async () => ({ Component: (await import("@/pages/Inbox")).Inbox }) },
       { path: "/settings", element: <Settings /> },
       // 旧地址保留兼容（收藏的书签、旧提醒里的链接）：自选和持仓并成「自选与持仓」。

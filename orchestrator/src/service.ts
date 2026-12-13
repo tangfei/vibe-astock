@@ -6,7 +6,7 @@
  */
 import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
-import { readResearchControl, removeResearchControl, reserveResearch, updateResearchControl, requestResearchCancellation, researchDecision, ResearchControlError, type ResearchControl } from "./research_control.ts";
+import { readResearchControl, removeResearchControl, reserveResearch, updateResearchControl, requestResearchCancellation, researchDecision, ResearchControlError, assertResearchCapacity, bindResearchPid, type ResearchControl } from "./research_control.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,7 +26,7 @@ import { DirectTransportError, chatCompletion } from "./engines/direct_transport
 import { REQUEST_LLM_META_VAR, RUNTIME_KEY_VAR, assertExecutionMode, defaultLlm, requestLlmMeta, resolveDirectProvider, resolveRuntimeProvider, resolveSelectedRuntime, runtimeSourceFingerprint, RuntimeProviderError, templateMatrix, type LlmOverride, type DefaultSourceOptions } from "./runtime_provider.ts";
 import { DebateError, MAX_DEBATE_MESSAGE, DEBATE_TURN_TIMEOUT_MS, advanceDebate, startDebate, type DebateState } from "./debate.ts";
 import { IngestError, MAX_TOTAL_BYTES, ingestFiles as ingestFilesCore, type IngestFileInput, type IngestResult } from "./ingest.ts";
-import { LedgerError, checkRecord as checkLedgerRecord, insertRecords as insertLedgerRecords, kinds as ledgerKindDefs, labels as ledgerLabelDefs, listRecordsChecked, listRecords as listRecordsOf, removeRecord as removeLedgerRecord, replaceRecords as replaceLedgerRecords, upsertRecord as upsertLedgerRecord, type LedgerIssue, type LedgerRecord } from "./ledger.ts";
+import { LedgerError, withLock, checkRecord as checkLedgerRecord, insertRecords as insertLedgerRecords, kinds as ledgerKindDefs, labels as ledgerLabelDefs, listRecordsChecked, listRecords as listRecordsOf, removeRecord as removeLedgerRecord, replaceRecords as replaceLedgerRecords, upsertRecord as upsertLedgerRecord, type LedgerIssue, type LedgerRecord } from "./ledger.ts";
 import { recallKnowledge, type KnowledgeRecall } from "./knowledge.ts";
 import { loadProductConfig } from "./productConfig.ts";
 import { apiCapabilityOf, apiVerificationOf, loadProviderProfile, withOutputSchema } from "./providers.ts";
@@ -43,6 +43,7 @@ import { CredentialError, authEnvValue, savedCredential } from "./saved_credenti
 import { runMetrics, type RunMetrics } from "./run_compare.ts";
 import { AuditError, appendAudit, checkHead, formatHead, ledgerSeal, registerAudit, verifyAudit, type AuditInput, type AuditReport, type AuditSnapshot, type HeadCheck } from "./audit_chain.ts";
 import { PRODUCT_NAME } from "./brand.ts";
+import { installationDataRoot } from "./data_scope.ts";
 
 export { redact } from "./service_redact.ts";
 
@@ -326,7 +327,8 @@ async function runFetchEndpoint(
   // 端点自己声明的缓存上限(秒)。**调用方放宽不了** —— 它是数据本身的性质:
   // 产出里含"按此刻算出来"的字段时,缓存住就会被永久冻结(上午算的状态晚上还在读)。
   const epMaxAge = typeof ep.cache_max_age_sec === "number" ? ep.cache_max_age_sec * 1000 : null;
-  const hit = await readSnapshot<FetchResult>(ctx, snapKey);
+  const cacheCtx = { dataRoot: installationDataRoot(ctx.dataRoot) };
+  const hit = await readSnapshot<FetchResult>(cacheCtx, snapKey);
   if (snapshotUsable(hit, consistency, epMaxAge)) {
     return { ...(hit as NonNullable<typeof hit>).payload, cached: true, fetched_at: (hit as NonNullable<typeof hit>).fetched_at };
   }
@@ -366,7 +368,7 @@ async function runFetchEndpoint(
     const result: FetchResult = { envelope, exit_code: p.status, out_dir: rel(ctx, outDir), duration_ms: dur, stderr_tail: redact(p.stderr || "", 300), cached: false, fetched_at: nowIso() };
     // 🔴 只有"真取到了"才写快照。判据取信封自己的 status 与证据条数 ——
     //    `failed` 或一条证据都没有,就是这次没取到,别让它变成用户下次打开看到的东西。
-    const snap = await writeSnapshot(ctx, snapKey, { endpoint: ep.id, symbol }, result, (r) => {
+    const snap = await writeSnapshot(cacheCtx, snapKey, { endpoint: ep.id, symbol }, result, (r) => {
       const env = r.envelope as { status?: unknown; evidence?: unknown };
       return r.exit_code === 0 && env.status !== "failed" && Array.isArray(env.evidence) && env.evidence.length > 0;
     });
@@ -572,11 +574,14 @@ export function startResearch(ctx: ServiceContext, req: { symbol: string; compan
   const out = fs.openSync(log, fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_CREAT | NOFOLLOW_FLAG, 0o600);
   let control: ReturnType<typeof reserveResearch> | undefined;
   try {
+    return withLock(path.join(installationDataRoot(ctx.dataRoot), "research-capacity"), () => {
+    assertResearchCapacity(ctx.dataRoot);
     if (fs.existsSync(runDir) && fs.readdirSync(runDir).length) throw new ServiceError("run_exists", "研究编号已使用，请创建新的研究");
     control = reserveResearch(ctx.dataRoot, runId);
     fs.mkdirSync(runDir, { recursive: true });
     childEnv.VRA_RESEARCH_CONTROL_TOKEN = control.token;
     const child = spawn(ctx.node, argv, { cwd: ctx.repoRoot, detached: true, windowsHide: true, stdio: ["ignore", out, out], env: childEnv });
+    bindResearchPid(ctx.dataRoot, runId, control.token, child.pid);
     const failed = () => {
       try { updateResearchControl(ctx.dataRoot, runId, control!.token, "failed"); }
       catch (e) { console.error(`[research] 无法记录进程退出:${redact(String(e), 160)}`); }
@@ -585,6 +590,7 @@ export function startResearch(ctx: ServiceContext, req: { symbol: string; compan
     child.once("close", failed);
     child.unref();
     return { run_id: runId, run_dir: rel(ctx, runDir), log: rel(ctx, log), pid: child.pid };
+    });
   } catch (e) {
     if (control) updateResearchControl(ctx.dataRoot, runId, control.token, "failed");
     if (e instanceof ResearchControlError) throw new ServiceError(e.code, e.message);

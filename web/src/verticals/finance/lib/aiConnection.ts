@@ -15,6 +15,7 @@ export function aiDotClass(runtime: AiRuntimeRead): string {
 }
 
 const SOURCE_LABELS: Record<string, string> = {
+  "installation-default": "共享模型",
   "cli-codex": "Codex订阅版", "cli-claude": "Claude订阅", "cli-codebuddy": "WorkBuddy CLI",
   deepseek: "DeepSeek API", mimo: "MiMo API", "openai-api": "OpenAI API", silicon: "硅基流动 API",
   minimax: "MiniMax API", openrouter: "OpenRouter API", groq: "Groq API", together: "Together API",

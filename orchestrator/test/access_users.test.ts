@@ -214,9 +214,9 @@ test("HTTP /access/me:无头直连 = owner/admin;门附头 = 名字与角色", a
   const { ctx, cleanup } = tmpCtx();
   t.after(cleanup);
   await withServer(ctx, async (base) => {
-    assert.deepEqual(await (await fetch(`${base}/access/me`, { headers: auth() })).json(), { actor: "owner", role: "admin" });
+    assert.deepEqual(await (await fetch(`${base}/access/me`, { headers: auth() })).json(), { actor: "owner", role: "admin", spaceId: "owner", legacy: true });
     const me = await fetch(`${base}/access/me`, { headers: auth({ "x-vra-actor": encodeURIComponent("小明"), "x-vra-role": "member" }) });
-    assert.deepEqual(await me.json(), { actor: "小明", role: "member" });
+    assert.deepEqual(await me.json(), { actor: "owner", role: "admin", spaceId: "owner", legacy: true }, "显示头不能替代已验证身份");
   });
 });
 

@@ -72,6 +72,7 @@ export const NAV_SECTIONS: NavSection[] = [
   { label: "资料库", icon: "Library", pages: [
     { to: "/my-reports", label: "我的研报", icon: "FileText" },
     { to: "/notes", label: "研究记录", icon: "NotebookPen" },
+    { to: "/shared", label: "共享空间", icon: "Library" },
   ] },
   { label: "系统配置", icon: "Settings", pages: [{ to: "/settings", label: "系统配置", icon: "Settings" }], pinned: true },
 ];

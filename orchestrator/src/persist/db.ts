@@ -19,6 +19,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { privateStoreSchema } from "../data_scope.ts";
 
 export interface Migration {
   version: number;
@@ -78,6 +79,16 @@ export const MIGRATIONS: Migration[] = [
             created_at    TEXT NOT NULL
           );`,
   },
+  { version: 5, sql: `ALTER TABLE page_accounts ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0;` },
+  { version: 6, sql: `CREATE TABLE IF NOT EXISTS shared_items (
+      id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, owner_name TEXT NOT NULL,
+      title TEXT NOT NULL, body TEXT NOT NULL, audience TEXT NOT NULL, created_at TEXT NOT NULL
+    );` },
+  { version: 7, sql: `INSERT INTO settings (key,value,updated_at)
+      SELECT 'system.legacy-account', id, created_at FROM page_accounts WHERE role = 'admin'
+      ORDER BY CASE WHEN username = 'admin' THEN 0 ELSE 1 END, created_at LIMIT 1
+      ON CONFLICT(key) DO NOTHING;` },
+  { version: 8, sql: `ALTER TABLE page_accounts ADD COLUMN session_version TEXT NOT NULL DEFAULT '';` },
 ];
 
 const SCHEMA_MIGRATIONS_SQL = `CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -86,7 +97,12 @@ const SCHEMA_MIGRATIONS_SQL = `CREATE TABLE IF NOT EXISTS schema_migrations (
           )`;
 
 /** 打开并跑完迁移的后端实例:入口都是异步的(PG 天生异步;SQLite 侧把同步调用包成 Promise) */
-interface Store {
+interface QueryStore {
+  rows(sql: string, params?: unknown[]): Promise<Record<string, unknown>[]>;
+  run(sql: string, params?: unknown[]): Promise<void>;
+}
+interface Store extends QueryStore {
+  accountTransaction<T>(fn: (store: QueryStore) => Promise<T>): Promise<T>;
   all(): Promise<Record<string, string>>;
   get(key: string): Promise<string | null>;
   set(key: string, value: string): Promise<void>;
@@ -134,7 +150,22 @@ function openSqliteStore(dataRoot: string): Store {
       throw e;
     }
   }
+  let accountTail = Promise.resolve();
   return {
+    async accountTransaction(fn) {
+      const task = accountTail.then(async () => {
+        db.exec("BEGIN IMMEDIATE");
+        try {
+          const result = await fn({
+            async rows(sql, params = []) { return db.prepare(sql).all(...params as never[]) as Record<string, unknown>[]; },
+            async run(sql, params = []) { db.prepare(sql).run(...params as never[]); },
+          });
+          db.exec("COMMIT"); return result;
+        } catch (e) { db.exec("ROLLBACK"); throw e; }
+      });
+      accountTail = task.then(() => {}, () => {});
+      return task;
+    },
     async all() {
       const out: Record<string, string> = {};
       for (const r of db.prepare("SELECT key, value FROM settings").all() as { key: string; value: string }[]) out[r.key] = r.value;
@@ -164,10 +195,14 @@ function openSqliteStore(dataRoot: string): Store {
 
 // ---- PostgreSQL 后端(VRA_PG_URL 设了才用)----
 
-async function openPgStore(url: string): Promise<Store> {
+async function openPgStore(url: string, schema: string | null = null): Promise<Store> {
   // 懒加载:没配 VRA_PG_URL 的部署(本机、spark、免安装包)不会加载 pg 驱动
   const { Pool } = await import("pg");
-  const pool = new Pool({ connectionString: url });
+  if (schema) {
+    const setup = new Pool({ connectionString: url });
+    try { await setup.query(`CREATE SCHEMA IF NOT EXISTS "${schema}"`); } finally { await setup.end(); }
+  }
+  const pool = new Pool({ connectionString: url, ...(schema ? { options: `-c search_path=${schema}` } : {}) });
   try {
     await pool.query(SCHEMA_MIGRATIONS_SQL);
     const { rows } = await pool.query<{ version: number | string }>("SELECT version FROM schema_migrations");
@@ -192,6 +227,19 @@ async function openPgStore(url: string): Promise<Store> {
     throw e;
   }
   return {
+    async accountTransaction(fn) {
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        await client.query("LOCK TABLE page_accounts IN SHARE ROW EXCLUSIVE MODE");
+        const result = await fn({
+          async rows(sql, params = []) { return (await client.query(pgSql(sql), params)).rows as Record<string, unknown>[]; },
+          async run(sql, params = []) { await client.query(pgSql(sql), params); },
+        });
+        await client.query("COMMIT"); return result;
+      } catch (e) { await client.query("ROLLBACK").catch(() => {}); throw e; }
+      finally { client.release(); }
+    },
     async all() {
       const { rows } = await pool.query<{ key: string; value: string }>("SELECT key, value FROM settings");
       const out: Record<string, string> = {};
@@ -225,10 +273,11 @@ async function openPgStore(url: string): Promise<Store> {
 /** 打开(或复用)存储并跑迁移;后端选择每次打开时读 VRA_PG_URL(改了变量重启进程即切) */
 export async function openStore(ctx: { dataRoot: string }): Promise<Store> {
   const pg = pgUrl();
-  const key = pg ? `pg:${pg}` : `sqlite:${path.join(ctx.dataRoot, "state.db")}`;
+  const schema = privateStoreSchema(ctx.dataRoot);
+  const key = pg ? `pg:${pg}:${schema ?? "public"}` : `sqlite:${path.join(ctx.dataRoot, "state.db")}`;
   let hit = stores.get(key);
   if (!hit) {
-    hit = pg ? openPgStore(pg) : (async (): Promise<Store> => openSqliteStore(ctx.dataRoot))();
+    hit = pg ? openPgStore(pg, schema) : (async (): Promise<Store> => openSqliteStore(ctx.dataRoot))();
     stores.set(key, hit);
   }
   const store = await hit.catch((e: unknown) => {
@@ -242,7 +291,7 @@ export async function openStore(ctx: { dataRoot: string }): Promise<Store> {
 /** 关掉并丢缓存(测试重开库用;生产一路复用连接) */
 export async function closeStore(ctx: { dataRoot: string }): Promise<void> {
   const pg = pgUrl();
-  const key = pg ? `pg:${pg}` : `sqlite:${path.join(ctx.dataRoot, "state.db")}`;
+  const key = pg ? `pg:${pg}:${privateStoreSchema(ctx.dataRoot) ?? "public"}` : `sqlite:${path.join(ctx.dataRoot, "state.db")}`;
   const hit = stores.get(key);
   stores.delete(key);
   if (hit) {

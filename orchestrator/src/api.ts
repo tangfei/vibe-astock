@@ -42,7 +42,11 @@ import { ACCESS_COOKIE, API_COOKIE, API_PORT, PRODUCT_NAME } from "./brand.ts";
 import { ensureAccessToken, isValidAccessToken } from "./access_token.ts";
 import { ACCOUNT_COOKIE_PREFIX, issueAccountCookieValue } from "./account_cookie.ts";
 import { createBetaUser, listBetaUsers, listRefreshLog, loginRateLimited, logRefresh, revokeBetaUser, setBetaUserRole, verifyAccessToken } from "./persist/access_users.ts";
-import { ACCOUNT_PASSWORD_MAX, ACCOUNT_PASSWORD_MIN, ACCOUNT_USERNAME_RE, checkPageAccountPassword, createPageAccount, findPageAccountByUsername, listPageAccounts, resolveAccountCookie, revokePageAccount } from "./persist/page_accounts.ts";
+import { ACCOUNT_PASSWORD_MAX, ACCOUNT_PASSWORD_MIN, ACCOUNT_USERNAME_RE, checkPageAccountPassword, createPageAccount, findPageAccountByUsername, listPageAccounts, resolveAccountCookie, revokePageAccount, updatePageAccount } from "./persist/page_accounts.ts";
+import { userSpace, type UserIdentity } from "./user_space.ts";
+import { listShared, publishShared, revokeShared } from "./sharing.ts";
+import { kinds as registeredKinds } from "./ledger.ts";
+import { resolveRuntimeProvider } from "./runtime_provider.ts";
 
 function send(res: http.ServerResponse, code: number, body: unknown, type = "application/json; charset=utf-8", htmlCsp = HTML_CSP): void {
   const data = typeof body === "string" ? body : JSON.stringify(body);
@@ -235,10 +239,16 @@ async function withRequestAbort<T>(
   }
 }
 
-export function createApiServer(ctx: ServiceContext, opts: { token: string; cookieLogin?: boolean }): http.Server {
+export function createApiServer(installationCtx: ServiceContext, opts: { token: string; cookieLogin?: boolean }): http.Server {
   if (!opts.token || opts.token.length < 16) throw new Error("API token 必须 ≥ 16 字符(默认随机生成并写入 .local/api.token)");
   const cookieLogin = opts.cookieLogin !== false;  // 非本机绑定(明文 HTTP)时由 main 关闭:cookie 会被网络观察者截获
+  let defaultRuntime: { at: number; promise: Promise<{ provider: string; model: string }> } | null = null;
+  const activeRequests = new Map<string, number>();
+  let activeTotal = 0;
   return http.createServer(async (req, res) => {
+    let ctx = installationCtx;
+    let identity: UserIdentity = { id: "owner", actor: "owner", role: "admin", legacy: true };
+    let privateCtx = installationCtx;
     try {
       const url = new URL(req.url ?? "/", "http://localhost");
       const cs = crossSiteReject(req);
@@ -259,6 +269,39 @@ export function createApiServer(ctx: ServiceContext, opts: { token: string; cook
         cookieOk = access !== null && (await resolveAccountCookie(ctx, access)) !== null;
       }
       if (!bearerOk && !cookieOk) return send(res, 401, { error: "unauthorized" });
+      const remote = req.headers["x-vra-remote"] === "1";
+      const access = remote ? String(req.headers["x-vra-access-cookie"] ?? "") : (!bearerOk ? accessCookieValue(req) : null);
+      const publicLogin = req.method === "POST" && ["/access/account-login", "/access/login", "/access/verify"].includes(url.pathname);
+      if (!publicLogin && access) {
+        if (access.startsWith(ACCOUNT_COOKIE_PREFIX)) {
+          const account = await resolveAccountCookie(installationCtx, access);
+          if (!account) return send(res, 401, { error: "unauthorized", message: "登录已失效，请重新登录" });
+          const space = await userSpace(installationCtx, account.username);
+          identity = space.identity; privateCtx = space.ctx;
+        } else {
+          const v = await verifyAccessToken(installationCtx, access);
+          if (!v.ok) return send(res, 401, { error: "unauthorized" });
+          if (access !== ensureAccessToken(installationCtx.repoRoot).token) {
+            const id = crypto.createHash("sha256").update(access).digest("hex").slice(0, 16);
+            identity = { id, actor: v.actor!, role: v.role!, legacy: false };
+            privateCtx = { ...installationCtx, dataRoot: safePath(installationCtx, "users", id) };
+          }
+        }
+      } else if (remote && !publicLogin) return send(res, 401, { error: "unauthorized" });
+      // Never trust a caller's display headers as a source of authority.
+      if (remote || !bearerOk) { req.headers["x-vra-actor"] = encodeURIComponent(identity.actor); req.headers["x-vra-role"] = identity.role; }
+      const expectedSpace = req.headers["x-vra-space-id"];
+      if (expectedSpace !== undefined && expectedSpace !== identity.id) return send(res, 409, { error: "account_changed", message: "登录账户已变化，请刷新页面后继续" });
+      const modelRequest = req.method === "POST" && (/^\/(chat|tasks|research|debate|guided-tool)(\/|$)/.test(url.pathname) || ["/llm-probe", "/import", "/translate-headlines"].includes(url.pathname));
+      if (modelRequest && !url.pathname.endsWith("/cancel")) {
+        const count = activeRequests.get(identity.id) ?? 0;
+        if (count >= 2 || activeTotal >= 4) { res.setHeader("Retry-After", "5"); return send(res, 429, { error: "busy", message: "当前处理中的任务较多，请稍后重试" }); }
+        activeRequests.set(identity.id, count + 1); activeTotal++;
+        let released = false;
+        const release = () => { if (released) return; released = true; activeTotal--; const n = (activeRequests.get(identity.id) ?? 1) - 1; if (n) activeRequests.set(identity.id, n); else activeRequests.delete(identity.id); };
+        res.once("finish", release); res.once("close", release);
+      }
+      if (url.pathname.startsWith("/ui") || url.pathname.startsWith("/runs")) ctx = privateCtx;
       if (req.method === "GET" && url.pathname === "/ui") return send(res, 200, uiIndex(ctx), "text/html; charset=utf-8", UI_CSP);
       if (req.method === "GET" && /^\/ui\/runs\/[^/]+$/.test(url.pathname)) { const t = uiRun(ctx, decodeURIComponent(url.pathname.split("/")[3])); return t === null ? send(res, 404, { error: "no such run" }) : send(res, 200, t, "text/html; charset=utf-8", UI_CSP); }
       const parts = url.pathname.split("/").filter(Boolean);
@@ -296,6 +339,7 @@ export function createApiServer(ctx: ServiceContext, opts: { token: string; cook
         const username = typeof b.username === "string" ? b.username.trim() : "";
         const password = typeof b.password === "string" ? b.password : "";
         if (!username || !password) return send(res, 400, { ok: false, error: "bad_credentials", message: "用户名和密码都要填" });
+        if (!ACCOUNT_USERNAME_RE.test(username) || password.length > ACCOUNT_PASSWORD_MAX) return send(res, 401, { ok: false, error: "bad_credentials", message: "用户名或密码不对" });
         const account = await checkPageAccountPassword(ctx, username, password);
         if (!account) return send(res, 401, { ok: false, error: "bad_credentials", message: "用户名或密码不对" });
         // 签名密钥 = 主访问口令(与门、邀请口令同源):读不出主口令就不发 cookie —— 发了门也验不过
@@ -305,18 +349,65 @@ export function createApiServer(ctx: ServiceContext, opts: { token: string; cook
         const secure = requestIsHttps(req);
         res.writeHead(200, {
           "Content-Type": "application/json; charset=utf-8", ...SECURITY_HEADERS,
-          "Set-Cookie": `${ACCESS_COOKIE}=${issueAccountCookieValue(master, account.username, account.created_at)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${ACCESS_COOKIE_MAX_AGE_SECONDS}${secure ? "; Secure" : ""}`,
+          "Set-Cookie": `${ACCESS_COOKIE}=${issueAccountCookieValue(master, account.username, account.session_stamp)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${ACCESS_COOKIE_MAX_AGE_SECONDS}${secure ? "; Secure" : ""}`,
         });
         res.end(JSON.stringify({ ok: true, actor: account.username, role: account.role }));
         return undefined;
       }
       // ---- 我是谁:设置页据此决定显不显示用户管理(门 / 代理附头;直连按部署者本人算) ----
       if (req.method === "GET" && url.pathname === "/access/me") {
-        return send(res, 200, { actor: actorOf(req), role: roleOf(req) });
+        return send(res, 200, { actor: identity.actor, role: identity.role, spaceId: identity.id, legacy: identity.legacy });
+      }
+      if (req.method === "GET" && url.pathname === "/access/directory") return send(res, 200, { accounts: (await listPageAccounts(installationCtx)).filter((a) => !a.disabled).map(({ id, username }) => ({ id, username })) });
+      if (url.pathname === "/sharing" && req.method === "GET") return send(res, 200, { items: await listShared(installationCtx, identity) });
+      if (url.pathname === "/sharing" && req.method === "POST") {
+        const b = await readBody(req);
+        let title = "", body = "";
+        if (typeof b.run_id === "string") {
+          const report = getReport(privateCtx, b.run_id);
+          if (report.availability !== "ready" || !report.report) return send(res, 400, { error: "not_ready", message: "只能共享已通过校验的报告" });
+          title = b.run_id; body = report.report;
+        } else if (typeof b.kind === "string" && typeof b.id === "string") {
+          const def = registeredKinds()[b.kind];
+          if (!def || def.hiddenFromAssistant) return send(res, 403, { error: "private_content", message: "这类私有记录不能共享" });
+          const records = ledgerList(privateCtx, b.kind)[b.kind] ?? [];
+          const record = records.find((r) => r.id === b.id);
+          if (!record || typeof record.body !== "string" || typeof record.title !== "string") return send(res, 400, { error: "bad_source", message: "请选择有标题和正文的记录" });
+          title = record.title; body = record.body;
+        } else return send(res, 400, { error: "bad_source", message: "请选择自己的记录或报告" });
+        try { return send(res, 200, { item: await publishShared(installationCtx, identity, { title, body, audience: b.audience as string[] }) }); }
+        catch (e) { return send(res, 400, { error: "bad_share", message: e instanceof Error ? e.message : "共享失败" }); }
+      }
+      if (parts[0] === "sharing" && parts.length === 3 && parts[2] === "revoke" && req.method === "POST") {
+        try { await revokeShared(installationCtx, identity, parts[1]!); return send(res, 200, { ok: true }); }
+        catch (e) { return send(res, 403, { error: "forbidden", message: e instanceof Error ? e.message : "撤回失败" }); }
+      }
+      if (req.method === "POST" && url.pathname === "/access/logout") {
+        if (identity.id !== "owner" && /^[a-f0-9]{16}$/.test(identity.id)) {
+          const account = await findPageAccountByUsername(installationCtx, identity.actor);
+          if (account && account.id === identity.id) await updatePageAccount(installationCtx, account.id, {});
+        }
+        res.setHeader("Set-Cookie", `${ACCESS_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${requestIsHttps(req) ? "; Secure" : ""}`);
+        return send(res, 200, { ok: true });
+      }
+      if (req.method === "POST" && url.pathname === "/access/password") {
+        const b = await readBody(req);
+        if (identity.id === "owner" || typeof b.currentPassword !== "string" || typeof b.password !== "string") return send(res, 400, { error: "bad_request", message: "请使用账户登录后填写当前密码和新密码" });
+        const account = await checkPageAccountPassword(installationCtx, identity.actor, b.currentPassword);
+        if (!account) return send(res, 403, { error: "bad_credentials", message: "当前密码不正确" });
+        await updatePageAccount(installationCtx, account.id, { password: b.password });
+        return send(res, 200, { ok: true });
       }
       // ---- 内测用户管理 / 刷新账本:只对管理员开放(部署者本人,或被他提权的内测用户) ----
       // actor / role 由页面服务器的代理从门的结果附上;远程模式下普通朋友带的是自己的名字与 member,这里 403
       const adminOnly = () => roleOf(req) === "admin" ? null : send(res, 403, { error: "admin_only", message: "用户管理与刷新账本只对管理员开放" });
+      if (parts[0] === "access" && parts[1] === "accounts" && parts[3] === "update" && parts.length === 4 && req.method === "POST") {
+        const denied = adminOnly(); if (denied !== null) return denied;
+        const b = await readBody(req);
+        try { await updatePageAccount(installationCtx, parts[2]!, b as never); }
+        catch (e) { return send(res, 400, { error: "bad_account_update", message: e instanceof Error ? e.message : "更新失败" }); }
+        return send(res, 200, { ok: true });
+      }
       if (url.pathname === "/access/users") {
         const denied = adminOnly(); if (denied !== null) return denied;
         if (req.method === "GET") return send(res, 200, { users: await listBetaUsers(ctx) });
@@ -366,6 +457,22 @@ export function createApiServer(ctx: ServiceContext, opts: { token: string; cook
         return send(res, 200, { rows: await listRefreshLog(ctx, q.limit ? Number(q.limit) : undefined) });
       }
       if (req.method === "GET" && url.pathname === "/health") return send(res, 200, { ok: true, version: productVersion() });
+      if (req.method === "GET" && url.pathname === "/runtime-default") {
+        if (!defaultRuntime || Date.now() - defaultRuntime.at > 60000) {
+          const promise = (async () => {
+            const runtime = resolveRuntimeProvider(installationCtx.repoRoot, installationCtx.dataRoot, { provider: "installation-default" });
+            if (runtime.runtime !== "api") throw new Error("安装默认来源不是模型 API");
+            await llmProbe(installationCtx, { llm: { provider: "installation-default" } }, AbortSignal.timeout(30000));
+            return { provider: "installation-default", model: runtime.api.model };
+          })();
+          defaultRuntime = { at: Date.now(), promise };
+        }
+        try { return send(res, 200, { source: await defaultRuntime.promise }); }
+        catch { defaultRuntime = null; return send(res, 503, { error: "default_unavailable", message: "默认模型暂时不可用，可在系统配置中重新检测" }); }
+      }
+      if (identity.role !== "admin" && ((url.pathname.startsWith("/settings") && req.method !== "GET") || url.pathname === "/local-agents/codebuddy/path" || (url.pathname === "/view/branding" && req.method !== "GET") || url.pathname.startsWith("/notify/"))) return send(res, 403, { error: "admin_only", message: "系统配置仅管理员可修改" });
+      // Installation administration above; every content route below uses the private context.
+      if (!["/settings", "/product", "/local-agents", "/view/branding"].includes(url.pathname) && !url.pathname.startsWith("/settings/") && !url.pathname.startsWith("/local-agents/") && !(identity.role === "admin" && (url.pathname === "/notify" || url.pathname.startsWith("/notify/")))) ctx = privateCtx;
       // 安装级设置(persist/db.ts:默认 SQLite state.db,设了 VRA_PG_URL 切 PostgreSQL;schema_migrations 迁移):GET 读全量、PUT 写单键;鉴权同其余路由
       if (req.method === "GET" && url.pathname === "/settings") return send(res, 200, await allSettings(ctx));
       const settingKey = /^\/settings\/([a-z][a-z0-9_.-]{0,63})$/.exec(url.pathname);
@@ -625,6 +732,7 @@ export function createApiServer(ctx: ServiceContext, opts: { token: string; cook
     } catch (e) {
       if (e instanceof URIError) return send(res, 400, { error: "bad_path", message: "网址编码无效，请从栏目入口重新打开" });
       if (e instanceof ServiceError) {
+        if (e.code === "research_capacity") { res.setHeader("Retry-After", "5"); return send(res, 429, { error: e.code, message: e.message }); }
         // 🔴 请求体过大要回 **413**,不能混在 400 里。
         //    上一版注释写着"照常回一个 413",代码却走统一的 400 —— 又一次**声称与代码不符**
         //    (自己的测试只断言了 error 码、没断言状态码,所以放过去了)。

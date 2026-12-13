@@ -9,6 +9,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { installationDataRoot } from "./data_scope.ts";
 
 import AjvModule from "ajv";
 import { NOFOLLOW_FLAG } from "./fsutil.ts";
@@ -247,7 +248,8 @@ export function loadProviderProfile(
   const renamed = renamedProviderHint(id);
   if (renamed) throw new Error(renamed);  // 数据根里留着 v1 复制的同名覆盖模板也不读
   const { product, user } = providersDirs(repoRoot, dataRoot);
-  for (const [dir, root, label] of [[user, dataRoot, "用户 provider"], [product, repoRoot, "产品 provider"]] as const) {
+  const installation = installationDataRoot(dataRoot);
+  for (const [dir, root, label] of [[user, dataRoot, "用户 provider"], [path.join(installation, "providers"), installation, "安装 provider"], [product, repoRoot, "产品 provider"]] as const) {
     const raw0 = readProfileJson(dir, id, root, label);
     if (raw0 === MISSING) continue;
     let raw = raw0;
@@ -275,7 +277,8 @@ function safeDir(dir: string, root: string): boolean {
 export function listProviderIds(repoRoot: string, dataRoot: string): string[] {
   const { product, user } = providersDirs(repoRoot, dataRoot);
   const ids = new Set<string>();
-  for (const [dir, root] of [[product, repoRoot], [user, dataRoot]] as const)
+  const installation = installationDataRoot(dataRoot);
+  for (const [dir, root] of [[product, repoRoot], [path.join(installation, "providers"), installation], [user, dataRoot]] as const)
     if (safeDir(dir, root)) for (const f of fs.readdirSync(dir)) if (f.endsWith(".json") && PROVIDER_ID_RE.test(f.slice(0, -5)) && !renamedProviderHint(f.slice(0, -5))) ids.add(f.slice(0, -5));
   return [...ids].sort();
 }

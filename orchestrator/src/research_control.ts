@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { NOFOLLOW_FLAG, writeJson } from "./fsutil.ts";
+import { installationDataRoot } from "./data_scope.ts";
 
 export class ResearchControlError extends Error {
   readonly code: string;
@@ -15,6 +16,38 @@ export interface ResearchControl {
   token: string;
   state: "starting" | "running" | "complete" | "incomplete" | "stale" | "failed" | "cancelled";
   finished_at: string | null;
+  pid?: number;
+}
+/** Liveness only; persisted PIDs are never used to send termination signals. */
+export function bindResearchPid(dataRoot: string, runId: string, token: string, pid: number | undefined): void {
+  const record = readResearchControl(dataRoot, runId);
+  if (!record || record.token !== token) throw new ResearchControlError("control_mismatch", "运行身份不匹配");
+  if (pid !== undefined) writeJson(controlPath(dataRoot, runId, "owner.json"), { ...record, pid });
+}
+
+export function assertResearchCapacity(dataRoot: string): void {
+  const installation = installationDataRoot(dataRoot);
+  const users = path.join(installation, "users");
+  if (fs.existsSync(users) && fs.lstatSync(users).isSymbolicLink()) throw new ResearchControlError("path_symlink", "用户空间目录包含链接");
+  const roots = [installation, ...(fs.existsSync(users) ? fs.readdirSync(users, { withFileTypes: true }).filter((d) => d.isDirectory() && /^[a-f0-9]{16}$/.test(d.name)).map((d) => path.join(users, d.name)) : [])];
+  let total = 0, own = 0;
+  for (const root of roots) {
+    const dir = path.dirname(controlPath(root, "capacity"));
+    if (!fs.existsSync(dir)) continue;
+    for (const run of fs.readdirSync(dir)) {
+      if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(run)) continue;
+      const record = readResearchControl(root, run);
+      if (!record || record.finished_at) continue;
+      if (record.pid && Number.isInteger(record.pid) && record.pid > 0) {
+        try { process.kill(record.pid, 0); }
+        catch (e) { if ((e as NodeJS.ErrnoException).code === "ESRCH") { updateResearchControl(root, run, record.token, "stale"); continue; } }
+      } else if (Date.now() - fs.statSync(controlPath(root, run, "owner.json")).mtimeMs > 60000) {
+        updateResearchControl(root, run, record.token, "stale"); continue;
+      }
+      total++; if (path.resolve(root) === path.resolve(dataRoot)) own++;
+    }
+  }
+  if (own >= 2 || total >= 4) throw new ResearchControlError("research_capacity", "进行中的研究已达上限，请等待完成或取消后再试");
 }
 export function isResearchCancellation(error: unknown, signal?: AbortSignal): boolean {
   return signal?.aborted === true && error === signal.reason && !(error instanceof ResearchControlError);

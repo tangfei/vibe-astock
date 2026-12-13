@@ -40,10 +40,11 @@ export interface AccessUsersPanelProps {
   accountsLoading: boolean;
   onAddAccount: (username: string, password: string, role: AccessRole) => void;
   onRevokeAccount: (id: string) => void;
+  onUpdateAccount?: (id: string, patch: { role?: AccessRole; disabled?: boolean; password?: string }) => void;
 }
 
 export function AccessUsersPanel({ me, users, loading, error, rows, newToken, busy, onAdd, onRevoke, onSetRole, onCloseToken, onRefresh,
-  accounts, accountsLoading, onAddAccount, onRevokeAccount }: AccessUsersPanelProps) {
+  accounts, accountsLoading, onAddAccount, onRevokeAccount, onUpdateAccount }: AccessUsersPanelProps) {
   const [name, setName] = useState("");
   const [role, setRole] = useState<AccessRole>("member");
   /** 撤销按两次才生效(和删流水一个规矩):第一次变成「再按一次撤销」 */
@@ -52,6 +53,8 @@ export function AccessUsersPanel({ me, users, loading, error, rows, newToken, bu
   const [acctPass, setAcctPass] = useState("");
   const [acctRole, setAcctRole] = useState<AccessRole>("member");
   const [confirmRevokeAcct, setConfirmRevokeAcct] = useState<string | null>(null);
+  const [resetId, setResetId] = useState<string | null>(null);
+  const [resetPassword, setResetPassword] = useState("");
 
   const submit = () => {
     const n = name.trim();
@@ -75,6 +78,8 @@ export function AccessUsersPanel({ me, users, loading, error, rows, newToken, bu
           当前身份:{me.actor} · {roleLabel(me.role)}
         </span>
       </div>
+      <p className="mb-4 text-xs leading-relaxed text-muted-foreground">每位用户拥有独立的数据空间；管理员管理账户、权限与系统配置。</p>
+      <details className="mb-4"><summary className="cursor-pointer text-xs text-muted-foreground">兼容旧邀请口令</summary>
       <p className="mb-4 text-xs leading-relaxed text-muted-foreground">
         给内测朋友起个名字、生成邀请口令,对方贴进登录页(或完整链接里 <span className="font-mono">access=</span> 后面)就能进门。
         普通用户能用全部功能、管不了用户;管理员可以加人、撤销、提权降权、看刷新账本。
@@ -186,15 +191,15 @@ export function AccessUsersPanel({ me, users, loading, error, rows, newToken, bu
         </div>
       )}
 
-      {/* 页面账户:用户名 + 密码登录登录页(2026-12-12 起);密码只存哈希,撤销 = 删行,cookie 随之失效 */}
+      </details>
+      {/* 账户管理 */}
       <div className="mt-6 border-t border-border/60 pt-4">
         <div className="mb-1 flex items-center gap-2">
           <KeyRound className="h-4 w-4 text-primary" />
           <h4 className="text-sm font-semibold">页面账户</h4>
         </div>
         <p className="mb-3 text-xs leading-relaxed text-muted-foreground">
-          用用户名 + 密码登录登录页 —— 给自己或信得过的人。密码只存哈希,名单里看不到;
-          撤销后这个账户的 cookie 最多 30 秒内失效(门的验证缓存窗口)。
+          用户名与密码用于登录。停用后保留数据，恢复后可继续使用；撤销账户不会将其数据交给同名新账户。
         </p>
         <div className="mb-3 flex flex-wrap items-end gap-2">
           <div>
@@ -240,7 +245,7 @@ export function AccessUsersPanel({ me, users, loading, error, rows, newToken, bu
               <tbody>
                 {accounts.map((a) => (
                   <tr key={a.id} className="border-t border-border/40">
-                    <td className="py-2 pr-3 font-mono">{a.username}</td>
+                    <td className="py-2 pr-3 font-mono">{a.username}{a.disabled && <span className="ml-2 text-xs text-destructive">已停用</span>}</td>
                     <td className="py-2 pr-3">
                       <span className={a.role === "admin" ? "rounded bg-primary/15 px-1.5 py-0.5 text-[11px] text-primary" : "rounded bg-muted/60 px-1.5 py-0.5 text-[11px] text-muted-foreground"}>
                         {roleLabel(a.role)}
@@ -248,6 +253,11 @@ export function AccessUsersPanel({ me, users, loading, error, rows, newToken, bu
                     </td>
                     <td className="py-2 pr-3 text-xs text-muted-foreground">{fmtWhen(a.created_at)}</td>
                     <td className="py-2 text-right">
+                      {onUpdateAccount && <span className="mr-2 inline-flex flex-wrap gap-2">
+                        <button disabled={busy} className={BTN_GHOST} onClick={() => onUpdateAccount(a.id, { role: a.role === "admin" ? "member" : "admin" })}>{a.role === "admin" ? "降为普通用户" : "提为管理员"}</button>
+                        <button disabled={busy} className={BTN_GHOST} onClick={() => onUpdateAccount(a.id, { disabled: !a.disabled })}>{a.disabled ? "恢复账户" : "停用账户"}</button>
+                        <button disabled={busy} className={BTN_GHOST} onClick={() => { setResetId(a.id); setResetPassword(""); }}>重置密码</button>
+                      </span>}
                       <button onClick={() => { if (confirmRevokeAcct === a.id) { setConfirmRevokeAcct(null); onRevokeAccount(a.id); } else setConfirmRevokeAcct(a.id); }}
                         disabled={busy}
                         className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs text-destructive ring-1 ring-destructive/30 hover:bg-destructive/10 disabled:opacity-60 ${confirmRevokeAcct === a.id ? "bg-destructive/10" : ""}`}>
@@ -260,6 +270,10 @@ export function AccessUsersPanel({ me, users, loading, error, rows, newToken, bu
             </table>
           </div>
         )}
+        {resetId && <form className="mt-3 flex flex-wrap items-end gap-2 rounded-lg border border-border p-3" onSubmit={(e) => { e.preventDefault(); if (resetPassword.length >= 8) { onUpdateAccount?.(resetId, { password: resetPassword }); setResetPassword(""); setResetId(null); } }}>
+          <label className="text-xs">为 {accounts.find((a) => a.id === resetId)?.username} 设置新密码<input className="ml-2 rounded border border-border bg-background p-2" aria-label="重置后的新密码" type="password" minLength={8} maxLength={128} required autoComplete="new-password" value={resetPassword} onChange={(e) => setResetPassword(e.target.value)} /></label>
+          <button disabled={busy} className={BTN_GHOST} type="submit">确认重置</button><button type="button" className={BTN_GHOST} onClick={() => { setResetId(null); setResetPassword(""); }}>取消</button>
+        </form>}
       </div>
 
       {/* 刷新账本:谁在什么时候真取了数(读快照不算) */}
@@ -342,6 +356,7 @@ export function AccessUsersCard({ me }: { me: AccessMe }) {
       accountsLoading={accounts === null && !error}
       onAddAccount={(u, p, r) => void run(() => backend.accessAddAccount(u, p, r).then(() => undefined))}
       onRevokeAccount={(id) => void run(() => backend.accessRevokeAccount(id).then(() => undefined))}
+      onUpdateAccount={(id, patch) => void run(() => backend.updateAccount(id, patch).then(() => undefined))}
     />
   );
 }

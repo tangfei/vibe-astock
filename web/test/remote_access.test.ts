@@ -280,12 +280,12 @@ test("远程访问:没口令什么都拿不到(给登录页);分享链接换 Htt
     const page = await raw(port, { path: "/" });
     assert.equal(page.status, 401);
     assert.match(String(page.headers["content-type"]), /text\/html/);
-    assert.match(page.body, /需要访问链接/);
+    assert.match(page.body, /登录工作台/);
     assert.match(page.body, /vra-login/, "登录页:贴口令换 cookie,不只是「去要链接」");
     assert.match(page.body, /\/api\/access\/login/);
     assert.match(page.body, /vra-account-login/, "登录页:用户名 + 密码分支");
     assert.match(page.body, /\/api\/access\/account-login/);
-    assert.match(page.body, /vra-switch/, "两个表单一点切换");
+    assert.match(page.body, /<details><summary>其他登录方式<\/summary>/, "账户登录为主入口，兼容口令折叠展示");
     assert.doesNotMatch(page.body, /remote-ok/);
     assert.equal((await raw(port, { path: "/index.html" })).status, 401);
     const api = await raw(port, { path: "/api/health" });

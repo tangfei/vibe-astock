@@ -9,6 +9,28 @@ permissions:
   contents: read
 
 jobs:
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: vra_test
+          POSTGRES_PASSWORD: ci_fixture_password
+          POSTGRES_DB: vra_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U vra_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      VRA_PG_TEST_URL: postgres://vra_test:ci_fixture_password@127.0.0.1:5432/vra_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --prefix orchestrator
+      - run: node --test --test-concurrency=1 orchestrator/test/settings_db.test.ts orchestrator/test/user_space.test.ts
   test:
     defaults:
       run:

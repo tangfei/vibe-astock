@@ -28,14 +28,15 @@ const SCRYPT_KEYLEN = 64;
 const SCRYPT_SALT_BYTES = 16;
 
 /** 账户的公开形状:不带密码哈希(列表、cookie 验证、响应都只给这些) */
-export interface PageAccountRow { id: string; username: string; role: AccessRole; created_at: string }
+export interface PageAccountRow { id: string; username: string; role: AccessRole; created_at: string; disabled?: boolean }
 /** 内部形状:带哈希(只有 checkPageAccountPassword 的比对用) */
-interface PageAccountRecord extends PageAccountRow { password_hash: string }
+interface PageAccountRecord extends PageAccountRow { password_hash: string; session_version: string }
+const sessionStamp = (r: PageAccountRecord): string => r.session_version ? `${r.created_at}:${r.session_version}` : r.created_at;
 
 const newId = (): string => randomBytes(8).toString("hex");
 const isoNow = (): string => new Date().toISOString();
 const roleOfRow = (v: unknown): AccessRole => v === "admin" ? "admin" : "member";
-const publicOf = (r: PageAccountRecord): PageAccountRow => ({ id: r.id, username: r.username, role: r.role, created_at: r.created_at });
+const publicOf = (r: PageAccountRecord): PageAccountRow => ({ id: r.id, username: r.username, role: r.role, created_at: r.created_at, ...(r.disabled ? { disabled: true } : {}) });
 
 /** 哈希:`scrypt$<盐hex>$<哈希hex>` —— 盐在串里,验证时重算;不存明文 */
 export function hashPassword(password: string): string {
@@ -56,16 +57,16 @@ export function verifyPassword(password: string, stored: string): boolean {
 const DUMMY_HASH = hashPassword(randomBytes(16).toString("hex"));
 
 export async function findPageAccountByUsername(ctx: Ctx, username: string): Promise<PageAccountRecord | null> {
-  const rows = await (await openStore(ctx)).rows("SELECT id, username, password_hash, role, created_at FROM page_accounts WHERE username = ?", [username]);
+  const rows = await (await openStore(ctx)).rows("SELECT id, username, password_hash, role, created_at, disabled, session_version FROM page_accounts WHERE username = ?", [username]);
   const r = rows[0];
   if (!r) return null;
-  return { id: String(r.id), username: String(r.username), password_hash: String(r.password_hash), role: roleOfRow(r.role), created_at: String(r.created_at) };
+  return { id: String(r.id), username: String(r.username), password_hash: String(r.password_hash), role: roleOfRow(r.role), created_at: String(r.created_at), disabled: Number(r.disabled) === 1, session_version: String(r.session_version ?? "") };
 }
 
 /** 建账户:校验在路由层已做过一道,这里再挡一次(防御);重复用户名拒(表上有 UNIQUE 兜底竞态) */
 export async function createPageAccount(ctx: Ctx, username: string, password: string, role: AccessRole = "member"): Promise<PageAccountRow> {
   const name = username.trim();
-  if (!ACCOUNT_USERNAME_RE.test(name)) throw new Error("用户名要 1–40 位,只能用字母、数字、_ . -");
+  if (!ACCOUNT_USERNAME_RE.test(name) || name === "owner") throw new Error("用户名要 1–40 位，owner 为系统保留名称");
   if (password.length < ACCOUNT_PASSWORD_MIN || password.length > ACCOUNT_PASSWORD_MAX) throw new Error(`密码要 ${ACCOUNT_PASSWORD_MIN}–${ACCOUNT_PASSWORD_MAX} 位`);
   if (role !== "admin" && role !== "member") throw new Error("角色只能是 admin 或 member");
   if (await findPageAccountByUsername(ctx, name)) throw new Error("这个用户名已经存在");
@@ -75,33 +76,36 @@ export async function createPageAccount(ctx: Ctx, username: string, password: st
     "INSERT INTO page_accounts (id, username, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?)",
     [id, name, hashPassword(password), role, now],
   );
+  if (role === "admin") await (await openStore(ctx)).run("INSERT INTO settings (key,value,updated_at) VALUES (?,?,?) ON CONFLICT(key) DO NOTHING", ["system.legacy-account", id, now]);
   return { id, username: name, role, created_at: now };
 }
 
 /** 名单:不带密码哈希(库里也只有哈希) */
 export async function listPageAccounts(ctx: Ctx): Promise<PageAccountRow[]> {
-  const rows = await (await openStore(ctx)).rows("SELECT id, username, role, created_at FROM page_accounts ORDER BY created_at");
-  return rows.map((r) => ({ id: String(r.id), username: String(r.username), role: roleOfRow(r.role), created_at: String(r.created_at) }));
+  const rows = await (await openStore(ctx)).rows("SELECT id, username, role, created_at, disabled FROM page_accounts ORDER BY created_at");
+  return rows.map((r) => ({ id: String(r.id), username: String(r.username), role: roleOfRow(r.role), created_at: String(r.created_at), ...(Number(r.disabled) === 1 ? { disabled: true } : {}) }));
 }
 
 /** 撤销 = 删行:签了 created_at 的 cookie 对不上(行没了 / 同名重建的行 created_at 变了),随之失效 */
 export async function revokePageAccount(ctx: Ctx, id: string): Promise<boolean> {
-  const store = await openStore(ctx);
+  return (await openStore(ctx)).accountTransaction(async (store) => {
   const hit = await store.rows("SELECT id FROM page_accounts WHERE id = ?", [id]);
   if (!hit.length) return false;
-  await store.run("DELETE FROM page_accounts WHERE id = ?", [id]);
+  await store.run("DELETE FROM page_accounts WHERE id = ? AND (role <> 'admin' OR disabled = 1 OR (SELECT COUNT(*) FROM page_accounts WHERE role = 'admin' AND disabled = 0) > 1)", [id]);
+  if ((await store.rows("SELECT id FROM page_accounts WHERE id = ?", [id])).length) throw new Error("不能撤销最后一位有效管理员");
   return true;
+  });
 }
 
 /** 登录时验用户名 + 密码:过了回公开形状;不过回 null(用户名不存在也陪跑一遍 scrypt) */
-export async function checkPageAccountPassword(ctx: Ctx, username: string, password: string): Promise<PageAccountRow | null> {
+export async function checkPageAccountPassword(ctx: Ctx, username: string, password: string): Promise<(PageAccountRow & { session_stamp: string }) | null> {
   const row = await findPageAccountByUsername(ctx, username.trim());
   if (!row) {
     verifyPassword(password, DUMMY_HASH);
     return null;
   }
-  if (!verifyPassword(password, row.password_hash)) return null;
-  return publicOf(row);
+  if (!verifyPassword(password, row.password_hash) || row.disabled) return null;
+  return { ...publicOf(row), session_stamp: sessionStamp(row) };
 }
 
 /**
@@ -115,6 +119,25 @@ export async function resolveAccountCookie(ctx: Ctx, value: string): Promise<Pag
   let key = "";
   try { key = ensureAccessToken(ctx.repoRoot).token; } catch { return null; }
   const row = await findPageAccountByUsername(ctx, parsed.username);
-  if (!row) return null;
-  return verifyAccountCookieValue(key, value, row.created_at) ? publicOf(row) : null;
+  if (!row || row.disabled) return null;
+  return verifyAccountCookieValue(key, value, sessionStamp(row)) ? publicOf(row) : null;
+}
+
+export async function updatePageAccount(ctx: Ctx, id: string, patch: { role?: AccessRole; disabled?: boolean; password?: string }): Promise<void> {
+  return (await openStore(ctx)).accountTransaction(async (store) => {
+  const row = (await store.rows("SELECT id, role, disabled FROM page_accounts WHERE id = ?", [id]))[0];
+  if (!row) throw new Error("账户不存在");
+  if (patch.role !== undefined && patch.role !== "admin" && patch.role !== "member") throw new Error("角色无效");
+  if (patch.disabled !== undefined && typeof patch.disabled !== "boolean") throw new Error("状态无效");
+  if (patch.password !== undefined && (patch.password.length < ACCOUNT_PASSWORD_MIN || patch.password.length > ACCOUNT_PASSWORD_MAX)) throw new Error("密码要 8–128 位");
+  const role = patch.role ?? String(row.role);
+  const disabled = patch.disabled === undefined ? Number(row.disabled) : patch.disabled ? 1 : 0;
+  const fields = ["role = ?", "disabled = ?", "session_version = ?"];
+  const values: unknown[] = [role, disabled, newId()];
+  if (patch.password !== undefined) { fields.push("password_hash = ?"); values.push(hashPassword(patch.password)); }
+  values.push(id, role, disabled);
+  await store.run(`UPDATE page_accounts SET ${fields.join(", ")} WHERE id = ? AND (role <> 'admin' OR disabled = 1 OR (? = 'admin' AND ? = 0) OR (SELECT COUNT(*) FROM page_accounts WHERE role = 'admin' AND disabled = 0) > 1)`, values);
+  const after = (await store.rows("SELECT role, disabled FROM page_accounts WHERE id = ?", [id]))[0];
+  if (after?.role !== role || Number(after?.disabled) !== disabled) throw new Error("不能停用或降级最后一位有效管理员");
+  });
 }
