@@ -88,6 +88,18 @@ if [ "$STASHED" -eq 1 ]; then
   if git stash pop >/dev/null 2>&1; then log "stash 已还原"; else log "stash pop 有冲突:看 git status 与 git stash list"; fi
 fi
 
+# 4.5) qwen4 浏览器预配置自愈:spark 的 web/index.html 注入块是未提交改动,stash/pop 或合并
+#      都可能把它弄丢(2026-12-12 丢过一次,页面变「未配置」)。connect_ai.py 先真实探测
+#      网关再幂等注入(标记块);模型没起就跳过不挡部署 —— 页面照常,只是 AI 显示未配置。
+#      必须在重启前跑:远程模式启动时 startup.ts 会重新打包页面,注入要赶上那一趟。
+if [ -f .runtime/connect_ai.py ]; then
+  if python3 .runtime/connect_ai.py >.runtime/connect_ai.log 2>&1; then
+    log "qwen4 预配置:$(tail -1 .runtime/connect_ai.log)"
+  else
+    log "qwen4 预配置跳过(不挡部署):$(tail -1 .runtime/connect_ai.log)"
+  fi
+fi
+
 # 5) 重启服务
 if [ "${SKIP_RESTART:-0}" -eq 1 ]; then
   log "SKIP_RESTART=1:不重启"
