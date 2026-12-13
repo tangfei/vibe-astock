@@ -30,7 +30,8 @@ ARG_KINDS = {
     "chip_distribution": {"klines": "sequence_or_source", "grid_size": "integer", "decay": "number", "min_points": "integer"},
     "earnings_reaction": {"klines": "sequence_or_source", "events": "sequence", "lookback": "integer"},
     "earnings_surprise": {"actual": "number", "estimate": "number", "low": "number", "high": "number", "unit": "string"},
-    "tpo_profile": {"bars": "sequence", "unit": "string", "bucket": "number", "max_rows": "integer", "va_pct": "number", "ib_minutes": "integer", "hvn_factor": "number", "lvn_factor": "number"},
+    "tpo_profile": {"bars": "sequence", "unit": "string", "bucket": "number", "max_rows": "integer", "va_pct": "number", "ib_minutes": "integer", "hvn_factor": "number", "lvn_factor": "number", "period": "string"},
+    "conditional_up_rate": {"bars": "sequence", "lookback": "integer", "min_samples": "integer"},
 }
 
 

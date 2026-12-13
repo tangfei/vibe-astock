@@ -69,6 +69,7 @@ FUNCTIONS: Dict[str, Callable[..., dict]] = {
     "earnings_reaction": earnings.earnings_reaction,
     "earnings_surprise": earnings.earnings_surprise,
     "tpo_profile": tpo.tpo_profile,
+    "conditional_up_rate": tpo.conditional_up_rate,
 }
 REF_PATTERNS = {"evidence": re.compile(r"^ev-[0-9a-f]{6,}$"), "calculation": re.compile(r"^calc-[0-9a-f]{6,}$")}
 

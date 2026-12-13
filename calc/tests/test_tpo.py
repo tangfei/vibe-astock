@@ -278,3 +278,65 @@ def test_cli_tpo_profile():
     assert rc4 == 2 and out4["output"]["status"] == "not_meaningful"
     rc5, out5 = _cli("tpo_profile", "--args", json.dumps({"bars": [], "unit": "元"}))
     assert rc5 == 3 and out5["output"]["status"] == "error"
+
+def _day_rows(closes):
+    from datetime import date, timedelta
+
+    d0 = date(2026, 1, 5)
+    return [
+        {"date": (d0 + timedelta(days=i)).isoformat(), "open": c, "high": c + 1.0,
+         "low": max(c - 1.0, 0.01), "close": c}
+        for i, c in enumerate(closes)
+    ]
+
+
+def test_conditional_up_rate_three_up_hit_rate():
+    closes = [float(5 + i) for i in range(15)]  # 严格上行
+    bars = _day_rows(closes)
+    out = tpo.conditional_up_rate(bars, min_samples=10)
+    assert out["status"] == "ok"
+    conds = {c["key"]: c for c in out["details"]["conditions"]}
+    three = conds["three_up"]
+    assert three["state"] is True
+    assert three["samples"] == 11  # t=3..13(t=14 没有次日)
+    assert three["up_rate"] == 1.0
+    assert three["up_count"] == 11
+    assert conds["above_ma20"]["state"] is False and conds["above_ma20"]["samples"] == 0
+    assert conds["above_ma20"]["up_rate"] is None
+    assert conds["upper_third"]["state"] is False  # 收盘在区间正中
+    out2 = tpo.conditional_up_rate(bars, min_samples=12)
+    conds2 = {c["key"]: c for c in out2["details"]["conditions"]}
+    assert conds2["three_up"]["up_rate"] is None and conds2["three_up"]["samples"] == 11
+
+
+def test_conditional_up_rate_sorts_and_rejects():
+    bars = _day_rows([float(5 + i) for i in range(15)])
+    a = tpo.conditional_up_rate(bars, min_samples=10)
+    b = tpo.conditional_up_rate(list(reversed(bars)), min_samples=10)
+    assert a["details"]["conditions"] == b["details"]["conditions"]
+    assert tpo.conditional_up_rate(bars + [dict(bars[-1])])["status"] == "error"
+    bad = _day_rows([5.0] * 6)
+    bad[0]["close"] = 0
+    assert tpo.conditional_up_rate(bad)["status"] == "error"
+    assert tpo.conditional_up_rate(_day_rows([5.0, 6.0, 7.0, 8.0]))["status"] == "not_meaningful"
+
+
+def test_tpo_multi_period_day():
+    bars = [
+        {"time": "2026-01-05", "high": 10.5, "low": 9.5},
+        {"time": "2026-01-06", "high": 11.0, "low": 10.0},
+        {"time": "2026-01-07", "high": 10.8, "low": 9.8},
+        {"time": "2026-01-08", "high": 11.2, "low": 10.2},
+    ]
+    out = tpo.tpo_profile(bars, "元", period="day")
+    assert out["status"] == "ok"
+    det = out["details"]
+    assert det["params"]["period"] == "day"
+    assert det["ib"]["basis"] == "first_bar"
+    assert det["ib"]["high"] == 10.5 and det["ib"]["low"] == 9.5
+    assert det["columns"][0]["time"] == "2026-01-05"
+    assert det["columns"][3]["letter"] == "D"
+    assert tpo.tpo_profile(bars, "元")["status"] == "error"  # intraday 档跨日
+    assert tpo.tpo_profile(bars, "元", period="quarter")["status"] == "error"
+    out2 = tpo.tpo_profile(list(reversed(bars)), "元", period="week")
+    assert out2["status"] == "ok" and out2["details"]["columns"][0]["time"] == "2026-01-05"

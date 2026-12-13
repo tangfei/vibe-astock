@@ -91,13 +91,13 @@
 
 调用方:编排器 `earnings_brief` 视图。A 股定期报告的披露日是公告的正式日期(晚上发的记作次日),按 before_open 传;港美股按 Yahoo 发布时刻换算交易所当地时间判定,当地 00:00 视为时刻不明、不传。
 
-## 2d. 四度空间(tpo.py,0.6.0 新增;只给分布事实,不给信号)
+## 2d. 四度空间(tpo.py,0.6.0 新增;0.7.0 多周期;分布事实 + 条件命中率方向读数,不荐股)
 
-输入**一个交易日**的分钟 / 5 分钟 K 线:`bars = [{"time", "high", "low"}]`(time 收 `HH:MM` 或 `YYYY-MM-DD HH:MM`,秒忽略;乱序自动按时间排;带日期的必须同一天;重复时间 → error;≤ 728 根)。`unit` 非空字符串(点 / 元),原样带出不换算。
+输入**一个窗口**的 K 线:`bars = [{"time", "high", "low"}]`。intraday 档=time 收 `HH:MM` 或 `YYYY-MM-DD HH:MM`(秒忽略;乱序自动按时间排;带日期的必须同一天;重复时间 → error;≤ 728 根);day / week / month 档=time 收 `YYYY-MM-DD`(周月档传该周期首日日期),每根 K 线一列、跨期允许、重复周期 → error。`unit` 非空字符串(点 / 元),原样带出不换算。
 
 | 函数 | 定义 | not_meaningful | error |
 |---|---|---|---|
-| `tpo_profile(bars, unit, bucket=None, max_rows=26, va_pct=0.7, ib_minutes=30, hvn_factor=1.5, lvn_factor=0.5)` | TPO 网格 + POC + 价值区域 + IB + HVN / LVN + 缺口;value = POC 行中点,全部结构在 details | 只有 1 根 K 线 | 空序列 / 时间格式 / 跨日 / 重复时间 / 价格非正 / high < low / unit 空 / 参数越界 / 行数 > 400(手动 bucket 过细) |
+| `tpo_profile(bars, unit, bucket=None, max_rows=26, va_pct=0.7, ib_minutes=30, hvn_factor=1.5, lvn_factor=0.5, period="intraday")` | TPO 网格 + POC + 价值区域 + IB + HVN / LVN + 缺口;value = POC 行中点,全部结构在 details | 只有 1 根 K 线 | 空序列 / 时间格式 / 跨日(intraday) / 重复时间 / 价格非正 / high < low / unit 空 / 参数越界 / 行数 > 400(手动 bucket 过细) / period 非法 |
 
 网格与读数的确定性口径(测试钉住):
 
@@ -106,12 +106,25 @@
 - **字母列**:每根 K 线一列,按时间升序;第 i 列字母 `column_letter(i)`:0..25 → A..Z,26..51 → a..z,52..727 → AA..ZZ。K 线覆盖的每个价格行放该列字母(一行一列至多一个字母)。
 - **POC**:字母最多的行;并列 → 行中点离当日中点 `(日低+日高)÷2` 最近;再并列 → 低行号。
 - **价值区域**:目标字母数 `ceil(va_pct × 总数)`(ε 修正);自 POC 行逐行扩,每步取上 / 下相邻行中字母多的一侧(**并列先上侧**,即价格更高的一侧);到网格边界为止。`val = base + lo×桶宽`,`vah = base + (hi+1)×桶宽`,`coverage = 区域内字母 ÷ 总数`。
-- **IB**:自首根时间起 `ib_minutes` 分钟内的各根(含界上),高低为这些根的极值。
+- **IB**:intraday 档自首根时间起 `ib_minutes` 分钟内的各根(含界上),高低为这些根的极值(`ib.basis="minutes"`);day / week / month 档 `ib_minutes` 窗口不足一根 K 线,IB = 首根 K 线的高低(`ib.basis="first_bar"`),页面须带口径标注。
 - **HVN / LVN**:均值 = 字母总数 ÷ 行数;HVN 行 = 字母数 ≥ 均值 × hvn_factor;LVN 行 = 0 < 字母数 ≤ 均值 × lvn_factor(两个倍数可重叠,由调用方负责)。
 - **缺口**:字母数 = 0 的连续行段 `{from_idx, to_idx}`(闭区间,网格相对行号)。
-- details:`bars / day{low, high, mid, first_time, last_time} / bucket / bucket_mode(auto|fixed) / base / rows[{idx, low, high, mid, count, letters}] / columns[{index, letter, time}] / row_counts / total_letters / poc{idx, low, high, mid, count, letters} / value_area{lo_idx, hi_idx, val, vah, letters, coverage, target} / ib{minutes, first_time, bars, high, low} / hvn_rows / lvn_rows / gaps / params`。
+- details:`bars / day{low, high, mid, first_time, last_time} / bucket / bucket_mode(auto|fixed) / base / rows[{idx, low, high, mid, count, letters}] / columns[{index, letter, time}] / row_counts / total_letters / poc{idx, low, high, mid, count, letters} / value_area{lo_idx, hi_idx, val, vah, letters, coverage, target} / ib{minutes, first_time, bars, high, low, basis} / hvn_rows / lvn_rows / gaps / params{max_rows, va_pct, ib_minutes, hvn_factor, lvn_factor, period}`。
 
-调用方:取数层 `tpo_profile` 计算端点(腾讯分钟 K 线 + 本函数)。程序算,AI 只解读;页面与 AI 上下文只放算出来的事实(POC / VA / IB / 字母行数 / 缺口),不写成策略或预测。
+调用方:取数层 `tpo_profile` 计算端点(腾讯分钟 K 线 / 日周月 K 线 + 本函数)。程序算,AI 只解读;页面与 AI 上下文放算出来的分布事实(POC / VA / IB / 字母行数 / 缺口)与 §2e 的条件命中率方向读数(带样本数与算式);分布本身是事后事实,方向读数是历史频率,**都不写成买卖建议、目标价或择时**。
+
+## 2e. 条件命中率方向读数(conditional_up_rate,tpo.py,0.7.0 新增)
+
+输入日 K 线 `bars = [{"date", "open", "high", "low", "close"}]`(乱序自动按日期升序;重复日期 → error;`< 5` 根 → not_meaningful)。`lookback` 历史窗口根数(2..1000,默认 120);`min_samples` 条件最少样本数(1..1000,默认 30)。
+
+四个命名条件(逐日判定,测试钉住):`above_ma20` 收盘 > 前 20 收均值;t ≥ 20 起判。`breakout_20` 收盘 > 前 20 根最高价;t ≥ 21 起判。`three_up` 连续三根收涨(c[t] > c[t-1] > c[t-2] > c[t-3]);t ≥ 3 起判。`upper_third` 收盘 ≥ 低 + (高−低) × 2/3。
+
+- **state** = 最新一根是否满足条件。
+- **样本** = 窗口内(最新根往前 `lookback` 根、且次日存在)满足该条件的日子 t。
+- **up_rate** = 样本中次日上涨(`close[t+1] > close[t]`)的比例;`up_count` 同口径分子。
+- **样本 < min_samples** → `up_rate / up_count = None`,如实报空,不拿小样本冒充概率。
+
+调用方:取数层在 `tpo_profile` 端点附带日 K 算本函数,页面与 AI 上下文只放「条件 + state + 历史次日上涨率 + 样本数」;这是历史频率读数,**不是预测模型、不是买卖建议**。
 
 ## 4. 测试
 
