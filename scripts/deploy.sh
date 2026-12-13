@@ -7,9 +7,13 @@
 # 环境变量:SERVICES(空格分隔的 systemd 用户服务名)、VRA_UI_PORT、VRA_API_PORT、SKIP_RESTART=1、SKIP_HEALTH=1。
 # 只拉提交、只重启已起好的服务;首次安装仍然走 scripts/setup(建 .venv、装依赖、体检)。
 set -euo pipefail
-# 仓库根:正常从脚本自身位置推;自更新被 mktemp 重执行时 $0 在 /tmp,由 VRA_DEPLOY_REPO 带原路径回来
-# (2026-12-13 首踩:重执行那份 cd 到 / 报「不在 git 仓库里」,stash 已推、合并没做,现场要手工收)
-cd "${VRA_DEPLOY_REPO:-$(cd "$(dirname "$0")/.." && pwd)}"
+# 仓库根三级解析:显式 VRA_DEPLOY_REPO(自更新重执行时带的原路径)→ git 顶层
+# (exec 继承 cwd,从 mktemp 重执行那份也在原仓库里)→ 脚本自身位置推。
+# (2026-12-13 两踩:mktemp 那份的 $0 在 /tmp,dirname/.. 推成 /;旧版重执行不带 env,过渡期靠 git 顶层兜底)
+ROOT_DIR="${VRA_DEPLOY_REPO:-}"
+[ -n "$ROOT_DIR" ] || ROOT_DIR="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+[ -n "$ROOT_DIR" ] || ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT_DIR"
 
 REF=main
 FORCE=0
