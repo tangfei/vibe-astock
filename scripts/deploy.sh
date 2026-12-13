@@ -7,7 +7,9 @@
 # 环境变量:SERVICES(空格分隔的 systemd 用户服务名)、VRA_UI_PORT、VRA_API_PORT、SKIP_RESTART=1、SKIP_HEALTH=1。
 # 只拉提交、只重启已起好的服务;首次安装仍然走 scripts/setup(建 .venv、装依赖、体检)。
 set -euo pipefail
-cd "$(cd "$(dirname "$0")/.." && pwd)"
+# 仓库根:正常从脚本自身位置推;自更新被 mktemp 重执行时 $0 在 /tmp,由 VRA_DEPLOY_REPO 带原路径回来
+# (2026-12-13 首踩:重执行那份 cd 到 / 报「不在 git 仓库里」,stash 已推、合并没做,现场要手工收)
+cd "${VRA_DEPLOY_REPO:-$(cd "$(dirname "$0")/.." && pwd)}"
 
 REF=main
 FORCE=0
@@ -51,7 +53,7 @@ if [ "$OLD" != "$NEW" ] || [ "$FORCE" -eq 1 ]; then
     NEXT_SELF="$(mktemp)"
     git show "origin/$REF:scripts/deploy.sh" > "$NEXT_SELF"
     log "deploy.sh 自己也被这次合并更新:用新版本重执行"
-    exec env DEPLOY_REEXEC=1 bash "$NEXT_SELF" "$@"
+    exec env DEPLOY_REEXEC=1 VRA_DEPLOY_REPO="$PWD" bash "$NEXT_SELF" "$@"
   fi
   git merge --ff-only "origin/$REF" || die "快进到 origin/$REF 失败(本地分叉了,手动处理)"
   PULLED=1
