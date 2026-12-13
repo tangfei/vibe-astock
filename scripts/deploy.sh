@@ -131,10 +131,15 @@ else
   for _ in $(seq 1 30); do health "$API_PORT" /health && { ok=1; break; }; sleep 1; done
   [ "$ok" -eq 1 ] || die "API 健康检查失败(127.0.0.1:$API_PORT/health,等了 30s)"
   log "API 健康:127.0.0.1:$API_PORT"
+  # 远程模式下未带凭据的 GET / 回 401 登录页 —— 有 HTTP 响应就算页面服务活着,401 恰恰说明门在站岗
   ok=0
-  for _ in $(seq 1 15); do curl -fsS -o /dev/null "http://127.0.0.1:$UI_PORT/" && { ok=1; break; }; sleep 1; done
+  for _ in $(seq 1 15); do
+    code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 3 "http://127.0.0.1:$UI_PORT/" 2>/dev/null || true)
+    if [ -n "$code" ] && [ "$code" != "000" ]; then ok=1; break; fi
+    sleep 1
+  done
   [ "$ok" -eq 1 ] || die "页面健康检查失败(127.0.0.1:$UI_PORT/,等了 15s)"
-  log "页面健康:127.0.0.1:$UI_PORT"
+  log "页面健康:127.0.0.1:$UI_PORT(有响应即活;401 = 登录门在站岗)"
 fi
 
 log "部署完成:$(git rev-parse --short HEAD)"
