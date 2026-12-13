@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 
 import { ensureAccessToken, isPlainRemoteHttp, normalizePublicUrl, type AccessToken } from "./access_token.ts";
 import { readConfiguredDataRoot, resolveDataRoot } from "./data_root.ts";
-import { ACCESS_COOKIE, PRODUCT_NAME } from "./brand.ts";
+import { PRODUCT_NAME } from "./brand.ts";
 import { chooseStartupPorts, DEFAULT_API_PORT, DEFAULT_UI_PORT, portRequestFrom, takePortArgs, type PortChoice } from "./startup_ports.ts";
 
 export interface StartupArgs {
@@ -185,13 +185,25 @@ function runToCompletion(command: string, args: readonly string[], cwd: string, 
   });
 }
 
-async function reachable(url: string, headers?: Record<string, string>): Promise<boolean> {
+async function reachable(url: string, headers?: Record<string, string>, loginPageIsReady = false): Promise<boolean> {
   try {
     const response = await fetch(url, { headers, signal: AbortSignal.timeout(1_000) });
-    return response.ok;
+    return response.ok || (loginPageIsReady && response.status === 401);
   } catch {
     return false;
   }
+}
+
+/** Check both processes without depending on an interactive browser session. */
+export async function startupServicesReady(apiBase: string, uiBase: string, token: string, access: AccessToken | null): Promise<boolean> {
+  if (!token) return false;
+  const [apiOk, uiOk] = await Promise.all([
+    reachable(`${apiBase}/health`, { Authorization: `Bearer ${token}` }),
+    // Remote mode intentionally rejects anonymous visitors with its login page.
+    // The signing key is not a browser credential and must never be sent here.
+    reachable(uiBase, undefined, access !== null),
+  ]);
+  return apiOk && uiOk;
 }
 
 function childFailure(label: string, child: ChildProcess, launchError: Error | null): string | null {
@@ -328,12 +340,7 @@ export async function runStartup(
         failure: () => childFailure("本机 API", api, apiLaunchError) ?? childFailure("浏览器界面", ui, uiLaunchError),
         probe: async () => {
           const token = apiToken(repoRoot, env);
-          if (!token) return false;
-          const [apiOk, uiOk] = await Promise.all([
-            reachable(`http://127.0.0.1:${ports.api}/health`, { Authorization: `Bearer ${token}` }),
-            reachable(uiBase, access ? { Cookie: `${ACCESS_COOKIE}=${access.token}` } : undefined),
-          ]);
-          return apiOk && uiOk;
+          return startupServicesReady(`http://127.0.0.1:${ports.api}`, uiBase, token, access);
         },
       }).then(() => ({ kind: "ready" as const })),
       shutdown.wait,
