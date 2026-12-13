@@ -42,7 +42,13 @@ Files: web/login-page.ts, remote-access.ts, bootstrap.ts, main.tsx, AccessUsers.
 
 ### Task 4: 发布验证
 Files: scripts/deploy.sh, .github/workflows/cross-platform.yml, docs/fork-maintenance.md。
-- [ ] 加 PG CI 和明确健康探针。
-- [ ] 全量验证并区分基线失败；当前模型独立上下文只读复审及修复复验。
-- [ ] 扫描工作树、HEAD、完整历史及 GitHub 发布入口，人工核实命中。
-- [ ] 备份 spark、推送、部署、验证权限隔离/共享/qwen4。
+- [x] 加 PG CI 和明确健康探针。
+- [x] 全量验证并区分基线失败；当前模型独立上下文只读复审及修复复验。
+- [x] 扫描工作树、HEAD、完整历史并人工核实；既有真实口令历史阻止新增公开发布，本次 GitHub 发布入口检查不适用。
+- [x] 完整备份 spark、SSH 私下传入提交、部署、验证权限隔离/共享/qwen4；未公开 push 或重写历史。
+
+Ruling: 用户明确将固定 Opus 5 审计改为当前会话模型；已在独立上下文复审并逐项修复复验。
+
+Ruling: 历史文档含既有口令，改用 SSH bundle 和 deploy.sh --local；保持 origin 不变，不借本次部署擅自重写历史。
+
+结果：实现提交 8a714fe 已在 spark 生效；公网登录、账户与共享隔离、qwen4 agent 对话通过。README 截图失效引用已清理并补拍四张演示截图。

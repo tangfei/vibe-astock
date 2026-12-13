@@ -4,6 +4,20 @@
 
 ## 仓库与部署
 
+### 2026-12-13 用户空间升级（当前状态）
+
+- 已部署实现提交 `8a714fe`：正式账户登录；管理员/普通用户；停用、恢复、角色调整、密码重置与自行改密；签名到期时间和会话版本。用户要求审计改用当前会话模型，AGENTS.md 已同步，不再固定 Opus 5。
+- 原管理员稳定 ID 保留历史数据根；其他账户走 `users/<account-id>`，角色变化不搬数据、同名重建不继承旧数据。公共端点快照共享；资料、台账、对话、研究及任务恢复/取消使用私人上下文。PG 使用稳定 `user_<account-id>` schema；迁移追加至 v8。
+- 「共享空间」支持本人研究记录或已校验报告的只读快照，指定用户或全体可见，可撤回；私人成交/持仓/交易日志类禁止发布。新增管理员也不自动获得他人的私人数据。
+- qwen4 网关保持运行；`/runtime-default` 真实探针后给浏览器无密钥的共享来源。已移除旧 HTML seed 依赖，生产源码工作树干净。页面根路由 401 为登录页；部署探针仅认 200/401，API 仍需 Bearer。
+- 私下通过 SSH bundle 部署，未公开 push/tag/Release，原因是完整历史发现既有真实口令引用；当前文档已脱敏，历史未擅自重写。`deploy.sh --local` 支持审核提交，常规部署遇到本地领先远端时不会把脚本降回旧版。
+- 原管理员应用密码已换强口令，取回位置仅记录在生产 `.runtime/user-space-deployment.json`，不在仓库记录口令。主机 SSH/系统账户凭据未变更。完整数据备份及原台账校验结果在生产 `.runtime/backups/user-spaces-*` 和 `.runtime/ledger-preservation.log`。
+- 生产验证：公网 401 新登录页；账户登录与 Secure cookie；伪造角色头仍被拒绝；两用户台账隔离；指定共享、拒绝非所有者撤回、撤回后不可见；qwen4 `runtime-default` 与真实 `/chat` agent 对话通过。临时验证账户已撤销并清理。
+- 验证：web 518/518、构建通过；账户/权限/共享/容量定向 30 通过、PG 门控本地跳过，spark 真 PG 7/7 且重复隔离测试 3/3；Linux 受影响范围 40 通过、PG 门控 1 跳过。Linux 全量发现的新增用例需与并发上限匹配，修复后目标复验通过；既有旧快照目录、自选源码正则两项失败保留，不把它们称为通过。
+- README 删除全部已失效的旧截图引用，保留仍存在的公开行情图，补拍登录桌面/手机、用户管理、共享空间四张演示图；图片和元数据无真实凭据、持仓或私人资料。
+
+以下为此前维护记录，模型注入、共享数据等旧状态以上述升级记录为准。
+
 - 本地：`C:\projects\vibe-astock`。`origin = git@github.com:tangfei/vibe-astock.git`（**个人 fork，提交都推这里**）；`upstream = git@github.com:simonlin1212/vibe-astock.git`（上游 Vibe AStock）。
 - spark（云端，日常使用入口）：`/home/admin/projects/vibe-astock`，systemd 用户服务 `vibe-astock.service` + `vibe-astock-qwen.service`；端口：页面 5940、API 8770（另有 18771）。部署密钥 `~/.ssh/vibe_astock_deploy`（GitHub deploy key，带写权限）。
 - 部署流程：本地 commit → push origin main → spark 上跑 `scripts/deploy.sh`（拉 origin/main → 只给变了的装依赖 / 重打包 → `systemctl --user restart` → API / 页面健康检查；spark 上未提交的 `web/index.html` 注入会被自动 stash 再还原）。没有新提交时加 `--force` 才会重打包重启。健康检查带 Bearer 令牌（`VRA_API_TOKEN` 或 `.local/api.token`）——`/health` 跟其余路由一样在鉴权后面，裸探针会把活着的 API 报成死；合并若更新了 `deploy.sh` 自己，先拷新版本重执行一次（bash 握 inode，在跑的旧版会跑完后半程），`DEPLOY_REEXEC=1` 防循环。
