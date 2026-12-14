@@ -7,7 +7,12 @@ export function RouteErrorPage() {
   const error = useRouteError();
   const heading = useRef<HTMLHeadingElement>(null);
   const notFound = isRouteErrorResponse(error) && error.status === 404;
-  useEffect(() => { heading.current?.focus(); }, []);
+  useEffect(() => {
+    heading.current?.focus();
+    // 错误正文不上页面(守卫见 test/route_error.test.ts:不回显),但控制台留一条 ——
+    // 页面摔的时候用户只会截图,控制台这条才是下次认病因的线索
+    console.error("[route-error]", error);
+  }, [error]);
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-background px-4 py-12 text-foreground">

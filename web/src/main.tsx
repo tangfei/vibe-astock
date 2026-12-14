@@ -4,6 +4,7 @@ import { RouterProvider } from "react-router-dom";
 
 import "./index.css";
 import { router } from "./verticals/finance/router";
+import { clearChunkRetryFlag } from "./core/lib/lazy-route";
 import { hydrateNotes } from "./verticals/finance/lib/notes";
 import { hydrateWatch } from "./verticals/finance/lib/watchlist";
 import { PRODUCT_NAME } from "./verticals/finance/lib/brand";
@@ -20,6 +21,9 @@ import { PRODUCT_NAME } from "./verticals/finance/lib/brand";
  */
 
 document.title = PRODUCT_NAME;
+// 入口 bundle 跑起来 = HTML 与它都是当前版本:清掉「chunk 摔过一次已自动重载」的标记,
+// 下次再摔(又部署了一轮)还能自动重载一次。标记每标签页一份,见 core/lib/lazy-route。
+clearChunkRetryFlag();
 
 const root = document.getElementById("root");
 if (!root) throw new Error("找不到 #root");
