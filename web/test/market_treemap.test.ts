@@ -30,16 +30,15 @@ test("云图这一段:快照时效、范围、涨跌家数、图例、画出来�
     // 时效写在段头:北京时间时刻 · 已过几分钟 · 复用还是现取(云图是 60 秒缓存,不是 15 分钟快照)
     assert.match(t, /快照 北京时间 10:05 · 已过 3 分钟 · 复用 60 秒内缓存/);
     assert.match(t, /沪深京A股\(含北交所\)/, "范围写在段头");
-    assert.match(t, /市场云图:10 只里涨 6 · 跌 2 · 平 1 · 停牌 \/ 无报价 1/);
-    assert.match(t, /涨 6 · 跌 2 · 平 1 · 停牌 \/ 无报价 1 ?\(合计 10 只\)/);
+    assert.match(t, /涨 6 · 跌 2 · 平 1 · 停牌 \/ 无报价 1 ?\(合计 10 只\)/, "涨跌平家数与合计写在段头");
     // 红涨绿跌(现有 token 类):涨的家数红、跌的家数绿
     assert.match(html, /text-danger">6</);
     assert.match(html, /text-success">2</);
     // 画布容器给足高度(SSR 里只出这一层,像素由 echarts 在浏览器画)
-    assert.match(html, /height:460px/);
+    assert.match(html, /height:clamp\(400px, 66dvh, 740px\)/);
     // 图例与微小矩形的账:画出来几只、隐藏几只、面积没读到几只
     assert.match(t, /红涨绿跌 · 面积 = 总市值 · 行业口径:东财行业\(f100\) · 停牌灰显\(记「缺」,不当 0\) · 行业名没读到的 1 只归在「未分组」/);
-    assert.match(t, /画出来 9 只 · 面积占比不到 0\.02% 的 0 只没画 · 面积没读到 1 只/);
+    assert.match(t, /≤−7%.*-4%.*0%.*\+4%.*≥\+7%/);
     // 文字榜:窄屏和降级都靠它,家数 / 涨跌平 / 停牌 / 面积合计一列不缺
     assert.match(t, /行业聚合文字榜\(按总市值合计排;手机和降级时以这张表为准\)/);
     assert.match(t, /# 行业 家数 涨 跌 平 停牌 \/ 无报价 总市值合计/);
@@ -115,9 +114,9 @@ test("云图配置:treemap series、面包屑、下钻、窄屏关缩放关分�
     const s = o.series[0]!;
     assert.equal(s.type, "treemap");
     assert.equal(s.roam, true, "宽屏开着缩放");
-    assert.equal(s.nodeClick, "zoomToNode", "点行业下钻");
+    assert.equal(s.nodeClick, false, "聚焦操作由页面保存，避免刷新重置行业");
     assert.equal(s.visibleMin, 2, "echarts 的 visibleMin 单位是平方像素");
-    assert.equal(s.breadcrumb.show, true, "面包屑是 treemap series 自己的选项,不用另注册组件");
+    assert.equal(s.breadcrumb.show, false);
     assert.equal(s.upperLabel.show, true);
     assert.equal(s.label.show, true);
     assert.equal(o.tooltip.confine, true);
@@ -127,7 +126,7 @@ test("云图配置:treemap series、面包屑、下钻、窄屏关缩放关分�
     assert.equal(nm.series[0]!.roam, false);
     assert.equal(nm.series[0]!.upperLabel.show, false);
     assert.equal(nm.series[0]!.label.show, false);
-    assert.equal(nm.series[0]!.breadcrumb.show, true);
+    assert.equal(nm.series[0]!.breadcrumb.show, false);
 
     // 分组 = 行业,叶子 = 个股
     assert.equal(s.data.length, 3);
@@ -136,13 +135,9 @@ test("云图配置:treemap series、面包屑、下钻、窄屏关缩放关分�
     assert.equal(bank.board_code, "BK0475");
     assert.equal(bank.children.length, 3);
     const color = (gi: number, li: number) => s.data[gi]!.children[li]!.itemStyle.color;
-    // 2026-12-14 用户反馈太浅(参考云图小幅度也是饱和的红/绿):地板 0.3→0.55 + 开方曲线,小幅度快速上色
-    assert.equal(color(0, 0), "hsla(0, 84%, 60%, 0.658)", "工商银行 +0.4% → 涨红,高饱和地板档");
-    assert.equal(color(0, 1), "hsla(0, 84%, 60%, 0.728)", "招商银行 +1.1% → 更实的红");
-    assert.equal(color(0, 2), "hsla(142, 71%, 45%, 0.682)", "平安银行 -0.6% → 跌绿");
-    assert.equal(color(1, 3), "hsla(28, 8%, 22%, 0.180)", "恰好平盘 → 中性淡档,不是红也不是绿");
-    assert.equal(color(1, 4), "hsl(28, 8%, 22%)", "停牌 / 无报价 → 中性灰原色,记「缺」不当 0");
-    assert.equal(color(1, 2), "hsla(0, 84%, 60%, 0.994)", "韦尔股份 +6.8% → 很接近顶格(±7% 才顶格)");
+    assert.equal(color(0, 0), "rgb(112, 49, 66)");
+    assert.equal(color(0, 2), "rgb(28, 89, 72)");
+    assert.notEqual(color(1, 3), color(1, 4), "平盘与停牌分别着色");
     // 面积没读到的叶子按 0 布局(echarts 认面积),但另记一个标 —— tooltip 写「没读到」,不写「0 亿」
     assert.equal(s.data[1]!.children[5]!.value, 0);
     assert.equal(s.data[1]!.children[5]!.area_missing, true, "面积没读到要标出来,不当成 0 亿");
@@ -171,8 +166,8 @@ test("云图配置:treemap series、面包屑、下钻、窄屏关缩放关分�
     assert.match(s.upperLabel.formatter({ data: s.data[1] }), /\{name\|电子\} \{up\|涨 3\} \{down\|跌 1\}/);
     assert.ok(s.upperLabel.rich.up && s.upperLabel.rich.down, "涨跌各一段色,取自令牌(rise / fall)");
     // 叶子标签直接写「名称 + 涨跌幅」(2026-12-14 用户要求:不用悬停才看得到);停牌 / 分组自身没有 pct → 只写名字
-    assert.equal(s.label.formatter({ data: s.data[0]!.children[0] }), "工商银行 +0.40%");
-    assert.equal(s.label.formatter({ data: s.data[1]!.children[3] }), "北方华创 0.00%", "平盘写 0.00%,不带正号");
+    assert.equal(s.label.formatter({ data: s.data[0]!.children[0] }), "工商银行\n+0.40%");
+    assert.equal(s.label.formatter({ data: s.data[1]!.children[3] }), "北方华创\n0.00%", "平盘写 0.00%,不带正号");
     assert.equal(s.label.formatter({ data: s.data[1]!.children[4] }), "卓胜微", "停牌 / 无报价:只写名字,不编一个 pct");
     assert.equal(s.label.formatter({ data: bank }), "银行Ⅱ", "分组节点自身没有 pct,只写名字");
     assert.equal(s.label.overflow, "truncate", "块太小装不下就截断");
@@ -198,8 +193,19 @@ test("云图全屏:盒包住整段(全屏里切口径不掉出全屏),画布高�
     assert.match(fsHtml, /成交额/, "全屏里图例照标当前口径");
     // 内联档:高度不变,盒子也不带全屏 / 遮罩类(没按下面就该是普通一段)
     const inlineHtml = r.html(MarketMapView, { r: FX, metric: "amount" as TreemapMetric, onRefresh: noop });
-    assert.match(inlineHtml, /height:460px/);
+    assert.match(inlineHtml, /height:clamp\(400px, 66dvh, 740px\)/);
     assert.doesNotMatch(inlineHtml, /fixed inset-0/);
+  });
+});
+
+test("后台刷新保留云图与行业选择，并用不拦截操作的图内提示", async () => {
+  await withRenderer(async (r) => {
+    const { MarketMapView } = await r.load(`${DIR}/MarketMapTab.tsx`);
+    const html = r.html(MarketMapView, { r: FX, metric: "total_mv", onRefresh: noop, busy: true });
+    assert.match(html, /role="status"[^>]*>.*刷新中/);
+    assert.match(html, /aria-label="聚焦行业"/);
+    assert.match(html, /aria-label="行业聚合文字榜"/);
+    assert.doesNotMatch(html, /backdrop-blur|市场云图刷新中/);
   });
 });
 
@@ -262,7 +268,7 @@ test("云图这一段把悬停排行写进段头提示,画布包在 relative 盒
   await withRenderer(async (r) => {
     const { MarketMapView } = await r.load(`${DIR}/MarketMapTab.tsx`);
     const html = r.html(MarketMapView, { r: FX, metric: "total_mv" as TreemapMetric, onRefresh: noop });
-    assert.match(textOf(html), /悬停行业格浮出该行业个股排行/);
+    assert.match(textOf(html), /悬停行业格可查看个股排行/);
     assert.match(html, /class="relative"/, "面板的浮出层要有定位盒");
   });
 });
@@ -278,7 +284,6 @@ test("云图分页首屏:面积口径切换条(总市值 / 成交额)与「首�
     assert.match(t, /总市值 成交额/);
     assert.equal((html.match(/aria-pressed="true"/g) ?? []).length, 1, "默认只有总市值那一项是选中的");
     assert.match(html, /aria-pressed="false"/, "成交额那一项没被选中");
-    assert.match(t, /面积口径切换会重取一次\(服务端 60 秒缓存兜底\)/);
     // 全屏按钮(2026-12-12 Simon:云图要能点全屏,两个口径都在全屏里看):常驻切换条、默认没按下;
     // 全屏盒的 fixed 类只在按下后才挂,SSR 首帧断言不到点开那一帧,这里钉按钮本体和形状
     assert.match(t, /全屏/);

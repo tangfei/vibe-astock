@@ -3,7 +3,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import type { ChartPalette } from "../src/verticals/finance/lib/backtestView.ts";
 import type { TreemapResult } from "../src/verticals/finance/shortline/viewTypes.ts";
 import { withRenderer } from "./helpers/render.ts";
 
@@ -15,41 +14,27 @@ const SCALE = withRenderer((r) => r.load(`${DIR}/treemapScale.ts`));
 const FX = JSON.parse(readFileSync(new URL("./fixtures/market-treemap.json", import.meta.url), "utf8")) as TreemapResult;
 
 /** 令牌写成 hsl():和浏览器里读到的一致,Node 里的兜底色另测 */
-const P: ChartPalette = {
-  text: "T", grid: "G", axis: "A", strong: "S", primary: "P", primarySoft: "PS", benchmark: "B",
-  rise: "hsl(0, 84%, 60%)", fall: "hsl(142, 71%, 45%)", neutral: "hsl(28, 8%, 22%)", tooltipBg: "TB", tooltipText: "TT",
-};
-const alphaOf = (color: string): number => Number(/, ([\d.]+)\)$/.exec(color)![1]);
-
-test("云图配色:涨红跌绿、幅度越深越大、±7% 顶格;平盘是中性淡档;停牌 / 没取到是中性灰,不当 0", async () => {
-  const { PCT_FULL, ZERO_ALPHA, ALPHA_MIN, depthAlpha, pctToColor } = await SCALE;
-  assert.equal(pctToColor(9.98, P), "hsla(0, 84%, 60%, 1.000)", "涨停那一档顶格深红");
-  assert.equal(pctToColor(-9.98, P), "hsla(142, 71%, 45%, 1.000)", "跌停那一档顶格深绿");
-  assert.equal(pctToColor(20, P), pctToColor(PCT_FULL, P), "±7% 以后不再更深(20cm 也不糊成一片)");
-  assert.equal(pctToColor(0, P), `hsla(28, 8%, 22%, ${ZERO_ALPHA.toFixed(3)})`, "平盘是中性淡档,不是红也不是绿");
-  assert.equal(pctToColor(null, P), P.neutral, "停牌 / 没取到行情:中性灰原色,记「缺」不填 0");
-  assert.equal(pctToColor(undefined, P), P.neutral);
-  // 幅度越大越深,且一点点涨跌也要看得见
-  const a = (v: number) => alphaOf(pctToColor(v, P));
-  assert.ok(a(0.5) > 0 && a(0.5) < a(3.5) && a(3.5) < a(6.9) && a(6.9) < 1, "透明度随幅度单调加深");
-  assert.equal(depthAlpha(PCT_FULL * 3), 1, "顶格就是最深的一档");
-  // 2026-12-14 用户反馈浅色主题下发虚(参考云图连 +0.1% 都是实的红/绿):饱和度地板抬高 + 开方曲线快速上色
-  assert.equal(depthAlpha(0), ALPHA_MIN, "地板:幅度为 0 就是最小可见深度");
-  assert.ok(a(0.1) >= ALPHA_MIN && a(0.1) < a(0.5), "零点几个百分点也是实的红/绿,不是淡淡一层");
+test("opaque heatmap colors distinguish direction, flat and unavailable values", async () => {
+  const { PCT_FULL, MAP_LEGEND_STOPS, pctToColor, pctLabelColor } = await SCALE;
+  const rgb = (v: number | null) => pctToColor(v).match(/\d+/g)!.map(Number);
+  assert.equal(pctToColor(20), pctToColor(PCT_FULL));
+  assert.equal(pctToColor(-20), pctToColor(-PCT_FULL));
+  assert.notEqual(pctToColor(0), pctToColor(null));
+  assert.equal(new Set(MAP_LEGEND_STOPS.map(pctToColor)).size, MAP_LEGEND_STOPS.length);
+  assert.ok(rgb(0.2)[0]! > rgb(0.2)[1]!);
+  assert.ok(rgb(-0.2)[1]! > rgb(-0.2)[0]!);
+  for (const pct of [null, ...Array.from({ length: 141 }, (_, i) => (i - 70) / 10)]) {
+    const channels = rgb(pct).map((v) => {
+      const c = v / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    const luminance = 0.2126 * channels[0]! + 0.7152 * channels[1]! + 0.0722 * channels[2]!;
+    const ratio = pctLabelColor(pct) === "#000000" ? (luminance + 0.05) / 0.05 : 1.05 / (luminance + 0.05);
+    assert.ok(ratio >= 4.5, String(pct));
+  }
 });
 
-test("withAlpha:认 hsl / 十六进制 / rgba 三种令牌写法;认不出的原样返回,透明度夹在 0~1", async () => {
-  const { withAlpha } = await SCALE;
-  assert.equal(withAlpha("hsl(0, 84%, 60%)", 0.5), "hsla(0, 84%, 60%, 0.500)");
-  assert.equal(withAlpha("hsla(0, 84%, 60%, 0.9)", 0.25), "hsla(0, 84%, 60%, 0.250)");
-  assert.equal(withAlpha("#ef4444", 0.5), "rgba(239, 68, 68, 0.500)", "Node 里没有 document 时的兜底十六进制也认");
-  assert.equal(withAlpha("rgba(1, 2, 3, 0.4)", 0.8), "rgba(1, 2, 3, 0.800)");
-  assert.equal(withAlpha("RED", 0.5), "RED", "认不出的令牌原样用,别把图配色配崩");
-  assert.equal(withAlpha("hsl(0, 84%, 60%)", 3), "hsla(0, 84%, 60%, 1.000)");
-  assert.equal(withAlpha("hsl(0, 84%, 60%)", -1), "hsla(0, 84%, 60%, 0.000)");
-});
-
-test("行业聚合:家数、涨 / 跌 / 平、停牌分开计;面积合计;按面积从大到小", async () => {
+test("industry aggregation preserves the coverage and area totals", async () => {
   const { groupAggregate } = await SCALE;
   const rows = groupAggregate(FX.groups);
   assert.deepEqual(rows.map((x) => x.industry), ["银行Ⅱ", "电子", "未分组"], "面积大的排前面");

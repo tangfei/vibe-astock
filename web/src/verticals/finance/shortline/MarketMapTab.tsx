@@ -8,8 +8,8 @@
  * 云图整段可点「全屏」放大看(2026-12-12 Simon):总市值 / 成交额两个口径都在全屏里切,切换不掉出全屏。
  * 分组头标涨跌家数、tooltip 给面积加权涨跌幅;悬停行业格浮出该行业个股排行面板(可排序,停牌 / 没读到记「缺」)。
  */
-import { useCallback, useEffect, useRef, useState } from "react";
-import { LayoutGrid, Maximize2, Minimize2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { LayoutGrid, Loader2, Maximize2, Minimize2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { BTN_MINI } from "@/components/ui/btnStyles";
 import { SegmentedToggle } from "@/components/ui/SegmentedToggle";
@@ -20,8 +20,8 @@ import { RefreshButton, snapshotLine } from "./BoardFlowSection";
 import { countColor, finite, plain, safeArray, yi } from "./format";
 import { GroupRankPanel } from "./GroupRankPanel";
 import { MarketTreemap, metricLabel } from "./MarketTreemap";
-import { GapsAndSource, ViewSlot } from "./ViewBits";
-import { groupAggregate, marketVisibleMin, VISIBLE_MIN_SHARE, type IndustryAggregate } from "./treemapScale";
+import { GapsAndSource } from "./ViewBits";
+import { groupAggregate, MAP_LABEL, MAP_LEGEND_STOPS, MAP_SURFACE, pctLabelColor, pctToColor, type IndustryAggregate } from "./treemapScale";
 import { useNowView, type ViewState } from "./useView";
 import type { TreemapGroup, TreemapMetric, TreemapResult, TreemapStock } from "./viewTypes";
 
@@ -33,6 +33,11 @@ export const TREEMAP_SLOW_HINT = "首次全市场取数要跑一会儿(约 1-2 �
 
 /** 全屏时画布高度:全屏盒是视口高,扣掉切换条、段头与图例(约 250px);max() 保底,小屏不画一条缝 */
 export const FS_CHART_HEIGHT = "max(300px, calc(100dvh - 250px))";
+export const CHART_HEIGHT = "clamp(400px, 66dvh, 740px)";
+
+const MAP_BACKGROUND_REFRESH = {
+  unavailable: (r: TreemapResult) => r.available && r.groups?.length ? null : plain(r.reason) || "未返回可用的云图数据",
+};
 
 /** 悬停排行面板的关闭延时:离开画布后留这么一会儿,让鼠标能挪进面板;进了面板就取消(2026-12-12 Simon) */
 export const HOVER_CLOSE_MS = 250;
@@ -161,8 +166,10 @@ function IndustryTable({ rows, metric }: { rows: IndustryAggregate[]; metric: Tr
 
 /** 云图这一段:画布 + 图例 + 文字榜;四态(加载中 / 没取到 / 算不出来 / 有内容)都在这一件里。fullscreen = 画布撑满全屏盒 */
 export function MarketMapView({ r, metric, onRefresh, busy, stale, fullscreen = false }: { r: TreemapResult; metric: TreemapMetric; onRefresh: () => void; busy?: boolean; stale?: string; fullscreen?: boolean }) {
-  const agg = groupAggregate(safeArray<TreemapGroup>(r.groups));
-  const vis = marketVisibleMin(safeArray<TreemapGroup>(r.groups));
+  const agg = useMemo(() => groupAggregate(safeArray<TreemapGroup>(r.groups)), [r.groups]);
+  const [focus, setFocus] = useState("");
+  const active = agg.some((g) => (g.industry || "未分组") === focus) ? focus : "";
+  const chart = useMemo(() => active ? { ...r, groups: r.groups.filter((g) => (g.industry || "未分组") === active) } : r, [active, r]);
   const areaLabel = metricLabel(metric);
   const unc = finite(r.uncategorized);
   // 悬停行业排行面板(2026-12-12 Simon):落在哪个行业格上就浮出那组的个股排行;
@@ -181,7 +188,7 @@ export function MarketMapView({ r, metric, onRefresh, busy, stale, fullscreen = 
   // 悬停的名字对应回分组(画布里分组名是 g.industry || "未分组");找不到(比如重取后行业没了)就不画面板
   const hoverGroup = hover === null ? null : safeArray<TreemapGroup>(r.groups).find((g) => (g.industry || "未分组") === hover) ?? null;
   return (
-    <Section icon={LayoutGrid} title="市场云图(行业 × 个股)" hint="全市场按行业分组的矩形树图:面积是口径值(总市值或成交额),颜色是当日涨跌幅。点行业可下钻,右上角面包屑回来;悬停行业格浮出该行业个股排行。"
+    <Section icon={LayoutGrid} title="市场云图(行业 × 个股)" hint="点击色块聚焦行业，悬停行业格可查看个股排行。"
       caliber={plain(r.note)}>
       <div className="mb-2 flex flex-wrap items-center gap-2 text-[12px]">
         <span className="text-muted-foreground">{snapshotLine(r.snapshot, "复用 60 秒内缓存")}</span>
@@ -198,24 +205,43 @@ export function MarketMapView({ r, metric, onRefresh, busy, stale, fullscreen = 
       ) : (
         <>
           <p className="mb-2 text-[12px] leading-relaxed text-muted-foreground">
-            <b className="text-foreground">{plain(r.summary)}</b>
-            <span className="ml-1">涨 <b className={countColor("up")}>{finite(r.totals?.up) ?? "—"}</b> · 跌 <b className={countColor("down")}>{finite(r.totals?.down) ?? "—"}</b> · 平 <b>{finite(r.totals?.flat) ?? "—"}</b> · 停牌 / 无报价 <b>{finite(r.totals?.suspended) ?? "—"}</b>(合计 {finite(r.totals?.count) ?? "—"} 只)</span>
+            <span>涨 <b className={countColor("up")}>{finite(r.totals?.up) ?? "—"}</b> · 跌 <b className={countColor("down")}>{finite(r.totals?.down) ?? "—"}</b> · 平 <b>{finite(r.totals?.flat) ?? "—"}</b> · 停牌 / 无报价 <b>{finite(r.totals?.suspended) ?? "—"}</b>(合计 {finite(r.totals?.count) ?? "—"} 只)</span>
           </p>
-          <div className="relative">
-            <MarketTreemap r={r} metric={metric} height={fullscreen ? FS_CHART_HEIGHT : 460} onIndustryHover={onIndustryHover} />
+          <div className="overflow-hidden rounded-lg border border-slate-700/60" style={{ background: MAP_SURFACE, color: MAP_LABEL }}>
+            <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-white/10 px-3 py-2 text-[11px]">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <label className="flex items-center gap-2">
+                  <span className="sr-only">聚焦行业</span>
+                  <select aria-label="聚焦行业" className="max-w-[11rem] rounded border border-slate-600 bg-slate-800 px-2 py-1 text-slate-100"
+                    value={active} onChange={(e) => { setHover(null); setFocus(e.target.value); }}>
+                    <option value="">全市场</option>
+                    {agg.map((g) => <option key={g.industry} value={g.industry || "未分组"}>{g.industry || "未分组"}</option>)}
+                  </select>
+                </label>
+                <span className="inline-flex min-w-[4.5rem] items-center gap-1.5 text-slate-300" role="status">
+                  {busy && <><Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />刷新中</>}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5" aria-label="涨跌幅色阶">
+                {MAP_LEGEND_STOPS.map((stop) => <span key={stop} className="min-w-7 rounded-sm px-1 py-0.5 text-center tabular-nums"
+                  style={{ background: pctToColor(stop), color: pctLabelColor(stop) }}>{stop < -4 ? "≤−7%" : stop > 4 ? "≥+7%" : `${stop > 0 ? "+" : ""}${stop}%`}</span>)}
+                <span className="rounded-sm px-1 py-0.5" style={{ background: pctToColor(null), color: pctLabelColor(null) }}>停牌 / 缺报价</span>
+              </div>
+            </div>
+            <div className="relative">
+            <MarketTreemap r={chart} metric={metric} height={fullscreen ? FS_CHART_HEIGHT : CHART_HEIGHT} onIndustryHover={onIndustryHover}
+              onIndustrySelect={(industry) => { if (!active) { setHover(null); setFocus(industry); } }} />
             {hoverGroup && (
               // 面板浮在画布右上角;鼠标挪进来时取消关闭(否则 globalout 一触发就没了,挪不进去)
               <div className="absolute right-2 top-2 z-20" onMouseEnter={cancelHoverClose}>
                 <GroupRankPanel key={hoverGroup.industry || "未分组"} industry={hoverGroup.industry || "未分组"} stocks={safeArray<TreemapStock>(hoverGroup.stocks)} areaLabel={areaLabel} />
               </div>
             )}
+            </div>
           </div>
           <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
             红涨绿跌 · 面积 = {areaLabel} · 行业口径:{r.industry_caliber || "东财行业(f100)"} · 停牌灰显(记「缺」,不当 0)
             {unc !== null && unc > 0 ? ` · 行业名没读到的 ${unc} 只归在「未分组」` : ""}
-          </p>
-          <p className="text-[11px] leading-relaxed text-muted-foreground/80">
-            画出来 {vis.kept} 只 · 面积占比不到 {(VISIBLE_MIN_SHARE * 100).toFixed(2)}% 的 {vis.hidden} 只没画 · 面积没读到 {vis.missing} 只
           </p>
           <div className="mt-3 border-t border-dashed border-border pt-2">
             <div className="mb-1 text-[11px] font-semibold text-muted-foreground">行业聚合文字榜(按{areaLabel}合计排;手机和降级时以这张表为准)</div>
@@ -233,9 +259,9 @@ export function MarketMapTab() {
   const [metric, setMetric] = useState<TreemapMetric>("total_mv");
   const [nonce, setNonce] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [st, reload] = useNowView<TreemapResult>("market_treemap", { metric }, nonce, setBusy);
+  const [st, reload] = useNowView<TreemapResult>("market_treemap", { metric }, nonce, setBusy, MAP_BACKGROUND_REFRESH);
   // 静默重读:快照没过期就复用,不打上游;页面在后台就停(useQuietReload 的可见性门禁)
-  useQuietReload(reload, TREEMAP_RELOAD_MS);
+  useQuietReload(() => { if (!busy) reload(); }, TREEMAP_RELOAD_MS);
   const r = st.state === "done" ? st.data : null;
   const { boxRef, triggerRef, fs, toggle } = useFullscreenBox();
   useAiPage(r ? {
@@ -255,26 +281,23 @@ export function MarketMapTab() {
         <SegmentedToggle<TreemapMetric> label="云图面积口径" value={metric}
           options={[{ key: "total_mv", label: "总市值" }, { key: "amount", label: "成交额" }]}
           onChange={setMetric} disabled={busy} />
-        <span className="text-[11px] text-muted-foreground">面积口径切换会重取一次(服务端 60 秒缓存兜底)</span>
         <button type="button" ref={triggerRef} onClick={toggle} aria-pressed={fs} className={BTN_MINI}>
           {fs ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
           {fs ? "退出全屏" : "全屏"}
         </button>
         {fs && <span className="text-[11px] text-muted-foreground/70">Esc 退出</span>}
       </div>
-      <ViewSlot st={st} label="市场云图" slow={TREEMAP_SLOW_HINT}>
-        {(d) => <MarketMapView r={d} metric={metric} onRefresh={() => setNonce((n) => n + 1)} busy={busy} stale={st.state === "done" ? st.stale : undefined} fullscreen={fs} />}
-      </ViewSlot>
+      <MarketMapSection st={st} metric={metric} onRefresh={() => setNonce((n) => n + 1)} busy={busy} fullscreen={fs} />
     </div>
   );
 }
 
 /** 给测试和别处复用:ViewState → 云图那一段(不注册 AI 上下文、不轮询);四态都在这一件里 */
-export function MarketMapSection({ st, metric = "total_mv", onRefresh }: { st: ViewState<TreemapResult>; metric?: TreemapMetric; onRefresh: () => void }) {
+export function MarketMapSection({ st, metric = "total_mv", onRefresh, busy, fullscreen }: { st: ViewState<TreemapResult>; metric?: TreemapMetric; onRefresh: () => void; busy?: boolean; fullscreen?: boolean }) {
   if (st.state === "loading") {
     return (
       <Section icon={LayoutGrid} title="市场云图(行业 × 个股)">
-        <p role="status" className="text-[13px] text-muted-foreground">云图加载中…</p>
+        <p role="status" className="text-[13px] text-muted-foreground">市场云图加载中…</p>
         <p className="mt-1 text-[11px] text-muted-foreground/70">{TREEMAP_SLOW_HINT}</p>
       </Section>
     );
@@ -287,5 +310,5 @@ export function MarketMapSection({ st, metric = "total_mv", onRefresh }: { st: V
       </Section>
     );
   }
-  return <MarketMapView r={st.data} metric={metric} onRefresh={onRefresh} stale={st.stale} />;
+  return <MarketMapView r={st.data} metric={st.data.metric ?? metric} onRefresh={onRefresh} stale={st.stale} busy={busy || st.busy} fullscreen={fullscreen} />;
 }
