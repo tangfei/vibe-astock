@@ -180,6 +180,37 @@ test("远程访问模式:页面填的模型地址只收 https 公网域名;IP(�
   }
 });
 
+test("远程闸认服务器声明过的地址:回环写法归一、安装默认模板地址、安装级模板每个空间可见", () => {
+  const DATA = dataRoot({ "fixture-api": tpl("fixture-api"), "local-gw": tpl("local-gw", { base_url: "http://127.0.0.1:11434/v1" }) });
+  const REMOTE = { ...BASE_ENV, VRA_REMOTE: "1", FIXTURE_API_KEY: "k" };
+  // 模板声明 127.0.0.1,页面写成 localhost / ::1 —— 同一台机器同一处,不当页面填的拒;解析按模板声明的地址走
+  const viaLocalhost = resolveRuntimeProvider(REPO, DATA, { provider: "local-gw", apiKey: "k", baseURL: "http://localhost:11434/v1" }, REMOTE);
+  assert.equal(viaLocalhost.runtime === "api" && viaLocalhost.api.baseURL, "http://127.0.0.1:11434/v1");
+  const viaV6 = resolveRuntimeProvider(REPO, DATA, { provider: "local-gw", apiKey: "k", baseURL: "http://[::1]:11434/v1" }, REMOTE);
+  assert.equal(viaV6.runtime === "api" && viaV6.api.baseURL, "http://127.0.0.1:11434/v1");
+  // 归一不给假匹配开口子:公网模板的地址 + 页面写的回环地址不是同一处,照旧过闸
+  assert.equal(code(() => resolveRuntimeProvider(REPO, DATA, { provider: "fixture-api", apiKey: "k", baseURL: "http://localhost:11434/v1" }, REMOTE)),
+    "remote_base_url_forbidden", "回环归一不能让公网模板与页面填的回环地址算同一处");
+  // 与模板声明不同的内网地址(局域网 IP)仍是页面填的
+  assert.equal(code(() => resolveRuntimeProvider(REPO, DATA, { provider: "local-gw", apiKey: "k", baseURL: "http://10.20.30.40:11434/v1" }, REMOTE)),
+    "remote_base_url_forbidden", "与模板声明不同的局域网地址仍是页面填的");
+  // 安装默认来源的模板地址同样是服务器声明的:页面把它贴在通用端点名下也放行
+  const DEF = dataRoot({ "fixture-api": tpl("fixture-api") }, { provider: { profile: "fixture-api" }, defaults: { model: "fixture-default" } });
+  const viaDefault = resolveRuntimeProvider(REPO, DEF, { provider: "openai-compatible", apiKey: "k", baseURL: "https://api.fixture.invalid/v1", model: "m" }, REMOTE);
+  assert.equal(viaDefault.runtime === "api" && viaDefault.api.name, "openai-compatible");
+  assert.equal(code(() => resolveRuntimeProvider(REPO, DEF, { provider: "openai-compatible", apiKey: "k", baseURL: "http://localhost:9999/v1", model: "m" }, REMOTE)),
+    "remote_base_url_forbidden", "与安装默认不同的回环地址照旧过闸");
+  // 安装级模板在独立用户空间(users/<16-hex>)也可见:模板自带的地址与模板分支都照常解析
+  const INSTALL = dataRoot({ "local-gw": tpl("local-gw", { base_url: "http://127.0.0.1:11434/v1" }) });
+  const USER = path.join(INSTALL, "users", "0123456789abcdef");
+  fs.mkdirSync(USER, { recursive: true });
+  const inUserSpace = resolveRuntimeProvider(REPO, USER, { provider: "local-gw", apiKey: "k", baseURL: "http://localhost:11434/v1" }, REMOTE);
+  assert.equal(inUserSpace.runtime === "api" && inUserSpace.api.baseURL, "http://127.0.0.1:11434/v1");
+  assert.equal(inUserSpace.runtime === "api" && inUserSpace.api.envKey, "FIXTURE_API_KEY");
+  assert.equal(code(() => resolveRuntimeProvider(REPO, USER, { provider: "local-gw", apiKey: "k", baseURL: "http://localhost:9999/v1" }, REMOTE)),
+    "remote_base_url_forbidden", "用户空间认得安装级模板不等于放行页面填的地址");
+});
+
 test("baseURL 只放 http(s);认不出的来源报错而不是换一家去打", () => {
   const DATA = dataRoot({ "fixture-api": tpl("fixture-api") });
   for (const bad of ["file:///etc/passwd", "ftp://x/y", "不是个 URL"]) {

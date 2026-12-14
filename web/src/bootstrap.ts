@@ -1,4 +1,5 @@
 import { scopedStorage } from "./core/userStorage";
+import { needsSharedModelReseed } from "./core/lib/llmSeed";
 
 async function boot() {
   const response = await fetch("/api/access/me", { cache: "no-store" });
@@ -36,8 +37,7 @@ async function boot() {
   // A tested installation model is an explicit source, with no browser-side secret.
   try {
     const current = localStorage.getItem("vr-llm");
-    const oldSeed = current && /selfhosted/.test(current) && /127\.0\.0\.1|localhost/.test(current);
-    if (!current || oldSeed) {
+    if (!current || needsSharedModelReseed(current)) {
       const r = await fetch("/api/runtime-default");
       if (r.ok) {
         const { source } = await r.json() as { source: { provider: string; model: string } };

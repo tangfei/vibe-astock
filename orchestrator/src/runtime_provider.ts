@@ -101,16 +101,44 @@ export function remotePageBaseUrlError(value: string): string | null {
   return "远程访问模式下，页面里填的模型地址只能是 https 公网域名（不能是 IP 地址、localhost 或内网名字）";
 }
 
-/** 地址比较忽略结尾斜杠:模板写 /v1,页面粘成 /v1/ 是同一处 */
-const sameBaseUrl = (a: string, b: string): boolean => a.replace(/\/+$/, "") === b.replace(/\/+$/, "");
+/** 回环主机名:localhost / 127.0.0.1 / ::1 是同一台机器 —— 模板声明其一、页面写成另一写法是同一处 */
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
+
+/** 地址比较用的规范形:回环名归一为 127.0.0.1、IPv6 去方括号、结尾斜杠与默认端口不算差异;解析不了返回 null */
+function canonicalBaseUrl(value: string): string | null {
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase().replace(/^\[(.*)\]$/, "$1");
+    return `${url.protocol}//${LOOPBACK_HOSTS.has(host) ? "127.0.0.1" : host}${url.port ? `:${url.port}` : ""}${url.pathname.replace(/\/+$/, "")}`;
+  } catch { return null; }
+}
+
+/** 地址比较忽略结尾斜杠与回环写法:模板写 /v1,页面粘成 /v1/ 或 localhost,是同一处 */
+const sameBaseUrl = (a: string, b: string): boolean => {
+  const ca = canonicalBaseUrl(a);
+  const cb = canonicalBaseUrl(b);
+  return (ca !== null && ca === cb) || a.replace(/\/+$/, "") === b.replace(/\/+$/, "");
+};
+
+/** 哪些数据根里有这份模板:请求空间在前、安装空间在后 —— 安装级模板是服务器声明的底座,每个空间都看得见 */
+function templateRoots(repoRoot: string, dataRoot: string, id: string): string[] {
+  if (!id || isCliProvider(id) || renamedProviderHint(id) || !PROVIDER_ID_RE.test(id)) return [];
+  const roots: string[] = [];
+  for (const root of [dataRoot, installationDataRoot(dataRoot)]) {
+    if (!roots.includes(root) && templateIds(repoRoot, root).includes(id)) roots.push(root);
+  }
+  return roots;
+}
 
 /** 模板 `id` 自己声明的 base_url(null = 没有这份模板 / 读不动 / 模板不给地址) */
 function templateOwnBaseUrl(repoRoot: string, dataRoot: string, id: string): string | null {
-  if (!id || isCliProvider(id) || renamedProviderHint(id) || !PROVIDER_ID_RE.test(id)) return null;
-  if (!templateIds(repoRoot, dataRoot).includes(id)) return null;
-  try {
-    return loadProviderProfile(repoRoot, dataRoot, id).profile.base_url ?? null;
-  } catch { return null; }
+  for (const root of templateRoots(repoRoot, dataRoot, id)) {
+    try {
+      const base = loadProviderProfile(repoRoot, root, id).profile.base_url;
+      if (base) return base;
+    } catch { /* 这一份读不动 —— 换下一个数据根 */ }
+  }
+  return null;
 }
 
 /** 自填端点用的固定 env 变量名 —— 只存在于内存里的这一份 env */
@@ -152,28 +180,40 @@ export function resolveRuntimeProvider(
   const model = String(llm.model ?? "").trim();
   // 远程访问模式:页面里填的地址由拿到分享链接的人决定 —— 不许借后台去连这台机器自己或任何 IP 上的服务
   // (内网、云元数据)。只管页面传来的 baseURL;后台默认与模板自带的地址不经过这里。
-  // 例外:页面给的地址与模板自己声明的 base_url **相同** = 地址没换 —— 那个地址是服务器写在自己
-  // 模板里的,不是页面操作者选的,按模板地址走、不过闸。少了这条例外,带着模板地址存下来的配置
-  // (本机网关一类)在远程模式里会被当成页面填的地址拒掉,对话和研究全断。
+  // 例外:**服务器声明过的地址**不算页面操作者选的 —— ① 模板 `id` 自己声明的 base_url(请求空间
+  // 或安装空间可见);② 安装默认来源的模板 base_url(页面把那个地址贴在通用端点名下,仍是服务器
+  // 自己声明的地址)。回环写法(localhost / 127.0.0.1 / ::1)与结尾斜杠归一成同一处再比。
+  // 少了这条例外,带着模板地址存下来的配置(本机网关一类)在远程模式里会被当成页面填的地址拒掉,对话和研究全断。
   const ownBase = templateOwnBaseUrl(repoRoot, dataRoot, id);
   const baseIsTemplateOwn = ownBase !== null && base !== "" && sameBaseUrl(base, ownBase);
-  if (base && !baseIsTemplateOwn && baseEnv.VRA_REMOTE === "1") {
-    const why = remotePageBaseUrlError(base);
-    if (why) throw new RuntimeProviderError("remote_base_url_forbidden", why);
+  const serverDeclaredBases: Array<string | null> = [ownBase];
+  const baseMatchesServerDeclared = (): boolean => base !== "" && serverDeclaredBases.some((b) => b !== null && sameBaseUrl(base, b));
+  if (base && baseEnv.VRA_REMOTE === "1" && !baseMatchesServerDeclared()) {
+    try {
+      const installRoot = installationDataRoot(dataRoot);
+      const selectedId = String(loadProductConfig(repoRoot, { dataRootOverride: installRoot, env: baseEnv }).provider.profile ?? "").trim();
+      if (selectedId && selectedId !== id) serverDeclaredBases.push(templateOwnBaseUrl(repoRoot, installRoot, selectedId));
+    } catch { /* 安装默认读不出 —— 照旧过闸 */ }
+    if (!baseMatchesServerDeclared()) {
+      const why = remotePageBaseUrlError(base);
+      if (why) throw new RuntimeProviderError("remote_base_url_forbidden", why);
+    }
   }
 
   // ② 任意 OpenAI 兼容端点：产品没有实测记录，如实标出来
   if (id === "openai-compatible" || id === "custom") return customEndpoint("openai-compatible", base, key, model, baseEnv);
   if (!PROVIDER_ID_RE.test(id)) throw new RuntimeProviderError("bad_provider", `AI 来源名不合法:${id}`);
 
-  // ③ 产品(或用户数据根)里的模板
-  if (templateIds(repoRoot, dataRoot).includes(id)) {
+  // ③ 产品(或用户数据根)里的模板;安装级模板每个空间都可见 —— 服务器声明的底座,不是空间私有。
+  //    请求空间自己的同名模板优先(与 templateMatrix 的覆盖顺序一致)。
+  const templateRoot = templateRoots(repoRoot, dataRoot, id)[0];
+  if (templateRoot) {
     if (!key) throw new RuntimeProviderError("missing_key", `${id} 需要 API key`);
     let profile;
     try {
       // baseURL 允许覆盖(私有网关 / 填占位符),交给 loadProviderProfile 在**校验之前**替换;
       // 与模板自己声明相同的地址不算覆盖,走模板那份
-      profile = loadProviderProfile(repoRoot, dataRoot, id, base && !baseIsTemplateOwn ? assertHttp(base) : undefined).profile;
+      profile = loadProviderProfile(repoRoot, templateRoot, id, base && !baseIsTemplateOwn ? assertHttp(base) : undefined).profile;
     } catch (e) {
       if (e instanceof RuntimeProviderError) throw e;
       const raw = e instanceof Error ? e.message : String(e);

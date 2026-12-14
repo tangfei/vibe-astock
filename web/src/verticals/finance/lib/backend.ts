@@ -87,6 +87,9 @@ export function friendlyAgentError(error: unknown): string {
   if (code === "agent_not_ready" || code === "agent_not_authenticated" || AGENT_AUTH_ERROR.test(raw)) {
     return "当前 AI 登录已失效或尚未完成。请先到「接入 AI」重新连接。";
   }
+  if (code === "remote_base_url_forbidden") {
+    return "存的模型地址是本机 / 内网地址,远程访问模式下用不了。请到「系统配置 → 接入 AI」改用共享模型(或填一个 https 公网地址)。";
+  }
   if (AGENT_TRANSPORT_DETAIL.test(raw)) {
     return "当前 AI 暂时没有连接成功。请到「接入 AI」检查当前连接后重试。";
   }
@@ -246,8 +249,10 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
     const b = body as { error?: string; message?: string } | null;
     const code = b?.error ?? String(res.status);
     const raw = b?.message ?? b?.error ?? `HTTP ${res.status}`;
-    const message = agentPath ? friendlyAgentError(new ApiError(raw, res.status, code)) : raw;
-    throw new ApiError(message, res.status, code === "turn_failed" && AGENT_AUTH_ERROR.test(raw) ? "agent_not_ready" : code);
+    const finalCode = code === "turn_failed" && AGENT_AUTH_ERROR.test(raw) ? "agent_not_ready" : code;
+    // remote_base_url_forbidden 在所有路径都给可行动提示 —— 选股提取这类非 agent 路径也要告诉用户去哪改
+    const message = agentPath || finalCode === "remote_base_url_forbidden" ? friendlyAgentError(new ApiError(raw, res.status, finalCode)) : raw;
+    throw new ApiError(message, res.status, finalCode);
   }
   return body as T;
 }
