@@ -692,6 +692,12 @@ export const backend = {
   },
 
   researchStatus: (id: string) => call<ResearchStatus>(`/runs/${encodeURIComponent(id)}/status`),
+  resumeResearch: (id: string, llm?: LlmConfig) => {
+    const runtime = requestRuntime(llm);
+    return call<{ run_id: string }>("/research/resume", {
+      method: "POST", body: JSON.stringify({ run_id: id, executionMode: runtime.executionMode, llm: runtime.llm }),
+    });
+  },
   cancelResearch: (id: string) => call<ResearchStatus>("/research/cancel", { method: "POST", body: JSON.stringify({ run_id: id }) }),
 
   /**
@@ -932,6 +938,7 @@ export interface ResearchStatus {
   finished_at: string | null;
   last_events?: unknown[];
   failure?: { code: string; message: string; action: string; retryable: boolean } | null;
+  checkpoint_error?: string;
   report?: boolean;
   viewer?: boolean;
 }
@@ -947,6 +954,7 @@ export interface AlertDiff {
 }
 
 export interface RunListItem {
+  resume_stage?: string | null;
   run_id: string;
   status: string | null;
   symbol: string | null;

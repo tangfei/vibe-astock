@@ -162,6 +162,10 @@ export interface Manifest {
   status: RunStatus | "running";
   /** User cancellation remains a failed/non-archivable run in the domain contract. */
   cancelled?: boolean;
+  scoped_task?: boolean;
+  resumed_from?: { run_id: string; stages: Stage[] };
+  checkpoint_error?: string;
+  knowledge_recall?: boolean;
   stages: StageRecord[];
   /** 大脑版本:本机 CLI 版本(如 `claude/2.1.3`)或 `direct-api/<来源>/<模型>`;干跑为调用方给的标识 */
   engine_version: string;

@@ -13,6 +13,7 @@ import { REPORT_MAX_BYTES } from "./report_library.ts";
 import { savedCredential } from "./saved_credentials.ts";
 import { NOFOLLOW_FLAG, restrictPrivateFile } from "./fsutil.ts";
 import { resumeUnifiedTask, runUnifiedTask } from "./task_service.ts";
+import { resumeResearch } from "./service.ts";
 import { deepTargetResolverFor } from "./deep_target_registry.ts";
 import { allSettings, setSetting } from "./persist/db.ts";
 import { notifyAction, notifyOverview, startScheduler } from "./notify.ts";
@@ -563,6 +564,7 @@ export function createApiServer(installationCtx: ServiceContext, opts: { token: 
         return found ? send(res, 200, found) : send(res, 404, { error: "no_such_report" });
       }
       if (req.method === "POST" && url.pathname === "/research") { const b = await readBody(req); return send(res, 202, startResearch(ctx, b as never)); }
+      if (req.method === "POST" && url.pathname === "/research/resume") { const b = await readBody(req); return send(res, 202, resumeResearch(ctx, b as never)); }
       if (req.method === "POST" && url.pathname === "/research/cancel") {
         const b = await readBody(req);
         if (Object.keys(b).some((key) => key !== "run_id")) throw new ServiceError("bad_request", "取消只接受研究编号");

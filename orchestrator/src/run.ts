@@ -282,7 +282,8 @@ async function main(): Promise<number> {
   control?.check();
   control?.signal.throwIfAborted();
   const res = await runResearch(cfg, { runner, ...(capabilities ? { capabilities } : {}), signal: control?.signal, checkpoint: control?.checkpoint,
-    beginFinalization: control?.finalize, fetchRunner: runFetchScripts, verify: verifyCalcs, sdkVersion: () => runtime }, stages);
+    beginFinalization: control?.finalize, fetchRunner: runFetchScripts, verify: verifyCalcs, sdkVersion: () => runtime }, stages,
+    token ? process.env.VRA_RESEARCH_RESUME_FROM : undefined);
   if (token) updateResearchControl(cfg.dataRoot, cfg.runId, token, res.status);
   console.log(JSON.stringify({ run_id: cfg.runId, run_dir: cfg.runDir, status: res.status, exit_code: res.exitCode,
     stages: res.manifest.stages.map((s) => ({ stage: s.stage, status: s.status, attempts: s.attempts, validator_ok: s.validator_ok })) }, null, 2));

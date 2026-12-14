@@ -7,6 +7,7 @@
 import { spawnSync } from "node:child_process";
 import { repositoryVersion } from "./repository_version.ts";
 import fs from "node:fs";
+import { restoreResearchCheckpoint } from "./research_checkpoint.ts";
 import path from "node:path";
 
 import { stages as packStages, STATUS_PRIORITY, type RunConfig, type RunStatus, type Stage, gateProbeLine, regionOfRun } from "./config.ts";
@@ -170,10 +171,10 @@ function sealRun(cfg: RunConfig, deps: Deps): void {
   }
 }
 
-export async function runResearch(cfg: RunConfig, deps: Deps, onlyStages?: Stage[]): Promise<RunResult> {
+export async function runResearch(cfg: RunConfig, deps: Deps, onlyStages?: Stage[], resumeFrom?: string): Promise<RunResult> {
   prepareRunDir(cfg);
   try {
-    const r = await runResearchInner(cfg, deps, onlyStages);
+    const r = await runResearchInner(cfg, deps, onlyStages, resumeFrom);
     sealRun(cfg, deps);
     return r;
   } catch (e) {
@@ -199,7 +200,7 @@ export async function runResearch(cfg: RunConfig, deps: Deps, onlyStages?: Stage
   }
 }
 
-async function runResearchInner(cfg: RunConfig, deps: Deps, onlyStages?: Stage[]): Promise<RunResult> {
+async function runResearchInner(cfg: RunConfig, deps: Deps, onlyStages?: Stage[], resumeFrom?: string): Promise<RunResult> {
   const REPORT_STAGE = currentPlugin().reportStage as Stage;   // 报告阶段由契约给,Core 不写死阶段名(全审 r4)
   const { runner } = deps;
   const sdk = deps.sdkVersion();
@@ -214,8 +215,8 @@ async function runResearchInner(cfg: RunConfig, deps: Deps, onlyStages?: Stage[]
     throw new FixtureError(`--stages 里含夹具已播种的阶段(${onlyStages.filter((s) => seededStages.includes(s)).join(", ")}):要重跑它就别用夹具`);
   }
   const allStages = packStages();
-  const stagesToRun = allStages.filter((s) => (!onlyStages || onlyStages.includes(s)) && !seededStages.includes(s));
-  const partial = stagesToRun.length !== allStages.length;
+  const executionScope = allStages.filter((s) => (!onlyStages || onlyStages.includes(s)) && !seededStages.includes(s));
+  const partial = executionScope.length !== allStages.length;
   const configHash = sha256Text(JSON.stringify({ ...cfg, runDir: undefined, repoRoot: undefined })).slice(0, 16);
   // 运行记账只需要识别端点的主机,不需要可能含租户路径的完整地址
   const providerOrigin = (() => {
@@ -249,7 +250,9 @@ async function runResearchInner(cfg: RunConfig, deps: Deps, onlyStages?: Stage[]
     engine: { kind: runtimeKind, binary: sdk.binary, ...(capabilities ? { capabilities } : {}) },
     constitution: { path: cfg.constitutionPath, sha256: sha256File(cfg.constitutionPath) },
     stop_guard: { blocks: 0, terminations: 0 },
-    calc_version: calcVersion, repo_version: repoVersion, config_hash: configHash, raw_hashes: {}, execution_scope: [...stagesToRun], partial_run: partial,
+    calc_version: calcVersion, repo_version: repoVersion, config_hash: configHash, raw_hashes: {}, execution_scope: executionScope, partial_run: partial,
+    ...(cfg.taskObjective || cfg.reportIds?.length ? { scoped_task: true } : {}),
+    knowledge_recall: cfg.knowledgeRecall,
     thread_id: null, fetch_ledger: {}, evidence_count: 0, calculation_count: 0, evidence_conflicts: [], gate: { ok: true, hits: [] }, exit_code: 2,
     // 🔴 隔离标记**在 manifest 一创建时就置位**,而不是等收尾 —— 运行中途崩了,磁盘上的 manifest
     //    也必须一眼看得出这是播种运行,否则它会像一次普通研究(Codex fixture-r2 P2)。收尾处只做补全。
@@ -257,8 +260,22 @@ async function runResearchInner(cfg: RunConfig, deps: Deps, onlyStages?: Stage[]
     endpoint_scope: cfg.endpointScope, registry_version: cfg.registryVersion,
     user_reports: [],
   };
+  let checkpoint: ReturnType<typeof restoreResearchCheckpoint> | undefined;
+  if (resumeFrom) {
+    try {
+      if (partial || cfg.scenario || cfg.noAgent || manifest.scoped_task) throw new Error("运行模式不支持续跑");
+      checkpoint = restoreResearchCheckpoint(cfg, resumeFrom, calcVersion);
+    } catch (error) {
+      manifest.checkpoint_error = "无法读取兼容的研究断点，请使用「全部重跑」。";
+      writeManifest(cfg, manifest);
+      throw error;
+    }
+    manifest.resumed_from = { run_id: resumeFrom, stages: checkpoint.records.map((r) => r.stage) };
+  }
+  const stagesToRun = executionScope.filter((stage) => !manifest.resumed_from?.stages.includes(stage));
   /** 编排器自有产物的 sha256(conflicts.json / manifest.json),与 runner 的 events 摘要一起构成"受保护产物"认证 */
   const protectedFiles: Record<string, string> = {};
+  for (const rel of checkpoint?.protectedPaths ?? []) protectedFiles[rel] = sha256File(path.join(cfg.runDir, rel));
   const persistManifest = () => { writeManifest(cfg, manifest); protectedFiles["manifest.json"] = sha256File(path.join(cfg.runDir, "manifest.json")); };
   const protectedNow = (): ProtectedExpectation => ({ files: { ...protectedFiles }, eventsSha: runner.eventsDigest() });
   /** 每个 turn 前写逐 turn 上下文:受控工具靠它判当前阶段、约束写入范围(两类大脑都一样) */
@@ -313,11 +330,11 @@ async function runResearchInner(cfg: RunConfig, deps: Deps, onlyStages?: Stage[]
   // 领域事件(v2.1 §5 ④,供 API / UI 消费):research.started / stage.completed / gate.failed / report.ready / research.finished
   runner.log("orchestrator", "research.started", { run_id: cfg.runId, symbol: cfg.symbol, market: cfg.market, stages: stagesToRun, run_dir: cfg.runDir });
 
-  const stageRecords: StageRecord[] = [];
+  const stageRecords: StageRecord[] = checkpoint?.records ?? [];
   const trace: AgentTrace = { commands: [], fileChanges: [] };
-  const statusSoFar: Record<string, string> = {};
+  const statusSoFar: Record<string, string> = Object.fromEntries(stageRecords.map((r) => [r.stage, r.status]));
   /** 权威账本:只存在于编排器内存;磁盘上的 _ledger.json 仅供审计,validator 从不读它 */
-  const ledger: Ledger = {};
+  const ledger: Ledger = checkpoint?.ledger ?? {};
   // 夹具运行:被跳过的那几个阶段没有机会往内存账本里写,必须把夹具里那部分补回来,
   // 否则它们的证据会被 validator 判成"没有账本条目"。这里用的是 loadLedgerFromDisk ——
   // 产品既有的受限通道(原用于审计 / --no-agent 复核),而**播种运行本身已按测试运行隔离**
@@ -336,6 +353,32 @@ async function runResearchInner(cfg: RunConfig, deps: Deps, onlyStages?: Stage[]
   /** 阶段计划(注册表推导):validator 用内存计划;fetch/_plan.json 仅供审计与 --no-agent 复核 */
   const region = regionOfRun(cfg.market);
   const planOf = { plan: cfg.stagePlan, critical: cfg.criticalScripts, endpoints: cfg.endpoints, region };
+  const hookContext = (stage: Stage) => ({
+    stage, runDir: cfg.runDir, repoRoot: cfg.repoRoot,
+    protect: (rel: string) => { protectedFiles[rel] = sha256File(path.join(cfg.runDir, rel)); },
+    record: (key: string, value: unknown) => { (manifest as unknown as Record<string, unknown>)[key] = value; },
+    log: (type: string, payload: Record<string, unknown>) => runner.log(stage, type, payload),
+  });
+  if (checkpoint) {
+    // Rebuild plugin-derived context from the retained envelopes.
+    for (const { stage } of stageRecords) {
+      const { required, optional } = cfg.stagePlan[stage];
+      currentPlugin().beforeFetch?.({ ...hookContext(stage), planned: [...required, ...optional], endpoints: cfg.endpoints });
+      currentPlugin().afterFetch?.(hookContext(stage));
+    }
+    const run = loadRun(cfg.runDir, ledger, planOf);
+    const errors = stageRecords.flatMap(({ stage }) => validateStage(stage, run).errors);
+    if (!errors.length && run.calcs.length) errors.push(...deps.verify(cfg, run).errors);
+    if (errors.length) {
+      manifest.checkpoint_error = "已保存的研究阶段未通过复核，请使用「全部重跑」。";
+      persistManifest();
+      throw new Error(`研究断点复核失败：${errors.slice(0, 8).join("；")}`);
+    }
+    manifest.stages = stageRecords;
+    manifest.fetch_ledger = ledgerSummary(ledger);
+    persistManifest();
+    runner.log("orchestrator", "research.resumed", manifest.resumed_from!);
+  }
   writeJson(path.join(cfg.runDir, PLAN_REL), planFileOf(cfg.endpointScope, cfg.registryVersion, cfg.stagePlan, cfg.criticalScripts, cfg.endpoints, region));
   runner.log("orchestrator", "plan.written", { scope: cfg.endpointScope, registry_version: cfg.registryVersion, stages: Object.fromEntries(Object.entries(cfg.stagePlan).map(([k, v]) => [k, { required: v.required.length, optional: v.optional.length }])) });
 
@@ -346,23 +389,13 @@ async function runResearchInner(cfg: RunConfig, deps: Deps, onlyStages?: Stage[]
     const scripts = cfg.stagePlan[stage];
     let toFetch = [...scripts.required, ...scripts.optional];
     // 取数前的垂类门控:Core 无条件调用一次,由插件决定实际跑哪些端点(原本这段直接 import 垂类模块)。
-    toFetch = currentPlugin().beforeFetch?.({
-      stage, runDir: cfg.runDir, repoRoot: cfg.repoRoot, planned: toFetch, endpoints: cfg.endpoints,
-      protect: (rel) => { protectedFiles[rel] = sha256File(path.join(cfg.runDir, rel)); },
-      record: (key, value) => { (manifest as unknown as Record<string, unknown>)[key] = value; },
-      log: (type, payload) => runner.log(stage, type, payload),
-    }) ?? toFetch;
+    toFetch = currentPlugin().beforeFetch?.({ ...hookContext(stage), planned: toFetch, endpoints: cfg.endpoints }) ?? toFetch;
     await deps.fetchRunner(cfg, stage, toFetch, (t, p) => runner.log(stage, t, p), ledger, deps.signal);
     deps.checkpoint?.();
     deps.signal?.throwIfAborted();
     // 取数后的垂类后处理:Core **无条件调用一次**,由插件自己决定管不管这个阶段、做什么。
     // 🔴 这里原本写死 `if (stage === "risk" || stage === "report")` 并直接 import 垂类模块(全审 r4-P1)。
-    currentPlugin().afterFetch?.({
-      stage, runDir: cfg.runDir, repoRoot: cfg.repoRoot,
-      protect: (rel) => { protectedFiles[rel] = sha256File(path.join(cfg.runDir, rel)); },
-      record: (key, value) => { (manifest as unknown as Record<string, unknown>)[key] = value; },
-      log: (type, payload) => runner.log(stage, type, payload),
-    });
+    currentPlugin().afterFetch?.(hookContext(stage));
     // 取数后即刷新权威冲突集(risk / report 阶段的 agent 读 conflicts.json;validator 核对 risk.source_conflicts 覆盖)
     const conf = writeConflicts(cfg);
     protectedFiles["conflicts.json"] = sha256File(path.join(cfg.runDir, "conflicts.json"));

@@ -17,6 +17,7 @@ export interface ResearchControl {
   state: "starting" | "running" | "complete" | "incomplete" | "stale" | "failed" | "cancelled";
   finished_at: string | null;
   pid?: number;
+  resume_from?: string;
 }
 /** Liveness only; persisted PIDs are never used to send termination signals. */
 export function bindResearchPid(dataRoot: string, runId: string, token: string, pid: number | undefined): void {
@@ -44,7 +45,7 @@ export function researchControlAlive(dataRoot: string, runId: string, record: Re
   catch { return false; }
 }
 
-export function assertResearchCapacity(dataRoot: string): void {
+export function assertResearchCapacity(dataRoot: string, resumeFrom?: string): void {
   const installation = installationDataRoot(dataRoot);
   const users = path.join(installation, "users");
   if (fs.existsSync(users) && fs.lstatSync(users).isSymbolicLink()) throw new ResearchControlError("path_symlink", "用户空间目录包含链接");
@@ -58,7 +59,13 @@ export function assertResearchCapacity(dataRoot: string): void {
       const record = readResearchControl(root, run);
       if (!record || record.finished_at) continue;
       if (!researchControlAlive(root, run, record)) { updateResearchControl(root, run, record.token, "stale"); continue; }
-      total++; if (path.resolve(root) === path.resolve(dataRoot)) own++;
+      total++;
+      if (path.resolve(root) === path.resolve(dataRoot)) {
+        if (resumeFrom && record.resume_from === resumeFrom) {
+          throw new ResearchControlError("run_in_progress", "这个断点已有研究在继续，请在归档中查看");
+        }
+        own++;
+      }
     }
   }
   if (own >= 2 || total >= 4) throw new ResearchControlError("research_capacity", "进行中的研究已达上限，请等待完成或取消后再试");
@@ -93,7 +100,7 @@ export function readResearchControl(dataRoot: string, runId: string): ResearchCo
   } catch { throw new ResearchControlError("control_invalid", "研究控制记录损坏，未执行取消"); }
   finally { fs.closeSync(fd); }
 }
-export function reserveResearch(dataRoot: string, runId: string): ResearchControl {
+export function reserveResearch(dataRoot: string, runId: string, resumeFrom?: string): ResearchControl {
   const dir = controlPath(dataRoot, runId);
   fs.mkdirSync(path.dirname(dir), { recursive: true });
   try { fs.mkdirSync(controlPath(dataRoot, runId), { mode: 0o700 }); }
@@ -101,7 +108,7 @@ export function reserveResearch(dataRoot: string, runId: string): ResearchContro
     if ((e as NodeJS.ErrnoException).code === "EEXIST") throw new ResearchControlError("run_exists", "研究编号已使用，请创建新的研究");
     throw e;
   }
-  const record: ResearchControl = { token: randomUUID(), state: "starting", finished_at: null };
+  const record: ResearchControl = { token: randomUUID(), state: "starting", finished_at: null, ...(resumeFrom ? { resume_from: resumeFrom } : {}) };
   writeJson(controlPath(dataRoot, runId, "owner.json"), record);
   return record;
 }

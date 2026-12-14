@@ -311,10 +311,8 @@ export function Research() {
     void loadRuns();
   };
 
-  /** 重跑一次归档:用**这次运行记下的标的**重新发起(新运行,不续跑旧阶段——断点续跑不是设计)。
-   *  放在 runWith 后面:页面上发起研究的入口按声明顺序排,读起来是一条线。
-   *  页面上方还有一次在跑时等它跑完,和页头「开始」同一条规矩;确认框说清代价(重取数、跑全阶段)。 */
-  const rerun = async (id: string) => {
+  /** 从归档继续研究，或用同一标的重新取数跑完六个阶段。 */
+  const rerun = async (id: string, resume = false) => {
     if (starting) return;
     const target = runs.find((r) => r.run_id === id);
     if (!target) return;
@@ -322,12 +320,15 @@ export function Research() {
     const mk = marketOfSymbol(code);
     if (!code || !mk) { setErr("这次运行没记下是哪只股票,没法重跑"); return; }
     if (RUNNING.includes(active?.status ?? "")) { setErr("页面上方还有一次研究在跑,跑完才能再开"); return; }
-    const label = target.name ?? target.symbol ?? id;
-    if (!(await askConfirm({ title: "重新发起研究", message: `用「${label}」重新发起一次研究?\n\n会建立新运行(重新取数、跑全部阶段),旧归档保留,要清自己删。`, confirmLabel: "重新发起" }))) return;
     setErr("");
     setStarting(true);
     try {
-      const r = await backend.startResearch({
+      const label = target.name ?? target.symbol ?? id;
+      const stage = target.resume_stage && STAGE_CN[target.resume_stage];
+      if (!(await askConfirm(resume
+        ? { title: "继续研究", message: `从「${stage ?? "未完成阶段"}」继续研究${label}？会复用已通过校验的阶段，保留原归档。`, confirmLabel: "继续研究" }
+        : { title: "全部重跑", message: `重新取数，从第一阶段开始研究${label}？原归档会保留。`, confirmLabel: "全部重跑" }))) return;
+      const r = resume ? await backend.resumeResearch(id) : await backend.startResearch({
         symbol: mk === "HK" ? code.slice(0, 5) : code,
         ...(mk === "CN" ? {} : { market: mk }),
         ...(target.name?.trim() ? { company_name: target.name.trim() } : {}),
@@ -414,11 +415,13 @@ export function Research() {
   }, tabParam !== "debate");
 
   const currentRun = report ? runs.find((r) => r.run_id === report.run_id) ?? null : null;
+  const researchBusy = RUNNING.includes(active?.status ?? "");
   const stagesToShow = active
-    ? (active.stages.length ? active.stages : Object.keys(STAGE_CN).map((s) => ({ stage: s, status: "pending" })))
+    ? (researchBusy || !active.stages.length
+      ? Object.keys(STAGE_CN).map((stage) => active.stages.find((s) => s.stage === stage) ?? { stage, status: "pending" })
+      : active.stages)
     : [];
 
-  const researchBusy = RUNNING.includes(active?.status ?? "");
   const mineRuns = chartSymbol ? runs.filter((r) => normalizeMarketSymbol(r.symbol) === chartSymbol) : runs;
   const shownRuns = chartSymbol && !archiveAll ? mineRuns : runs;
   const busyDot = <Loader2 className="h-3.5 w-3.5 animate-spin" aria-label="进行中" />;
@@ -612,6 +615,7 @@ export function Research() {
               </span>
             ))}
           </div>
+          {active.checkpoint_error && <p role="alert" className="mt-3 text-sm text-destructive">{active.checkpoint_error}</p>}
           {active.failure && <ResearchFailureNotice failure={active.failure} />}
         </GlassCard>
       )}
@@ -661,6 +665,9 @@ export function Research() {
             {shownRuns.map((r) => (
               <ResearchRunItem key={r.run_id} run={r} onOpen={(id) => void openReport(id)}
                 onDelete={(id) => void removeRun(id)} deleting={deleting === r.run_id}
+                starting={starting || researchBusy}
+                resumeStageLabel={r.resume_stage ? STAGE_CN[r.resume_stage] : undefined}
+                onResume={(id) => void rerun(id, true)}
                 onRerun={(id) => void rerun(id)} />
             ))}
             {delErr && <p className="pt-1 text-xs text-destructive">删除失败：{delErr}</p>}

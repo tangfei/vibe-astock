@@ -8,6 +8,8 @@ import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import { readResearchControl, removeResearchControl, reserveResearch, updateResearchControl, requestResearchCancellation, researchDecision, ResearchControlError, assertResearchCapacity, bindResearchPid, researchControlAlive, type ResearchControl } from "./research_control.ts";
 import fs from "node:fs";
+import { checkpointStages } from "./research_checkpoint.ts";
+import type { Manifest } from "./merge.ts";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
@@ -164,7 +166,7 @@ const rel = (ctx: Pick<ServiceContext, "dataRoot">, p: string) => path.relative(
 export function researchEnv(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
   const out: Record<string, string> = {};
   for (const k of FETCH_ENV_KEYS) if (env[k] !== undefined) out[k] = env[k] as string;
-  const requestScoped = new Set(["VRA_TASK_OBJECTIVE", "VRA_TASK_REPORT_IDS", "VRA_TASK_REPORT_REVISIONS", "VRA_RESEARCH_CONTROL_TOKEN",
+  const requestScoped = new Set(["VRA_TASK_OBJECTIVE", "VRA_TASK_REPORT_IDS", "VRA_TASK_REPORT_REVISIONS", "VRA_RESEARCH_CONTROL_TOKEN", "VRA_RESEARCH_RESUME_FROM",
     REQUEST_LLM_META_VAR, RUNTIME_KEY_VAR]);
   for (const [k, v] of Object.entries(env)) if (k.startsWith("VRA_") && !requestScoped.has(k) && v !== undefined) out[k] = v;
   return out;
@@ -491,6 +493,7 @@ function runFetchProcess(
 // ---------------- 研究运行 ----------------
 export interface StartResult { run_id: string; run_dir: string; log: string; pid: number | undefined }
 export interface ResearchTaskContext {
+  resumeFrom?: string;
   /** 统一任务层传入的本次研究关注点；只进当前子进程，不写公开启动参数。 */
   taskObjective?: string;
   /** Deep 只能召回用户明确圈选的资料，不能按同代码扩到整库。 */
@@ -566,6 +569,7 @@ export function startResearch(ctx: ServiceContext, req: { symbol: string; compan
   }
   const childEnv = researchEnv();
   childEnv.VRA_DATA_ROOT = path.resolve(ctx.dataRoot);
+  if (internal.resumeFrom) childEnv.VRA_RESEARCH_RESUME_FROM = internal.resumeFrom;
   // 干跑(no_agent)不调大脑,也就不要求配好 AI 来源
   if (req.no_agent !== true) Object.assign(childEnv, researchRuntimeEnv(ctx, runtimeLlm));
   if (taskObjective) childEnv.VRA_TASK_OBJECTIVE = taskObjective;
@@ -575,9 +579,9 @@ export function startResearch(ctx: ServiceContext, req: { symbol: string; compan
   let control: ReturnType<typeof reserveResearch> | undefined;
   try {
     return withLock(path.join(installationDataRoot(ctx.dataRoot), "research-capacity"), () => {
-    assertResearchCapacity(ctx.dataRoot);
+    assertResearchCapacity(ctx.dataRoot, internal.resumeFrom);
     if (fs.existsSync(runDir) && fs.readdirSync(runDir).length) throw new ServiceError("run_exists", "研究编号已使用，请创建新的研究");
-    control = reserveResearch(ctx.dataRoot, runId);
+    control = reserveResearch(ctx.dataRoot, runId, internal.resumeFrom);
     fs.mkdirSync(runDir, { recursive: true });
     childEnv.VRA_RESEARCH_CONTROL_TOKEN = control.token;
     const child = spawn(ctx.node, argv, { cwd: ctx.repoRoot, detached: true, windowsHide: true, stdio: ["ignore", out, out], env: childEnv });
@@ -600,11 +604,38 @@ export function startResearch(ctx: ServiceContext, req: { symbol: string; compan
   }
 }
 
-export interface RunStatus { run_id: string; exists: boolean; status: string | null; exit_code: number | null; stages: { stage: string; status: string; attempts: number }[]; evidence_count: number | null; calculation_count: number | null; finished_at: string | null; last_events: Record<string, unknown>[]; report: boolean; viewer: string | null; failure?: ReturnType<typeof researchFailure> }
+export interface RunStatus { run_id: string; exists: boolean; status: string | null; exit_code: number | null; stages: { stage: string; status: string; attempts: number }[]; evidence_count: number | null; calculation_count: number | null; finished_at: string | null; last_events: Record<string, unknown>[]; report: boolean; viewer: string | null; failure?: ReturnType<typeof researchFailure>; checkpoint_error?: string }
 
 function runDirOf(ctx: ServiceContext, runId: unknown): { id: string; dir: string } {
   const id = assertRunId(runId);
   return { id, dir: safePath(ctx, "runs", id) };
+}
+
+const RESUMABLE_STATUSES = new Set(["failed", "interrupted", "cancelled", "unvalidated", "stale"]);
+function unscopedCheckpoint(ctx: ServiceContext, id: string, manifest: Partial<Manifest> | null) {
+  const prefix = checkpointStages(manifest);
+  if (!prefix.length) return prefix;
+  // Older Deep runs predate the manifest flag. Their task binding owns the original scope.
+  try { return fs.existsSync(safePath(ctx, "task-runs", `${id}.json`)) ? [] : prefix; }
+  catch { return []; }
+}
+
+export function resumeResearch(ctx: ServiceContext, req: { run_id?: unknown; executionMode?: unknown; llm?: unknown }): StartResult {
+  const { id } = runDirOf(ctx, req.run_id);
+  const control = readResearchControl(ctx.dataRoot, id);
+  if (control && researchControlAlive(ctx.dataRoot, id, control)) {
+    throw new ServiceError("run_in_progress", "研究仍在运行，请等待任务结束");
+  }
+  const status = researchStatus(ctx, id, 1);
+  const manifest = readJsonIfExists<Manifest>(safePath(ctx, "runs", id, "manifest.json"));
+  if (!manifest || !RESUMABLE_STATUSES.has(status.status ?? "") || !unscopedCheckpoint(ctx, id, manifest).length) {
+    throw new ServiceError("checkpoint_unavailable", "这次研究没有可继续的断点，请使用「全部重跑」");
+  }
+  return startResearch(ctx, {
+    symbol: manifest.symbol, market: manifest.market, company_name: runCompanyName(ctx, id) ?? undefined,
+    endpoints: manifest.endpoint_scope as "core" | "full", knowledge: manifest.knowledge_recall === false ? "off" : "on",
+    executionMode: req.executionMode, llm: req.llm,
+  }, { resumeFrom: id });
 }
 
 export function researchStatus(ctx: ServiceContext, runId: string, lastEvents = 8): RunStatus {
@@ -631,7 +662,8 @@ export function researchStatus(ctx: ServiceContext, runId: string, lastEvents = 
   const status = m?.finished_at ? manifestCompletion(m).status : controlStatus ?? manifestCompletion(m).status;
   return { run_id: id, exists: true, status, exit_code: m?.finished_at ? (m.exit_code as number) : control?.finished_at ? 3 : null, stages, evidence_count: (m?.evidence_count as number) ?? null, calculation_count: (m?.calculation_count as number) ?? null,
     finished_at: (m?.finished_at as string) ?? control?.finished_at ?? null, last_events: events, report: fs.existsSync(safePath(ctx, "runs", id, "report.md")), viewer,
-    failure: status === "failed" ? researchFailure(m?.failure_code) : null };
+    failure: status === "failed" ? researchFailure(m?.failure_code) : null,
+    ...(typeof m?.checkpoint_error === "string" ? { checkpoint_error: m.checkpoint_error } : {}) };
 }
 
 export function cancelResearch(ctx: ServiceContext, runId: unknown): RunStatus {
@@ -814,7 +846,7 @@ export function runCompanyName(ctx: ServiceContext, runId: string): string | nul
   return null;
 }
 
-export function listRuns(ctx: ServiceContext, limit = 50): { run_id: string; status: string | null; symbol: string | null; name: string | null; market: string | null; started_at: string | null; finished_at: string | null; stages_done: number | null; stages_total: number | null; test_scenario: boolean }[] {
+export function listRuns(ctx: ServiceContext, limit = 50): { run_id: string; status: string | null; symbol: string | null; name: string | null; market: string | null; started_at: string | null; finished_at: string | null; stages_done: number | null; stages_total: number | null; test_scenario: boolean; resume_stage: string | null }[] {
   const root = path.join(path.resolve(ctx.dataRoot), "runs");
   if (!fs.existsSync(root)) return [];
   const n = Math.min(Math.max(Number(limit) || 50, 1), 500);
@@ -837,9 +869,11 @@ export function listRuns(ctx: ServiceContext, limit = 50): { run_id: string; sta
           : "interrupted";
       controlFinished = control?.finished_at ?? null;
     } catch { controlStatus = "unknown"; }
+    const status = m?.finished_at ? manifestCompletion(m).status : controlStatus ?? manifestCompletion(m).status;
+    const prefix = RESUMABLE_STATUSES.has(status ?? "") ? unscopedCheckpoint(ctx, d, m as Partial<Manifest> | null) : [];
     return {
       run_id: d,
-      status: m?.finished_at ? manifestCompletion(m).status : controlStatus ?? manifestCompletion(m).status,
+      status,
       symbol: (m?.symbol as string) ?? null,
       name: runCompanyName(ctx, d),
       // 🔴 市场要一起给：同一代码不同市场**不是时间序列**，比较两次运行必须同市场
@@ -850,6 +884,7 @@ export function listRuns(ctx: ServiceContext, limit = 50): { run_id: string; sta
       stages_done: st ? st.filter((s) => s?.status === "complete").length : null,
       stages_total: st ? st.length : null,
       test_scenario: m?.test_scenario === true,
+      resume_stage: prefix.length ? packStages()[prefix.length] : null,
     };
   });
 }

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 import { graphRenderer } from "./helpers/ssr.ts";
+import { withRenderer } from "./helpers/render.ts";
 
 test("归档保留公司与代码并补充状态、真实时间，缺失值不猜", async () => {
   const root = fileURLToPath(new URL("../", import.meta.url));
@@ -24,9 +25,24 @@ test("归档保留公司与代码并补充状态、真实时间，缺失值不�
     const notice = renderToStaticMarkup(createElement(ResearchFailureNotice, { failure: {
       code: "quota", message: "模型额度耗尽", action: "等待恢复后重新发起", retryable: false,
     } }));
-    assert.match(notice, /模型额度耗尽/); assert.match(notice, /已落盘资料保留/);
-    assert.match(notice, /href="\/settings"/); assert.match(notice, /重新发起/);
+    assert.match(notice, /模型额度耗尽/); assert.match(notice, /已保存的资料/);
+    assert.match(notice, /href="\/settings"/); assert.match(notice, /可继续研究/);
   } finally { await server.close(); }
+});
+
+test("归档有可用断点时同时显示继续研究和全部重跑", async () => {
+  await withRenderer(async ({ load, html }) => {
+    const { ResearchRunItem } = await load("/src/verticals/finance/components/ResearchRunItem.tsx");
+    const row = (resumeStage: string | null) => html(ResearchRunItem, {
+      run: { run_id: "r1", symbol: "002608", status: "interrupted", resume_stage: resumeStage },
+      onOpen: () => {}, onResume: () => {}, onRerun: () => {}, resumeStageLabel: "成稿",
+    });
+    assert.match(row("report"), /继续研究/);
+    assert.match(row("report"), /从「成稿」阶段继续/);
+    assert.match(row("report"), /全部重跑/);
+    assert.doesNotMatch(row(null), /继续研究/);
+    assert.match(row(null), /全部重跑/);
+  });
 });
 
 test("归档行显式带打开 / 删除 / 重跑按钮;已中断算终态可删,进行中禁删,没记标的不出重跑", async () => {

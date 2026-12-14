@@ -241,6 +241,54 @@ test("模型返回后收到取消不重试、不开始下一阶段；已完成�
   } finally { fs.rmSync(repo, { recursive: true, force: true }); }
 });
 
+test("续跑复核已完成的五阶段和计算链，只重跑成稿，保留原归档", async () => {
+  const repo = tmpRepo();
+  const config = (runId: string) => makeConfig({
+    symbol: "300308", market: "SZ", repoRoot: repo, runId, endpointScope: "core",
+    python: process.execPath, calcCliRel: path.join("calc", "version.cjs"), maxRetries: 0,
+  });
+  fs.writeFileSync(path.join(repo, "calc", "version.cjs"), 'console.log(JSON.stringify({ calc_version: "0.2.0" }));');
+  const source = config("source");
+  const stopped = new AbortController();
+  const first = new FakeRunner((stage, attempt, cfg) => {
+    goodAgent(stage, attempt, cfg);
+    if (stage === "report") {
+      fs.writeFileSync(path.join(cfg.runDir, "report.md"), "未通过校验的草稿");
+      stopped.abort(new Error("中断成稿"));
+    }
+  }, source);
+  try {
+    await assert.rejects(runResearch(source, { ...deps(first, fakeFetch()), signal: stopped.signal }), /中断成稿/);
+    const sourceManifest = path.join(source.runDir, "manifest.json");
+    const sourceHash = sha256File(sourceManifest);
+    const destination = config("resume");
+    const runner = new FakeRunner((stage, attempt, cfg) => {
+      assert.equal(fs.existsSync(path.join(cfg.runDir, "report.md")), false);
+      assert.equal(fs.existsSync(path.join(cfg.runDir, "stages", "report.json")), false);
+      goodAgent(stage, attempt, cfg);
+    }, destination);
+    const fetched: string[] = [];
+    const fetcher: FetchExecutor = (...args) => {
+      fetched.push(args[1]);
+      return fakeFetch()(...args);
+    };
+    const resumed = await runResearch(destination, deps(runner, fetcher), undefined, source.runId);
+    assert.equal(resumed.status, "complete");
+    assert.deepEqual(resumed.manifest.resumed_from, { run_id: source.runId, stages: stages().slice(0, -1) });
+    assert.deepEqual(resumed.manifest.stages.map((r) => r.stage), stages());
+    assert.deepEqual(validateManifest(resumed.manifest), []);
+    assert.deepEqual(fetched, ["report"]);
+    assert.deepEqual(runner.calls.map((r) => r.stage), ["report"]);
+    assert.equal(sha256File(sourceManifest), sourceHash);
+
+    fs.appendFileSync(path.join(source.runDir, "fetch", "fetch_quote.json"), "\n");
+    const corrupt = config("corrupt");
+    const noTurn = new FakeRunner(goodAgent, corrupt);
+    await assert.rejects(runResearch(corrupt, deps(noTurn, fakeFetch()), undefined, source.runId), /完整性校验/);
+    assert.equal(noTurn.calls.length, 0);
+  } finally { fs.rmSync(repo, { recursive: true, force: true }); }
+});
+
 for (const [failure, code, attempts] of [
   ["You've hit your usage limit", "quota", 1],
   ["401 Unauthorized", "authentication", 1],
