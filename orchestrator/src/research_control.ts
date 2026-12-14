@@ -25,6 +25,25 @@ export function bindResearchPid(dataRoot: string, runId: string, token: string, 
   if (pid !== undefined) writeJson(controlPath(dataRoot, runId, "owner.json"), { ...record, pid });
 }
 
+/** 「进程记录还活着」的陈旧阈值:没绑 pid 时 owner.json 超过这个没更新就算弃置。容量扫描同一口径。 */
+export const CONTROL_STALE_MS = 60_000;
+/**
+ * 一条未收尾的进程记录是否还活着。与容量扫描(assertResearchCapacity)同一口径:
+ * 有 pid 看存活(ESRCH = 进程没了;EPERM 等 = 进程在但不是我们的,保守算活着);
+ * 没 pid(还没绑上或旧记录)看 owner.json 最近 60 秒有没有动过。finished_at 已写 → 一律不活。
+ * deleteRun 与列表 / 详情状态靠它认孤儿:服务重启或 worker 崩溃会把 control 留在未收尾,
+ * 旧口径把它当成"还在跑",归档就永远删不掉(spark 2026-12-14 实测撞过)。
+ */
+export function researchControlAlive(dataRoot: string, runId: string, record: ResearchControl): boolean {
+  if (record.finished_at) return false;
+  if (record.pid && Number.isInteger(record.pid) && record.pid > 0) {
+    try { process.kill(record.pid, 0); return true; }
+    catch (e) { return (e as NodeJS.ErrnoException).code !== "ESRCH"; }
+  }
+  try { return Date.now() - fs.statSync(controlPath(dataRoot, runId, "owner.json")).mtimeMs <= CONTROL_STALE_MS; }
+  catch { return false; }
+}
+
 export function assertResearchCapacity(dataRoot: string): void {
   const installation = installationDataRoot(dataRoot);
   const users = path.join(installation, "users");
@@ -38,12 +57,7 @@ export function assertResearchCapacity(dataRoot: string): void {
       if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(run)) continue;
       const record = readResearchControl(root, run);
       if (!record || record.finished_at) continue;
-      if (record.pid && Number.isInteger(record.pid) && record.pid > 0) {
-        try { process.kill(record.pid, 0); }
-        catch (e) { if ((e as NodeJS.ErrnoException).code === "ESRCH") { updateResearchControl(root, run, record.token, "stale"); continue; } }
-      } else if (Date.now() - fs.statSync(controlPath(root, run, "owner.json")).mtimeMs > 60000) {
-        updateResearchControl(root, run, record.token, "stale"); continue;
-      }
+      if (!researchControlAlive(root, run, record)) { updateResearchControl(root, run, record.token, "stale"); continue; }
       total++; if (path.resolve(root) === path.resolve(dataRoot)) own++;
     }
   }

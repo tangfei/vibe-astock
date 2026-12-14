@@ -30,6 +30,23 @@ function writeManifest(dir: string, body: string | object): void {
 }
 const codeOf = (e: unknown): string | undefined => (e instanceof ServiceError ? e.code : undefined);
 
+/** 一个确定死掉的 pid:子进程跑完退出后被回收,kill(pid,0) 给 ESRCH */
+async function deadPid(): Promise<number> {
+  const { spawn } = await import("node:child_process");
+  return await new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ["-e", ""]);
+    child.on("error", reject);
+    child.on("exit", () => resolve(child.pid!));
+  });
+}
+function writeControl(dataRoot: string, runId: string, body: object): string {
+  const cdir = path.join(dataRoot, "research-control", runId);
+  fs.mkdirSync(cdir, { recursive: true });
+  fs.writeFileSync(path.join(cdir, "owner.json"), JSON.stringify(body));
+  return cdir;
+}
+const TOKEN = "11111111-2222-3333-4444-555555555555";
+
 test("deleteRun:清单确认结束(complete+finished_at)→ 正常删,目录消失", () => {
   const t = tmpCtx(); try {
     const d = mkRun(t.runs, "run-done");
@@ -46,6 +63,63 @@ test("deleteRun:清单未结束(finished_at 缺失)→ 拒删 run_in_progress,�
     writeManifest(d, { run_id: "run-running", symbol: "300308", status: "running" });
     assert.throws(() => deleteRun(t.ctx, "run-running"), (e: unknown) => codeOf(e) === "run_in_progress");
     assert.equal(fs.existsSync(d), true, "进行中的运行目录必须保留");
+  } finally { t.cleanup(); }
+});
+
+test("deleteRun:清单未结束但 control 已收尾(容量扫描标的 stale)→ 孤儿记录,放行删除", () => {
+  const t = tmpCtx(); try {
+    // spark 2026-12-14 实测形状:worker 死在中途,清单永远不写 finished_at,
+    // control 被容量扫描标成 stale(finished_at 有值)——旧版只看清单,拒绝删除,用户清不掉
+    const d = mkRun(t.runs, "run-stale-control");
+    writeManifest(d, { run_id: "run-stale-control", symbol: "300308", status: "running", started_at: FINISHED });
+    const cdir = writeControl(t.ctx.dataRoot, "run-stale-control", { token: TOKEN, state: "stale", finished_at: FINISHED });
+    assert.equal(deleteRun(t.ctx, "run-stale-control").deleted, true);
+    assert.equal(fs.existsSync(d), false, "运行目录应被删除");
+    assert.equal(fs.existsSync(cdir), false, "control 目录一起清掉");
+  } finally { t.cleanup(); }
+});
+
+test("deleteRun:清单未结束、control 未收尾但进程已没 → 孤儿记录,放行删除", async () => {
+  const t = tmpCtx(); try {
+    const pid = await deadPid();
+    const d = mkRun(t.runs, "run-orphan");
+    writeManifest(d, { run_id: "run-orphan", symbol: "300308", status: "running" });
+    const cdir = writeControl(t.ctx.dataRoot, "run-orphan", { token: TOKEN, state: "running", finished_at: null, pid });
+    assert.equal(deleteRun(t.ctx, "run-orphan").deleted, true, "worker 崩溃 / 服务重启留下的孤儿要能删");
+    assert.equal(fs.existsSync(d), false);
+    assert.equal(fs.existsSync(cdir), false);
+  } finally { t.cleanup(); }
+});
+
+test("deleteRun:清单未结束、control 未收尾且没 pid、owner.json 刚更新 → 拒删(可能正在启动)", () => {
+  const t = tmpCtx(); try {
+    const d = mkRun(t.runs, "run-starting");
+    writeManifest(d, { run_id: "run-starting", symbol: "300308", status: "running" });
+    writeControl(t.ctx.dataRoot, "run-starting", { token: TOKEN, state: "starting", finished_at: null });
+    assert.throws(() => deleteRun(t.ctx, "run-starting"), (e: unknown) => codeOf(e) === "run_in_progress");
+    assert.equal(fs.existsSync(d), true, "刚 reserve 还没绑 pid 的运行必须保留");
+  } finally { t.cleanup(); }
+});
+
+test("deleteRun:清单未结束、control 未收尾且没 pid、owner.json 超过 60 秒没动 → 孤儿,放行删除", () => {
+  const t = tmpCtx(); try {
+    const d = mkRun(t.runs, "run-abandoned");
+    writeManifest(d, { run_id: "run-abandoned", symbol: "300308", status: "running" });
+    const cdir = writeControl(t.ctx.dataRoot, "run-abandoned", { token: TOKEN, state: "starting", finished_at: null });
+    const old = new Date(Date.now() - 120_000);
+    fs.utimesSync(path.join(cdir, "owner.json"), old, old);
+    assert.equal(deleteRun(t.ctx, "run-abandoned").deleted, true);
+  } finally { t.cleanup(); }
+});
+
+test("deleteRun:清单已结束但 control 未收尾且进程活着 → 仍拒删(钉住进程级兜底)", () => {
+  const t = tmpCtx(); try {
+    const d = mkRun(t.runs, "run-alive");
+    writeManifest(d, { run_id: "run-alive", symbol: "300308", status: "complete", exit_code: 0, finished_at: FINISHED, gate: { ok: true } });
+    // 用测试进程自己的 pid:process.kill(pid,0) 必活
+    writeControl(t.ctx.dataRoot, "run-alive", { token: TOKEN, state: "running", finished_at: null, pid: process.pid });
+    assert.throws(() => deleteRun(t.ctx, "run-alive"), (e: unknown) => codeOf(e) === "run_in_progress");
+    assert.equal(fs.existsSync(d), true);
   } finally { t.cleanup(); }
 });
 

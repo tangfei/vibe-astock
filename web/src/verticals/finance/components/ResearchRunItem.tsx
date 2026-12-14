@@ -1,26 +1,31 @@
 import type { RunListItem, ResearchStatus } from "../lib/backend";
-import { Loader2, Trash2 } from "lucide-react";
+import { Loader2, RotateCcw, Trash2 } from "lucide-react";
 
 export const STATUS: Record<string, string> = {
   complete: "完成", failed: "失败", incomplete: "资料不完整", unvalidated: "未通过校验", stale: "资料过期",
   running: "进行中", cancelled: "已取消", cancelling: "正在取消", finalizing: "归档收尾中", pending: "待跑",
+  interrupted: "已中断",
 };
 
-export function ResearchRunItem({ run, onOpen, onDelete, deleting }: {
+export function ResearchRunItem({ run, onOpen, onDelete, onRerun, deleting }: {
   run: RunListItem; onOpen: (id: string) => void;
   onDelete?: (id: string) => void; deleting?: boolean;
+  onRerun?: (id: string) => void;
 }) {
   const date = run.started_at ? new Date(run.started_at) : null;
   const validDate = date && Number.isFinite(date.getTime());
   // 🔴 删除许可要**正向确认**:status 必须落在已知终态集合里才给删除按钮。
   // 进行中(running/cancelling/finalizing/pending)、或 status 为 null/未知态都禁删——
-  // "无法确认记录已结束"就不让删(后端 deleteRun 另有 manifest/control 双防线兜底)。
-  const TERMINAL = new Set(["complete", "failed", "incomplete", "unvalidated", "stale", "cancelled"]);
+  // "无法确认记录已结束"就不让删(后端 deleteRun 另有 manifest/control/进程存活三重核对)。
+  // interrupted = 进程记录没了(孤儿),后端放行删除,算终态。
+  const TERMINAL = new Set(["complete", "failed", "incomplete", "unvalidated", "stale", "cancelled", "interrupted"]);
   const deletable = TERMINAL.has(run.status ?? "");
+  // 重跑要认得标的:这次运行没记下代码就无从再发起
+  const rerunnable = !!run.symbol && deletable;
   return (
-    <div className="group relative flex w-full items-center rounded-md border-b border-border/30 last:border-0 hover:bg-muted/30">
-      <button type="button" onClick={() => onOpen(run.run_id)} title={`运行标识：${run.run_id}`}
-        className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 px-1 py-2.5 pr-9 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+    <div className="group flex w-full items-center gap-2 rounded-md border-b border-border/30 px-2 py-1.5 last:border-0 hover:bg-muted/30">
+      <button type="button" onClick={() => onOpen(run.run_id)} title={`打开这次研究归档 · 运行标识：${run.run_id}`}
+        className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 py-0.5 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
         <span className="font-medium">{run.name ?? "个股"}</span>
         <span className="font-mono text-xs text-muted-foreground">{run.symbol ?? "—"}</span>
         <span className="rounded bg-muted/50 px-2 py-0.5 text-xs">{STATUS[run.status ?? ""] ?? "状态未知"}</span>
@@ -28,14 +33,27 @@ export function ResearchRunItem({ run, onOpen, onDelete, deleting }: {
           {validDate ? <>开始 <time dateTime={run.started_at!} title={run.started_at!}>{date.toLocaleString("zh-CN", { hour12: false })}</time></> : "时间未记录"}
         </span>
       </button>
-      {onDelete && (
-        <button type="button" onClick={() => onDelete(run.run_id)}
-          disabled={!deletable || deleting}
-          className="absolute right-1 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground/50 opacity-0 transition group-hover:opacity-100 hover:bg-muted hover:text-destructive disabled:cursor-not-allowed disabled:opacity-30 focus-visible:opacity-100"
-          title={deletable ? "删除这次研究归档" : "该研究未确认结束,不能删"} aria-label="删除">
-          {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+      {/* 动作显式摆出来:打开 / 重跑 / 删除 都在行尾,不靠悬停才现身 */}
+      <div className="flex shrink-0 items-center gap-1.5">
+        {onRerun && rerunnable && (
+          <button type="button" onClick={() => onRerun(run.run_id)}
+            className="inline-flex items-center gap-1 rounded-md border border-border px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:bg-primary/[0.06] hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+            title="用同一标的重新发起一次研究(新运行,不续跑旧阶段)">
+            <RotateCcw className="h-3.5 w-3.5" />重跑
+          </button>
+        )}
+        <button type="button" onClick={() => onOpen(run.run_id)}
+          className="rounded-md border border-border px-2.5 py-1 text-xs font-medium transition-colors hover:border-primary/40 hover:bg-primary/[0.06] hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+          打开
         </button>
-      )}
+        {onDelete && (
+          <button type="button" onClick={() => onDelete(run.run_id)} disabled={!deletable || deleting}
+            className="inline-flex items-center gap-1 rounded-md border border-border px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors enabled:hover:border-destructive/40 enabled:hover:bg-destructive/[0.06] enabled:hover:text-destructive disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+            title={deletable ? "删除这次研究归档(不可恢复)" : "该研究未确认结束,不能删"} aria-label="删除">
+            {deleting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}删除
+          </button>
+        )}
+      </div>
     </div>
   );
 }

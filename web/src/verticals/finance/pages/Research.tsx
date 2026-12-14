@@ -310,6 +310,43 @@ export function Research() {
     void loadRuns();
   };
 
+  /** 重跑一次归档:用**这次运行记下的标的**重新发起(新运行,不续跑旧阶段——断点续跑不是设计)。
+   *  放在 runWith 后面:页面上发起研究的入口按声明顺序排,读起来是一条线。
+   *  页面上方还有一次在跑时等它跑完,和页头「开始」同一条规矩;确认框说清代价(重取数、跑全阶段)。 */
+  const rerun = async (id: string) => {
+    if (starting) return;
+    const target = runs.find((r) => r.run_id === id);
+    if (!target) return;
+    const code = normalizeMarketSymbol(target.symbol);
+    const mk = marketOfSymbol(code);
+    if (!code || !mk) { setErr("这次运行没记下是哪只股票,没法重跑"); return; }
+    if (RUNNING.includes(active?.status ?? "")) { setErr("页面上方还有一次研究在跑,跑完才能再开"); return; }
+    const label = target.name ?? target.symbol ?? id;
+    if (!window.confirm(`用「${label}」重新发起一次研究?\n\n会建立新运行(重新取数、跑全部阶段),旧归档保留,要清自己删。`)) return;
+    setErr("");
+    setStarting(true);
+    try {
+      const r = await backend.startResearch({
+        symbol: mk === "HK" ? code.slice(0, 5) : code,
+        ...(mk === "CN" ? {} : { market: mk }),
+        ...(target.name?.trim() ? { company_name: target.name.trim() } : {}),
+        endpoints: scope,
+        knowledge: "on",
+      });
+      setActive({
+        run_id: r.run_id, exists: true, status: "running", exit_code: null,
+        stages: [], evidence_count: null, calculation_count: null, finished_at: null,
+      });
+      setActiveCode(code);
+      watch(r.run_id);
+      void loadRuns();
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : String(e));
+    } finally {
+      setStarting(false);
+    }
+  };
+
   const cancel = async () => {
     if (!active || cancelling) return;
     const id = active.run_id;
@@ -622,7 +659,8 @@ export function Research() {
           <div className="space-y-1.5">
             {shownRuns.map((r) => (
               <ResearchRunItem key={r.run_id} run={r} onOpen={(id) => void openReport(id)}
-                onDelete={(id) => void removeRun(id)} deleting={deleting === r.run_id} />
+                onDelete={(id) => void removeRun(id)} deleting={deleting === r.run_id}
+                onRerun={(id) => void rerun(id)} />
             ))}
             {delErr && <p className="pt-1 text-xs text-destructive">删除失败：{delErr}</p>}
           </div>

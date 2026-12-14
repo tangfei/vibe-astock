@@ -6,7 +6,7 @@
  */
 import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
-import { readResearchControl, removeResearchControl, reserveResearch, updateResearchControl, requestResearchCancellation, researchDecision, ResearchControlError, assertResearchCapacity, bindResearchPid, type ResearchControl } from "./research_control.ts";
+import { readResearchControl, removeResearchControl, reserveResearch, updateResearchControl, requestResearchCancellation, researchDecision, ResearchControlError, assertResearchCapacity, bindResearchPid, researchControlAlive, type ResearchControl } from "./research_control.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -611,7 +611,12 @@ export function researchStatus(ctx: ServiceContext, runId: string, lastEvents = 
   const { id, dir: runDir } = runDirOf(ctx, runId);
   const control = readResearchControl(ctx.dataRoot, id);
   const decision = control && !control.finished_at ? researchDecision(ctx.dataRoot, id) : null;
-  const controlStatus = control?.finished_at ? control.state : decision === "cancel" ? "cancelling" : decision === "finalize" ? "finalizing" : control ? "running" : null;
+  // 与 listRuns 同口径:进程没了的未收尾记录是「已中断」,不是「进行中」
+  const controlStatus = !control ? null
+    : control.finished_at ? control.state
+    : researchControlAlive(ctx.dataRoot, id, control)
+      ? decision === "cancel" ? "cancelling" : decision === "finalize" ? "finalizing" : "running"
+      : "interrupted";
   if (!fs.existsSync(runDir)) return { run_id: id, exists: !!control, status: controlStatus, exit_code: control?.finished_at ? 3 : null, stages: [], evidence_count: null, calculation_count: null, finished_at: control?.finished_at ?? null, last_events: [], report: false, viewer: null };
   const m = readJsonIfExists<Record<string, unknown>>(safePath(ctx, "runs", id, "manifest.json"));
   const evPath = safePath(ctx, "runs", id, "events.jsonl");
@@ -823,7 +828,13 @@ export function listRuns(ctx: ServiceContext, limit = 50): { run_id: string; sta
     try {
       const control = readResearchControl(ctx.dataRoot, d);
       const decision = control && !control.finished_at ? researchDecision(ctx.dataRoot, d) : null;
-      controlStatus = control ? (control.finished_at ? control.state : decision === "cancel" ? "cancelling" : decision === "finalize" ? "finalizing" : "running") : null;
+      // 进程没收尾但已经没了(worker 崩溃 / 服务重启)→「已中断」,不是「进行中」:
+      // 否则归档永远停在进行中,前端按终态禁删,孤儿记录谁也清不掉
+      controlStatus = !control ? null
+        : control.finished_at ? control.state
+        : researchControlAlive(ctx.dataRoot, d, control)
+          ? decision === "cancel" ? "cancelling" : decision === "finalize" ? "finalizing" : "running"
+          : "interrupted";
       controlFinished = control?.finished_at ?? null;
     } catch { controlStatus = "unknown"; }
     return {
@@ -853,9 +864,12 @@ export function listRuns(ctx: ServiceContext, limit = 50): { run_id: string; sta
  *   ③ **清单(manifest.json)缺失** → manifest_missing:没有清单就无从确认这条运行是否结束,
  *      不能删(可能正跑到一半,删了把半截运行连同已烧的额度一起抹掉);
  *   ④ **清单损坏**(是文件但 JSON 解析失败)→ manifest_corrupt:同上,数据已不可信,拒删并提示;
- *   ⑤ **清单未结束**(finished_at 缺失或非法时间)→ run_in_progress:还在写盘;
- *   ⑥ 进程级兜底:control(owner.json)明确未收尾(存在且 finished_at=null)→ run_in_progress;
+ *   ⑤⑥ 结束时间两份证据:清单 finished_at、进程记录 control(owner.json),任一份能证明
+ *      "不再写盘"就放行。两份都说没结束时看进程活不活(researchControlAlive,与容量扫描同口径):
+ *      活着 → run_in_progress;进程没了(worker 崩溃 / 服务重启)→ 孤儿记录,放行。
  *      control 读不出来(损坏 / 路径含链接)→ control_unreadable,同样拒删。
+ *      旧版只看清单就拒:run 死在中途清单永远不写 finished_at、control 又被容量扫描标了 stale,
+ *      删除照样被拒("清单未记录结束时间"),用户没法清理归档(spark 2026-12-14 实测撞过)。
  * 全部通过才删:先删 control 记录,再 rmSync 运行目录(顺序理由见下)。
  * 删除这两步自身失败(EACCES / EBUSY / ENOTEMPTY)→ delete_failed,不让 fs 的 errno 直接变成 500。
  */
@@ -870,13 +884,8 @@ export function deleteRun(ctx: ServiceContext, runId: string): { run_id: string;
   let m: Record<string, unknown>;
   try { m = readJson<Record<string, unknown>>(manifestPath); }
   catch { throw new ServiceError("manifest_corrupt", "该运行的清单已损坏(JSON 无法解析),无法确认是否已结束,未删除"); }
-  // ⑤ 清单未结束:finished_at 缺失 / 非字符串 / 非法时间 ⇒ 认为还在跑或没收尾
-  const finished = m.finished_at;
-  if (typeof finished !== "string" || !Number.isFinite(Date.parse(finished)))
-    throw new ServiceError("run_in_progress", "该研究还在进行中(清单未记录结束时间),等它跑完再删");
-  // ⑥ 进程级兜底:control(owner.json)比 manifest 更实时,worker 还在就拦住。
-  //    读不出来(损坏 / 路径含链接 / 权限)同样拒删:它抛的是 ResearchControlError,不是 ServiceError,
-  //    吞掉就等于"少了一条证据照删",而本函数的规矩是任何一条证据给不出"已结束"就不删。
+  // ⑥ 进程记录先读出来:读不出来(损坏 / 路径含链接 / 权限)拒删——它抛的是 ResearchControlError,
+  //    不是 ServiceError,吞掉就等于"少了一条证据照删",而本函数的规矩是任何一条证据给不出"已结束"就不删。
   let control: ResearchControl | null;
   try { control = readResearchControl(ctx.dataRoot, id); }
   catch (e) {
@@ -885,7 +894,17 @@ export function deleteRun(ctx: ServiceContext, runId: string): { run_id: string;
     if (!(e instanceof ResearchControlError)) console.error(`[deleteRun] 读取进程记录异常:${redact(e instanceof Error ? e.message : String(e), 200)}`);
     throw new ServiceError("control_unreadable", "该研究的进程记录读不出来(可能损坏,也可能是权限或路径问题),无法确认它是否还在跑,未删除;如确认这次运行早已结束,可手动删除该运行目录与 .local/research-control/<run-id>");
   }
-  if (control && !control.finished_at) throw new ServiceError("run_in_progress", "该研究还在进行中,等它跑完再删");
+  // ⑤ 清单没记结束时间:没有进程记录可核对(旧版本的运行、或记录被清过)→ 维持拒删;
+  //    有记录 → 已收尾(含容量扫描标成 stale 的)就放行;没收尾再看进程活不活:活着拒删,没了是孤儿,放行。
+  const manifestFinished = typeof m.finished_at === "string" && Number.isFinite(Date.parse(m.finished_at));
+  if (!manifestFinished) {
+    if (!control) throw new ServiceError("run_in_progress", "该研究的清单没记结束时间,也没有进程记录可核对(可能来自旧版本或记录已被清),无法确认是否还在跑,未删除;如确认早已结束,可手动删除该运行目录");
+    if (!control.finished_at && researchControlAlive(ctx.dataRoot, id, control))
+      throw new ServiceError("run_in_progress", "该研究还在进行中(清单未记录结束时间,进程还活着),等它跑完再删");
+  } else if (control && !control.finished_at && researchControlAlive(ctx.dataRoot, id, control)) {
+    // 进程级兜底:清单说结束了但 control 没收尾、进程还活着——control 比 manifest 更实时,仍拦住
+    throw new ServiceError("run_in_progress", "该研究还在进行中,等它跑完再删");
+  }
   // 先清进程记录再删运行目录:反过来的话这一步失败就只剩孤儿 control(reserveResearch 靠它判 run_exists),
   // 而且用户已经看到目录没了却收到报错。这个顺序下第一步失败时运行目录还原封不动。
   // 两步都要接:它们抛的是 fs 的 errno 错误(EACCES/EBUSY/ENOTEMPTY),不是 ServiceError ——
