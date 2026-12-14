@@ -9,7 +9,8 @@
  *
  * 来源(都是已接好的端点,不新增数据源):
  *   范围:台账里的自选 / 持仓;中证 / 国证官网的指数成分文件(index_constituents);
- *         全部A股(2026-12-12 Simon 要全选)走东财全市场行业分组(em_stock_industry_map,与市场云图同源)。
+ *         全部A股(2026-12-12 Simon 要全选)走东财全市场行业分组(em_stock_industry_map,与市场云图同源),
+ *         东财 clist 通道不可用时走腾讯 hy2 备源(tx_industry_map,与市场云图备源同一套接线,2026-12-14 spark 实测 push2/clist 间歇性挂)。
  *         成分全表在取数器落盘的 extracted 文件里,信封里的证据只列前 30 只 —— 读不到全表时只核对这几只并写进 gaps。
  *   指标:腾讯批量行情(tx_quotes_batch),每次 50 只(取数参数数组的上限)。
  *   ST:腾讯行情里的证券简称。交易所给 ST / *ST 的标记就写在简称里,退市整理期的简称带「退」。
@@ -213,26 +214,50 @@ export interface UniverseInfo { id: string; label: string; size: number; as_of: 
 
 /** 全市场名单首趟要翻约 60 页(东财跨进程串行锁下更慢),放宽到 5 分钟,与市场云图同一档 */
 const ALL_MARKET_TIMEOUT_MS = 300_000;
+/** 备源(腾讯 hy2)首趟:约 124 板成分 + aStock 全市场扫一遍,约 1–3 分钟,放宽到 7 分钟(与市场云图备源同一档) */
+const ALL_MARKET_BACKUP_TIMEOUT_MS = 420_000;
 interface MapEnv { status?: string; reason?: string; extra?: { groups?: unknown; totals?: unknown } }
 
+const ALL_MARKET_SOURCE = "东财全市场行业分组(em_stock_industry_map,与云图同源)";
+const ALL_MARKET_BACKUP_SOURCE = "腾讯全市场行业分组(tx_industry_map,云图备源)";
+
 /**
- * 「全部A股」名单(2026-12-12 Simon:范围要能全选):东财全市场行业分组(em_stock_industry_map,
- * 与市场云图同源)里的沪深京 A 股,按代码去重排好。首趟约 60 页,端点自带缓存。
- * 🔴 没取到写缺口、名单空着 —— 不假装全市场没有股票;端点声明了总只数而读到的不同,也写缺口。
+ * 全市场名单取数:主通道 em_stock_industry_map 失败(抛错或信封 failed)→ 腾讯 hy2 备源 tx_industry_map。
+ * 备源与主通道同 mapper,信封形状一致(extra.groups[].stocks[]),解析代码共用;
+ * 备源只在主通道**失败**时打(主通道 ok 但分组空 / 没取全是既有缺口行为,不换源)—— 与市场云图同一套纪律;
+ * 两边都失败 → 缺口逐条写原因(不填 0),名单空着。
  */
-async function allMarketUniverse(ctx: ServiceContext, signal: AbortSignal, consistency: { mode: "fresh" } | undefined, gaps: string[]): Promise<{ info: UniverseInfo; members: { symbol: string; name: string }[] }> {
-  const source = "东财全市场行业分组(em_stock_industry_map,与云图同源)";
-  let env: MapEnv | undefined;
-  let asOf: string | null = null;
+async function fetchAllMarketEnv(ctx: ServiceContext, signal: AbortSignal, consistency: { mode: "fresh" } | undefined, gaps: string[]): Promise<{ env: MapEnv | undefined; asOf: string | null; source: string }> {
+  const cons = consistency ? { consistency } : {};
   try {
-    const r = await fetchEndpoint(ctx, { endpoint: "em_stock_industry_map", ...(consistency ? { consistency } : {}), signal, timeout_ms: ALL_MARKET_TIMEOUT_MS });
-    asOf = r.fetched_at ?? null;
-    env = r.envelope as MapEnv;
-    if (env.status === "failed") gaps.push(`全部A股名单没取到${failedNote(env) ? `(${failedNote(env)})` : ""}`);
+    const r = await fetchEndpoint(ctx, { endpoint: "em_stock_industry_map", ...cons, signal, timeout_ms: ALL_MARKET_TIMEOUT_MS });
+    const env = r.envelope as MapEnv;
+    if (env.status !== "failed") return { env, asOf: r.fetched_at ?? null, source: ALL_MARKET_SOURCE };
+    gaps.push(`全部A股名单没取到${failedNote(env) ? `(${failedNote(env)})` : ""}`);
   } catch (e) {
     if (signal.aborted) throw e;
     gaps.push(`全部A股名单没取到(${e instanceof Error ? e.message : String(e)})`);
   }
+  try {
+    const r = await fetchEndpoint(ctx, { endpoint: "tx_industry_map", ...cons, signal, timeout_ms: ALL_MARKET_BACKUP_TIMEOUT_MS });
+    const env = r.envelope as MapEnv;
+    if (env.status !== "failed") return { env, asOf: r.fetched_at ?? null, source: ALL_MARKET_BACKUP_SOURCE };
+    gaps.push(`全部A股名单腾讯 hy2 备源也没取到${failedNote(env) ? `(${failedNote(env)})` : ""}`);
+  } catch (e) {
+    if (signal.aborted) throw e;
+    gaps.push(`全部A股名单腾讯 hy2 备源也没取到(${e instanceof Error ? e.message : String(e)})`);
+  }
+  return { env: undefined, asOf: null, source: ALL_MARKET_SOURCE };
+}
+
+/**
+ * 「全部A股」名单(2026-12-12 Simon:范围要能全选):沪深京 A 股,按代码去重排好。
+ * 主通道 = 东财全市场行业分组(与市场云图同源);备源 = 腾讯 hy2(2026-12-14 spark 实测 push2/clist
+ * 间歇性挂、选股页整页 0 只后接上,与市场云图备源同一套接线)。首趟约 60 页,端点自带缓存。
+ * 🔴 没取到写缺口、名单空着 —— 不假装全市场没有股票;端点声明了总只数而读到的不同,也写缺口。
+ */
+async function allMarketUniverse(ctx: ServiceContext, signal: AbortSignal, consistency: { mode: "fresh" } | undefined, gaps: string[]): Promise<{ info: UniverseInfo; members: { symbol: string; name: string }[] }> {
+  const { env, asOf, source } = await fetchAllMarketEnv(ctx, signal, consistency, gaps);
   let members: { symbol: string; name: string }[] = [];
   if (env && env.status !== "failed") {
     const extra = env.extra;
@@ -265,7 +290,7 @@ async function allMarketUniverse(ctx: ServiceContext, signal: AbortSignal, consi
 export async function resolveUniverse(ctx: ServiceContext, uid: string, signal: AbortSignal, consistency: { mode: "fresh" } | undefined, gaps: string[]): Promise<{ info: UniverseInfo; members: { symbol: string; name: string }[] }> {
   const uni = UNIVERSES.find((u) => u.id === uid);
   if (!uni) throw new ServiceError("bad_query", `没有这个范围:${uid.slice(0, 20)}`);
-  // 「全部A股」走全市场名单(东财行业分组),不读台账也不读指数成分文件
+  // 「全部A股」走全市场名单(东财行业分组,腾讯 hy2 备源),不读台账也不读指数成分文件
   if (uid === ALL_UNIVERSE.id) return allMarketUniverse(ctx, signal, consistency, gaps);
   let members: { symbol: string; name: string }[] = [];
   let asOf: string | null = null;

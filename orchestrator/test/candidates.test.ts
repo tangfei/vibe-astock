@@ -183,6 +183,9 @@ if ep=='index_constituents':
 if ep=='em_stock_industry_map':
   if cfg.get('map_fail'): done({'status':'failed','reason':'clist 502','evidence':[]})
   done({'status':'ok','evidence':[],'extra':{'groups':cfg.get('map_groups',[]),'totals':{'count':cfg.get('map_count')}}})
+if ep=='tx_industry_map':
+  if cfg.get('tx_fail'): done({'status':'failed','reason':'腾讯 hy2 502','evidence':[]})
+  done({'status':'ok','evidence':[],'extra':{'groups':cfg.get('map_groups',[]),'totals':{'count':cfg.get('map_count')}}})
 if ep=='tx_quotes_batch':
   codes=args['codes']
   if any(c in cfg.get('fail_codes',[]) for c in codes): done({'status':'failed','evidence':[],'errors':[{'source':'tencent','error':'HTTP 502 Bad Gateway'}]})
@@ -197,7 +200,7 @@ if ep=='tx_quotes_batch':
 done({'status':'failed','reason':'unknown','evidence':[]})
 `;
 
-interface Cfg { members?: [string, string][]; count?: number; quotes?: Record<string, Record<string, unknown>>; fail_codes?: string[]; stale?: string[]; idx_fail?: boolean; no_raw?: boolean; map_groups?: { industry: string; board_code: string | null; stocks: { code: string; name: string }[] }[]; map_count?: number; map_fail?: boolean }
+interface Cfg { members?: [string, string][]; count?: number; quotes?: Record<string, Record<string, unknown>>; fail_codes?: string[]; stale?: string[]; idx_fail?: boolean; no_raw?: boolean; map_groups?: { industry: string; board_code: string | null; stocks: { code: string; name: string }[] }[]; map_count?: number; map_fail?: boolean; tx_fail?: boolean }
 
 function fakeCtx(): ServiceContext & { setCfg(c: Cfg): void; calls(): { ep: string; sym: string; args: { codes?: string[] } }[] } {
   const repo = tmpRoot();
@@ -301,13 +304,45 @@ test("全部A股范围:名单取东财全市场行业分组(与云图同源),按
 
   const ctx3 = fakeCtx();
   try {
-    ctx3.setCfg({ map_fail: true, quotes });
+    ctx3.setCfg({ map_fail: true, tx_fail: true, quotes });
     const r = await run(ctx3, { universe: "all", pe_ttm_min: "0" });
     assert.equal(r.universe.size, 0);
     assert.deepEqual(r.rows, [], "没取到就空着,不假装全市场没有股票");
     assert.ok(r.gaps.some((g) => /全部A股名单没取到/.test(g)), JSON.stringify(r.gaps));
+    assert.ok(r.gaps.some((g) => /腾讯 hy2 备源也没取到/.test(g)), JSON.stringify(r.gaps));
     assert.deepEqual(quoteCalls(ctx3), [], "名单没取到就不打行情");
   } finally { closeAllStoresSync(); fs.rmSync(ctx3.repoRoot, { recursive: true, force: true }); }
+});
+
+test("全部A股:东财 clist 挂了走腾讯 hy2 备源(与市场云图同一套接线);来源如实写,缺口保留主通道原因;主通道 ok 但分组空不换源", async () => {
+  const groups = [
+    { industry: "银行Ⅱ", board_code: "BK0475", stocks: [{ code: "600000", name: "样本甲" }, { code: "600001", name: "样本乙" }] },
+    { industry: "电子", board_code: "BK1201", stocks: [{ code: "600002", name: "样本丙" }, { code: "600000", name: "样本甲重复" }] },
+  ];
+  const quotes = { "600000": { pe_ttm: 5 }, "600001": { pe_ttm: 6 }, "600002": { pe_ttm: 7 } };
+  const ctx = fakeCtx();
+  try {
+    ctx.setCfg({ map_fail: true, map_groups: groups, map_count: 3, quotes });
+    const r = await run(ctx, { universe: "all", pe_ttm_min: "0", pe_ttm_max: "15" });
+    assert.equal(r.universe.size, 3, "备源名单同样按代码去重排好");
+    assert.deepEqual(r.rows.map((x) => x.symbol), ["600000", "600001", "600002"]);
+    assert.match(r.universe.source, /tx_industry_map/, "来源如实写:本次经腾讯备源");
+    assert.doesNotMatch(r.universe.source, /em_stock_industry_map/, "备源就不冒认东财");
+    const eps = ctx.calls().map((c) => c.ep);
+    assert.equal(eps.filter((e) => e === "em_stock_industry_map").length, 1);
+    assert.equal(eps.filter((e) => e === "tx_industry_map").length, 1, "备源只打一次");
+    assert.ok(r.gaps.some((g) => /全部A股名单没取到\(clist 502\)/.test(g)), JSON.stringify(r.gaps));
+    assert.ok(quoteCalls(ctx).length > 0, "备源取到名单后照常住行情");
+    assert.equal(complianceGate(JSON.stringify(r, null, 1)).ok, true);
+  } finally { closeAllStoresSync(); fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
+
+  const ctx2 = fakeCtx();
+  try {
+    ctx2.setCfg({ map_groups: [], map_count: 0, quotes });
+    const r = await run(ctx2, { universe: "all", pe_ttm_min: "0" });
+    assert.equal(ctx2.calls().filter((c) => c.ep === "tx_industry_map").length, 0, "主通道 ok 但分组空是既有缺口行为,不换源");
+    assert.ok(r.gaps.some((g) => /一个分组都没读到/.test(g)), JSON.stringify(r.gaps));
+  } finally { closeAllStoresSync(); fs.rmSync(ctx2.repoRoot, { recursive: true, force: true }); }
 });
 
 test("候选池:「重新取数」只重取行情,不重取成分文件;不刷新时整条走缓存", async () => {
