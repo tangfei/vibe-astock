@@ -329,6 +329,12 @@ export const backend = {
   setSecContact: (contact: string | null) => call<SecContactStatus>("/settings/sec-contact", {
     method: "POST", body: JSON.stringify({ contact }),
   }),
+  /** 同花顺金融数据 API 密钥(选填):只回来源和打码后的样子 */
+  fuyaoKey: () => call<FuyaoKeyStatus>("/settings/fuyao-key"),
+  /** 保存密钥;null 或空白 = 清除(短线六端点回到「缺 key 明示原因」,原因/日历回落现有源) */
+  setFuyaoKey: (key: string | null) => call<FuyaoKeyStatus>("/settings/fuyao-key", {
+    method: "POST", body: JSON.stringify({ key }),
+  }),
   reports: () => call<{
     id: string; name: string; size: number; ext: string; ts: number; uploaded_at: string;
     chars: number; pages: number | null; truncated: boolean; symbols: string[];
@@ -758,6 +764,17 @@ export interface SecContactStatus {
   /** 打码后的样子,如「Z*** S*** z***@example.com」;没填为 null */
   masked: string | null;
   /** 格式对不对(环境变量是部署者自己写的,可能不对) */
+  valid: boolean;
+}
+
+export interface FuyaoKeyStatus {
+  /** saved = 设置页保存的(优先);env = 环境变量 HITHINK_FINANCE_API_KEY 兜底;none = 没配 */
+  source: "saved" | "env" | "none";
+  /** 打码后的样子;没配为 null */
+  masked: string | null;
+  /** 环境变量也设着(保存的优先,只是提示一句) */
+  env_also_set: boolean;
+  /** 格式对不对(环境变量不合格当没设) */
   valid: boolean;
 }
 

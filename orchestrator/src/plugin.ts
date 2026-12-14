@@ -489,6 +489,12 @@ export interface SavedCredential {
   readonly bodyField: string;
   /** 远程访问模式下拒绝在页面修改时给的提示 */
   readonly remoteLockedMessage: string;
+  /**
+   * 远程访问模式下仍允许**管理员**在页面修改(member 照旧拒)。默认锁死:
+   * 代表「这台机器以谁的名义访问外部服务」的凭据由部署者的环境变量决定;
+   * 需要在页面里轮换的机器级共享凭据(如数据源密钥)才声明这一项。
+   */
+  readonly adminEditableInRemote?: boolean;
   /** 页面看到的状态(来源、打码后的样子),不回传原文 */
   readonly status: (dataRoot: string, env: NodeJS.ProcessEnv) => unknown;
   /** 交给取数 / 工具子进程的值;没有或不合格 = null */
@@ -1315,16 +1321,17 @@ function register(plugin: Plugin): void {
   if (rawCreds !== undefined && !Array.isArray(rawCreds)) throw new Error("Plugin.savedCredentials 必须是数组或不提供");
   const savedCredentials = rawCreds === undefined ? undefined : Object.freeze(rawCreds.map((c, i) => {
     if (!isPlainObject(c)) throw new Error(`Plugin.savedCredentials[${i}] 必须是普通对象`);
-    assertNoExtraKeys(`savedCredentials[${i}]`, c, ["id", "envVar", "bodyField", "remoteLockedMessage", "status", "value", "save"]);
-    const { id, envVar, bodyField, remoteLockedMessage, status, value, save } = c;
+    assertNoExtraKeys(`savedCredentials[${i}]`, c, ["id", "envVar", "bodyField", "remoteLockedMessage", "adminEditableInRemote", "status", "value", "save"]);
+    const { id, envVar, bodyField, remoteLockedMessage, adminEditableInRemote, status, value, save } = c;
     if (typeof id !== "string" || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id)) throw new Error(`Plugin.savedCredentials[${i}].id 只许小写字母、数字、连字符`);
     if (typeof envVar !== "string" || !/^[A-Z][A-Z0-9_]*$/.test(envVar)) throw new Error(`Plugin.savedCredentials[${i}].envVar 必须是大写环境变量名`);
     if (typeof bodyField !== "string" || !bodyField.trim()) throw new Error(`Plugin.savedCredentials[${i}].bodyField 必须是非空字符串`);
     if (typeof remoteLockedMessage !== "string" || !remoteLockedMessage.trim()) throw new Error(`Plugin.savedCredentials[${i}].remoteLockedMessage 必须是非空字符串`);
+    if (adminEditableInRemote !== undefined && typeof adminEditableInRemote !== "boolean") throw new Error(`Plugin.savedCredentials[${i}].adminEditableInRemote 必须是布尔值或不提供`);
     for (const [k, f] of [["status", status], ["value", value], ["save", save]] as const) {
       if (typeof f !== "function") throw new Error(`Plugin.savedCredentials[${i}].${k} 必须是函数`);
     }
-    return Object.freeze({ id, envVar, bodyField, remoteLockedMessage, status, value, save } as SavedCredential);
+    return Object.freeze({ id, envVar, bodyField, remoteLockedMessage, ...(adminEditableInRemote === undefined ? {} : { adminEditableInRemote }), status, value, save } as SavedCredential);
   }));
   if (savedCredentials) {
     for (const k of ["id", "envVar"] as const) {

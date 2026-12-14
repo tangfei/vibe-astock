@@ -326,13 +326,16 @@ test("列表名称来源与设置页凭据:文件名只许单层 .json,凭据 id
   rejects(plugin({ savedCredentials: [{ ...cred, envVar: "lower" }] }), /envVar 必须是大写环境变量名/);
   rejects(plugin({ savedCredentials: [{ ...cred, save: undefined }] } as never), /savedCredentials\[0\]\.save 必须是函数/);
   rejects(plugin({ savedCredentials: [cred, cred] }), /savedCredentials 的 id 有重复/);
+  rejects(plugin({ savedCredentials: [{ ...cred, adminEditableInRemote: "yes" }] } as never), /adminEditableInRemote 必须是布尔值/);
   resetPlugin();
   registerPlugin(plugin({ runNameSources: undefined, savedCredentials: undefined }));
   assert.equal(currentPlugin().savedCredentials, undefined, "不提供就是没有");
   resetPlugin();
   registerPlugin(FINANCE_PLUGIN);
   assert.ok(Object.isFrozen(currentPlugin().runNameSources) && Object.isFrozen(currentPlugin().savedCredentials![0]));
-  assert.deepEqual(currentPlugin().savedCredentials!.map((c) => c.id), ["sec-contact"]);
+  assert.deepEqual(currentPlugin().savedCredentials!.map((c) => c.id), ["sec-contact", "fuyao-key"]);
+  assert.equal(currentPlugin().savedCredentials![0]!.adminEditableInRemote, undefined, "SEC 联系方式没声明:远程模式照旧锁死");
+  assert.equal(currentPlugin().savedCredentials![1]!.adminEditableInRemote, true, "数据源密钥:远程模式下管理员可在页面改");
 });
 
 test("__proto__ 之类的键要拒:写进普通对象会被静默吞掉,让整条配置凭空消失", () => {

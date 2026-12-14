@@ -1301,11 +1301,13 @@ export function credentialStatus(ctx: Pick<ServiceContext, "dataRoot">, id: stri
   return credentialOrThrow(id).status(ctx.dataRoot, env);
 }
 
-/** 设置页保存 / 清除选填凭据:请求体 {<bodyField>: 值},值为 null = 清除 */
-export function setCredential(ctx: Pick<ServiceContext, "dataRoot">, id: string, body: unknown, env: NodeJS.ProcessEnv = process.env): unknown {
+/** 设置页保存 / 清除选填凭据:请求体 {<bodyField>: 值},值为 null = 清除。
+ *  role 只影响远程模式的锁:默认 admin —— 直连调用方(本机 CLI / MCP / 测试,持 Bearer)按部署者本人算,与 roleOf 同口径。 */
+export function setCredential(ctx: Pick<ServiceContext, "dataRoot">, id: string, body: unknown, env: NodeJS.ProcessEnv = process.env, role: "admin" | "member" = "admin"): unknown {
   const c = credentialOrThrow(id);
-  // 远程访问模式:拿到分享链接的人不能替部署者改这台机器以谁的名义访问外部服务
-  if (env.VRA_REMOTE === "1") throw new ServiceError("remote_forbidden", c.remoteLockedMessage);
+  // 远程访问模式:默认不许在页面改(拿到分享链接的人不能替部署者改这台机器以谁的名义访问外部服务);
+  // 例外:垂类声明过 adminEditableInRemote 的凭据允许管理员改,member 一律拒
+  if (env.VRA_REMOTE === "1" && !(c.adminEditableInRemote === true && role === "admin")) throw new ServiceError("remote_forbidden", c.remoteLockedMessage);
   const input = body && typeof body === "object" && !Array.isArray(body) && Object.hasOwn(body, c.bodyField)
     ? (body as Record<string, unknown>)[c.bodyField] : undefined;
   try {

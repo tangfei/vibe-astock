@@ -429,7 +429,7 @@ export function createApiServer(installationCtx: ServiceContext, opts: { token: 
       // 设置页的选填凭据(垂类声明,见 Plugin.savedCredentials):GET 只给来源和打码后的样子;POST {<字段>: 值},值为 null = 清除
       if (parts[0] === "settings" && parts.length === 2 && parts[1] && savedCredential(parts[1])) {
         if (req.method === "GET") return send(res, 200, credentialStatus(ctx, parts[1]));
-        if (req.method === "POST") return send(res, 200, setCredential(ctx, parts[1], await readBody(req)));
+        if (req.method === "POST") return send(res, 200, setCredential(ctx, parts[1], await readBody(req), process.env, identity.role));
       }
       if (req.method === "GET" && url.pathname === "/endpoints") return send(res, 200, listEndpoints(ctx, { layer: q.layer, market: q.market, q: q.q, enabled_only: q.enabled_only === "1", for_ui: q.all !== "1" }));
       // 界面查询:页面按**名字**要一屏数据,不点名物理端点(见 service.pageQuery)

@@ -10,6 +10,7 @@ import { LLM_KEY } from "@/lib/llmStore";
 import { testAndSaveAi } from "@/lib/aiConnection";
 import { useAiRuntime } from "@/hooks/useAiRuntime";
 import { SecContactCard } from "@/components/SecContactCard";
+import { FuyaoKeyCard } from "@/components/FuyaoKeyCard";
 import { PageTabs, type PageTab } from "../components/ui/PageTabs";
 import { BTN_GHOST, BTN_GHOST_DANGER } from "@/components/ui/btnStyles";
 import { BrandingCard } from "../components/BrandingCard";
@@ -653,6 +654,7 @@ export function Settings() {
       )}
 
       <div className="mb-4"><SecContactCard /></div>
+      <div className="mb-4"><FuyaoKeyCard /></div>
       </>)}
     </div>
   );

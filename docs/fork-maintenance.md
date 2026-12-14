@@ -13,6 +13,7 @@
 - `datasources/CATALOG.md` 重新生成:195 端点(全部启用)/ 37 层;`.agents/skills/README.md` 与 data-access SKILL.md §7 同步(旧计数 170/167/35/33 早已过期)。
 - spark 实跑修掉两处「文档 vs 线上」漂移(部署 `6afb6ff` / `68f214a`):① 扶摇日历回 yyyyMMdd,而 `open_days_between` 边界是带横杠 ISO——混格式时整月被滤光,`prev_trade_date` → None → 端点全报「找不到最近的已收盘交易日」;`_fuyao_days` 取回即归一成 ISO(深交所回落本来就是 ISO)。② 天梯 `item[].date` 文档写 yyyyMMdd、线上回 YYYY-MM-DD;builder 改 `S.iso()` 两种都收,漂移记进 VENDOR.md。教训:示例值一律以线上实测为准。
 - 验证:新增 `scripts/tests/test_hithink_fuyao.py` 37 项 + `tests/conftest.py`(autouse 摘掉机器级 key 环境变量,测试不联网不受本机配置影响);全量 pytest 1818 通过(2 个失败是既有 Windows symlink 权限基线,calc/tests,与本批无关);mypy 123 文件通过。仅动 Python 树 + 文档,web / orchestrator 门禁未跑(无需)。spark 实跑:六端点 4×ok(2026-12-11)+ 天梯 / 异动 partial(窗口含未收盘的今天,按设计不缓存);涨停原因链 61/61 只走扶摇,署名在;部署后服务健康检查通过。
+- 同日第二批:key 配置搬进设置页(「系统配置 → 接入 AI」新增「同花顺金融数据 API(选填)」卡片:保存 / 修改 / 清除 / 测试连接,保存成功自动测一次接通)。落位机器级 `.local/fuyao-key.json`(0600,临时文件 + 改名);**页面保存的优先于环境变量**——`fuyao.env` / 用户级环境变量仍是部署者兜底,不锁页面。Core 给 `SavedCredential` 加 `adminEditableInRemote`(只有这条凭据声明:远程模式下管理员可在页面改,member 一律服务端拒;sec-contact 照旧锁死),api 路由把登录角色传进 `setCredential`;取数 / 工具子进程照旧经 `authEnvValue` 拿值,每用户空间(dataRoot 在 `users/<id>` 下)经 `installationDataRoot` 回到机器级那份文件。「测试连接」复用现有 `/fetch` 路由跑 `cn_fuyao_limit_up_statistics`(单 GET 无分页)。验证:orchestrator fuyao_key / plugin / sec_contact 定向 54 项过,全量失败集与基线 stash 对照逐名相同(45 项全在 41–51 环境带内);web 526 项 + build 通过。
 
 ### 2026-12-13 启动探针与账户门禁一致性修复
 

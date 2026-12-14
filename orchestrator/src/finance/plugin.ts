@@ -18,6 +18,7 @@ import { financeBaselinePeriod } from "./fiscal_year.ts";
 import { FINANCE_ROLES, FINANCE_ROLE_SOURCE_FNS, FINANCE_SLOTS, GLOBAL_CONTRACT } from "./semantic_slots.ts";
 import { FINANCE_STAGE_VALIDATORS } from "./stage_validators.ts";
 import { SEC_CONTACT_CREDENTIAL } from "./sec_contact.ts";
+import { FUYAO_KEY_CREDENTIAL } from "./fuyao_key.ts";
 import { reportBareCodes, reportSymbolAliases, reportSymbols } from "./report_symbols.ts";
 import { CHOKE_FILE_REL, loadChokeTable, scanChokepoints, writeChokeFile } from "./chokepoint.ts";
 import { buildGateRewritePrompt, buildStagePrompt } from "./stages.ts";
@@ -216,8 +217,9 @@ export const FINANCE_PLUGIN: Plugin = {
     { file: "global_quote_ref.json", field: "security_name" },
     { file: "em_global_profile.json", field: "company_short_name" },
   ],
-  // 设置页选填的 SEC 联系方式(EDGAR 要求请求头里写访问者的英文姓名和邮箱)
-  savedCredentials: [SEC_CONTACT_CREDENTIAL],
+  // 设置页选填凭据:SEC 联系方式(EDGAR 要求请求头里写访问者的英文姓名和邮箱)+
+  // 同花顺金融数据 API(扶摇)密钥(短线六端点与原因/日历降级链的机器级共享凭据,管理员可在远程模式页面改)
+  savedCredentials: [SEC_CONTACT_CREDENTIAL, FUYAO_KEY_CREDENTIAL],
   doctorChecks: ({ dataRoot }) => {
     const rows = thermoLedgerOverview({ dataRoot });
     const bad = rows.filter((r) => r.unreadable || r.dropped > 0);
