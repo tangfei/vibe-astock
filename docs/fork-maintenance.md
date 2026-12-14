@@ -8,10 +8,11 @@
 
 - 新数据源 `hithink-fuyao`(官方 REST,fuyao.aicubes.cn,header `X-api-key`,信封 `code==0` 才算成功):注册表新增 6 个端点 `cn_fuyao_limit_up_pool` / `cn_fuyao_limit_break_pool` / `cn_fuyao_limit_down_pool` / `cn_fuyao_ladder_matrix` / `cn_fuyao_limit_up_statistics` / `cn_fuyao_abnormal_monitor`(层「8 打板」×3 + 天梯、「10 情绪」统计、「21 事件驱动」异动),实现 `scripts/sources/hithink_fuyao.py`(HTTP + 分页)+ `shortline_fuyao.py`(builder / renderer)+ `mappers_fuyao.py`;compliance `cn-public`(与 iwencai 同档,官方商业 API 非政府数据)。`null`=未披露不补零,统计端点核对 `trade_date` 防串日,正文署名「按同花顺金融数据 API」。
 - 两条降级链(配了 key 才启用,缺省行为不变):涨停原因 扶摇涨停池 → 问财 → 同花顺涨停揭秘(`shortline_themes.py`);交易日历 扶摇近一年交易日 → 深交所官方日历(`shortline.py`,`_fuyao_month` 只答窗口内月份,窗口外回落)。回落都写进 source_note / errs,调用方看不出差别。
-- key 落位(不进仓库):环境变量 `HITHINK_FINANCE_API_KEY`。spark = `.local/fuyao.env`(git-ignored,umask 077)+ `.runtime/start-spark.sh` 里 source;本机 Windows = 用户级环境变量。验证只看变量名存在,不 echo 值。缺 key 时注册表守卫直接 failed 并明示,不静默回落成 0。
+- key 落位(不进仓库):环境变量 `HITHINK_FINANCE_API_KEY`。spark = `.local/fuyao.env`(git-ignored,umask 077,600)+ `.runtime/start-spark.sh` 里 source(缺文件不设变量,现有源行为不变);本机 Windows = 用户级环境变量(已设)。验证只看变量名 / 长度,不 echo 值;服务进程(MainPID 及 node 子进程)已按名确认带变量。缺 key 时注册表守卫直接 failed 并明示,不静默回落成 0。
 - vendored 官方 Agent skill `.agents/skills/hithink-finance/`(Hithink-Tech-Org/Financial-API `skills/hithink-finance/`,MIT,VENDOR.md 记上游与 re-vendor 纪律):给本机终端 Agent 查 REST 契约用,**不注入研究线程**(不在 STAGE_SKILLS,研究线程受控工具无网络);注册表只用首批子集,references 其余端点是要用再登记的契约参考。
 - `datasources/CATALOG.md` 重新生成:195 端点(全部启用)/ 37 层;`.agents/skills/README.md` 与 data-access SKILL.md §7 同步(旧计数 170/167/35/33 早已过期)。
-- 验证:新增 `scripts/tests/test_hithink_fuyao.py` 35 项 + `tests/conftest.py`(autouse 摘掉机器级 key 环境变量,测试不联网不受本机配置影响);全量 pytest 1817 通过(2 个失败是既有 Windows symlink 权限基线,calc/tests,与本批无关);mypy 123 文件通过。仅动 Python 树 + 文档,web / orchestrator 门禁未跑(无需)。
+- spark 实跑修掉两处「文档 vs 线上」漂移(部署 `6afb6ff` / `68f214a`):① 扶摇日历回 yyyyMMdd,而 `open_days_between` 边界是带横杠 ISO——混格式时整月被滤光,`prev_trade_date` → None → 端点全报「找不到最近的已收盘交易日」;`_fuyao_days` 取回即归一成 ISO(深交所回落本来就是 ISO)。② 天梯 `item[].date` 文档写 yyyyMMdd、线上回 YYYY-MM-DD;builder 改 `S.iso()` 两种都收,漂移记进 VENDOR.md。教训:示例值一律以线上实测为准。
+- 验证:新增 `scripts/tests/test_hithink_fuyao.py` 37 项 + `tests/conftest.py`(autouse 摘掉机器级 key 环境变量,测试不联网不受本机配置影响);全量 pytest 1818 通过(2 个失败是既有 Windows symlink 权限基线,calc/tests,与本批无关);mypy 123 文件通过。仅动 Python 树 + 文档,web / orchestrator 门禁未跑(无需)。spark 实跑:六端点 4×ok(2026-12-11)+ 天梯 / 异动 partial(窗口含未收盘的今天,按设计不缓存);涨停原因链 61/61 只走扶摇,署名在;部署后服务健康检查通过。
 
 ### 2026-12-13 启动探针与账户门禁一致性修复
 
