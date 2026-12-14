@@ -10,8 +10,9 @@ import type { TreemapGroup, TreemapStock } from "./viewTypes";
 
 /** 幅度顶格:|涨跌幅| 到 7% 就用最深的一档,再大也不更深(涨停板 10% / 20% 不至于糊成一片) */
 export const PCT_FULL = 7;
-/** 最小可见深度:一点点涨跌也要看得见,只是浅 */
-const ALPHA_MIN = 0.3;
+/** 最小可见深度(饱和度地板):一点点涨跌也要看得见 —— 2026-12-14 用户反馈浅色主题下发虚
+ *  (参考云图连 +0.1% 都是实的红/绿),地板 0.3 → 0.55;色相仍取自令牌,这里只动透明度 */
+export const ALPHA_MIN = 0.55;
 /** 平盘(恰好 0)用中性色的淡档:和「停牌灰」区分开 —— 平盘是读到的,停牌是没读到 */
 export const ZERO_ALPHA = 0.18;
 /** 微小矩形阈值:面积占全市场不到这个比例的叶子不画(0.02%,约 ±7% 顶格那条线的另一半) */
@@ -43,9 +44,11 @@ export function withAlpha(color: string, alpha: number): string {
   return color;
 }
 
-/** 幅度 → 深度:|pct| 越小越浅,到 PCT_FULL 顶格(1) */
+/** 幅度 → 深度:|pct| 越小越浅,到 PCT_FULL 顶格(1)。
+ *  开方曲线而不是线性:小幅度快速爬向饱和(A 股多数交易日在 ±3% 内,线性 ramps 全糊在地板上),
+ *  大幅度趋近顶格,单调性不变。 */
 export function depthAlpha(pct: number): number {
-  const t = Math.min(Math.abs(pct) / PCT_FULL, 1);
+  const t = Math.min(Math.sqrt(Math.abs(pct) / PCT_FULL), 1);
   return ALPHA_MIN + (1 - ALPHA_MIN) * t;
 }
 

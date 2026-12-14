@@ -1,6 +1,7 @@
 /**
  * 市场云图:行业 × 个股的矩形树图(ECharts treemap,canvas 渲染 —— 五千多个矩形只有 canvas 扛得住)。
  * 面积 = 总市值或成交额;颜色 = 当日涨跌幅(红涨绿跌,幅度越深越大,±7% 顶格);停牌 / 无报价中性灰 + 单独计数。
+ * 叶子标签直接写「名称 + 涨跌幅」,不用悬停才看得到;块太小装不下就截断、重叠就隐藏,tooltip 里始终有全量。
  * 🔴 颜色全部从 chartPalette 的令牌取(treemapScale.pctToColor),这里不硬编码色值 —— 亮暗双模式都跟着主题走。
  * 窄屏(lg 以下)关掉分组标题、关掉缩放、开着面包屑:375px 上标签必糊,文字榜一直在下面兜底。
  * 只画已发生的读数(涨跌幅、市值、成交额),不写「可关注」这类措辞。
@@ -117,7 +118,19 @@ export function buildTreemapOption(r: TreemapResult, p: ChartPalette, metric: Tr
       visibleMin: TREEMAP_VISIBLE_MIN_PX,
       breadcrumb: { show: true, height: 22, emptyItemWidth: 28 },
       upperLabel: upperLabelCfg(p, !mobile),
-      label: { show: !mobile, fontSize: 10, color: p.tooltipText },
+      // 叶子标签直接写「名称 + 涨跌幅」,不用悬停才看得到(2026-12-14 用户要求);
+      // 分组节点自身没有 pct → 只写名字(构成在分组头与 tooltip);停牌 / 没取到行情 pct 是 null → 只写名字,不编一个数
+      label: {
+        show: !mobile, fontSize: 10, color: p.tooltipText, overflow: "truncate",
+        formatter: (x: { data?: Record<string, unknown> }) => {
+          const d = x.data ?? {};
+          const name = esc(String(d.name ?? ""));
+          const pct = finite(d.pct as number | null);
+          return pct === null ? name : `${name} ${signed(pct)}`;
+        },
+      },
+      // 五千多个小方块:标签装不下就截断、互相重叠就隐藏,别糊成一片
+      labelLayout: { hideOverlap: true },
       itemStyle: { borderColor: p.axis, gapWidth: 1, borderWidth: 1 },
       levels: [
         { upperLabel: upperLabelCfg(p, !mobile), itemStyle: { gapWidth: 2, borderWidth: 2, borderColor: p.axis } },

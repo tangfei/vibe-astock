@@ -22,7 +22,7 @@ const P: ChartPalette = {
 const alphaOf = (color: string): number => Number(/, ([\d.]+)\)$/.exec(color)![1]);
 
 test("云图配色:涨红跌绿、幅度越深越大、±7% 顶格;平盘是中性淡档;停牌 / 没取到是中性灰,不当 0", async () => {
-  const { PCT_FULL, ZERO_ALPHA, depthAlpha, pctToColor } = await SCALE;
+  const { PCT_FULL, ZERO_ALPHA, ALPHA_MIN, depthAlpha, pctToColor } = await SCALE;
   assert.equal(pctToColor(9.98, P), "hsla(0, 84%, 60%, 1.000)", "涨停那一档顶格深红");
   assert.equal(pctToColor(-9.98, P), "hsla(142, 71%, 45%, 1.000)", "跌停那一档顶格深绿");
   assert.equal(pctToColor(20, P), pctToColor(PCT_FULL, P), "±7% 以后不再更深(20cm 也不糊成一片)");
@@ -33,6 +33,9 @@ test("云图配色:涨红跌绿、幅度越深越大、±7% 顶格;平盘是中�
   const a = (v: number) => alphaOf(pctToColor(v, P));
   assert.ok(a(0.5) > 0 && a(0.5) < a(3.5) && a(3.5) < a(6.9) && a(6.9) < 1, "透明度随幅度单调加深");
   assert.equal(depthAlpha(PCT_FULL * 3), 1, "顶格就是最深的一档");
+  // 2026-12-14 用户反馈浅色主题下发虚(参考云图连 +0.1% 都是实的红/绿):饱和度地板抬高 + 开方曲线快速上色
+  assert.equal(depthAlpha(0), ALPHA_MIN, "地板:幅度为 0 就是最小可见深度");
+  assert.ok(a(0.1) >= ALPHA_MIN && a(0.1) < a(0.5), "零点几个百分点也是实的红/绿,不是淡淡一层");
 });
 
 test("withAlpha:认 hsl / 十六进制 / rgba 三种令牌写法;认不出的原样返回,透明度夹在 0~1", async () => {

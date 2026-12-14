@@ -136,12 +136,13 @@ test("云图配置:treemap series、面包屑、下钻、窄屏关缩放关分�
     assert.equal(bank.board_code, "BK0475");
     assert.equal(bank.children.length, 3);
     const color = (gi: number, li: number) => s.data[gi]!.children[li]!.itemStyle.color;
-    assert.equal(color(0, 0), "hsla(0, 84%, 60%, 0.340)", "工商银行 +0.4% → 涨红,浅档");
-    assert.equal(color(0, 1), "hsla(0, 84%, 60%, 0.410)", "招商银行 +1.1% → 更深的红");
-    assert.equal(color(0, 2), "hsla(142, 71%, 45%, 0.360)", "平安银行 -0.6% → 跌绿");
+    // 2026-12-14 用户反馈太浅(参考云图小幅度也是饱和的红/绿):地板 0.3→0.55 + 开方曲线,小幅度快速上色
+    assert.equal(color(0, 0), "hsla(0, 84%, 60%, 0.658)", "工商银行 +0.4% → 涨红,高饱和地板档");
+    assert.equal(color(0, 1), "hsla(0, 84%, 60%, 0.728)", "招商银行 +1.1% → 更实的红");
+    assert.equal(color(0, 2), "hsla(142, 71%, 45%, 0.682)", "平安银行 -0.6% → 跌绿");
     assert.equal(color(1, 3), "hsla(28, 8%, 22%, 0.180)", "恰好平盘 → 中性淡档,不是红也不是绿");
     assert.equal(color(1, 4), "hsl(28, 8%, 22%)", "停牌 / 无报价 → 中性灰原色,记「缺」不当 0");
-    assert.equal(color(1, 2), "hsla(0, 84%, 60%, 0.980)", "韦尔股份 +6.8% → 很接近顶格(±7% 才顶格)");
+    assert.equal(color(1, 2), "hsla(0, 84%, 60%, 0.994)", "韦尔股份 +6.8% → 很接近顶格(±7% 才顶格)");
     // 面积没读到的叶子按 0 布局(echarts 认面积),但另记一个标 —— tooltip 写「没读到」,不写「0 亿」
     assert.equal(s.data[1]!.children[5]!.value, 0);
     assert.equal(s.data[1]!.children[5]!.area_missing, true, "面积没读到要标出来,不当成 0 亿");
@@ -169,6 +170,13 @@ test("云图配置:treemap series、面包屑、下钻、窄屏关缩放关分�
     assert.match(s.upperLabel.formatter({ data: bank }), /\{name\|银行Ⅱ\} \{up\|涨 2\} \{down\|跌 1\}/);
     assert.match(s.upperLabel.formatter({ data: s.data[1] }), /\{name\|电子\} \{up\|涨 3\} \{down\|跌 1\}/);
     assert.ok(s.upperLabel.rich.up && s.upperLabel.rich.down, "涨跌各一段色,取自令牌(rise / fall)");
+    // 叶子标签直接写「名称 + 涨跌幅」(2026-12-14 用户要求:不用悬停才看得到);停牌 / 分组自身没有 pct → 只写名字
+    assert.equal(s.label.formatter({ data: s.data[0]!.children[0] }), "工商银行 +0.40%");
+    assert.equal(s.label.formatter({ data: s.data[1]!.children[3] }), "北方华创 0.00%", "平盘写 0.00%,不带正号");
+    assert.equal(s.label.formatter({ data: s.data[1]!.children[4] }), "卓胜微", "停牌 / 无报价:只写名字,不编一个 pct");
+    assert.equal(s.label.formatter({ data: bank }), "银行Ⅱ", "分组节点自身没有 pct,只写名字");
+    assert.equal(s.label.overflow, "truncate", "块太小装不下就截断");
+    assert.equal(s.labelLayout.hideOverlap, true, "标签重叠就隐藏,五千多个小方块别糊成一片");
     // 换成成交额口径,tooltip 里的口径名跟着换
     const amt = buildTreemapOption(FX, P, "amount", false) as Option;
     assert.match(amt.tooltip.formatter({ data: amt.series[0]!.data[0]!.children[0] }), /成交额:21,000 亿/);
