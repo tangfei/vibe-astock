@@ -17,6 +17,8 @@ import { EarningsBriefCard } from "../components/EarningsBriefCard";
 import { EventStudyCard, type EventStudyData } from "../components/EventStudyCard";
 import { eventContextText } from "@/lib/eventStudyView";
 import { earningsSummary, type EarningsBriefResult } from "@/lib/earningsBrief";
+import { CompanyDossierCard } from "../components/CompanyDossierCard";
+import { dossierSummary, type StockDossierResult } from "@/lib/stockDossier";
 import { indicatorContextText, type IndicatorReadings } from "@/lib/indicators";
 import { SymbolSearch } from "../components/SymbolSearch";
 import { marketOfSymbol, normalizeMarketSymbol, type MarketCode } from "@/lib/marketSymbol";
@@ -139,6 +141,8 @@ export function Research() {
   const [earn, setEarn] = useState<EarningsBriefResult | null>(null);
   /** 事件回看(A 股;卡片点了才跑,结果交给这里拼上下文) */
   const [events, setEvents] = useState<EventStudyData | null>(null);
+  /** 公司档案(概念板块 / 主营构成 / 股东 / 股本;A 股,卡片自己取,结果交给这里拼上下文) */
+  const [dossier, setDossier] = useState<StockDossierResult | null>(null);
   /** K 线走势卡算出的一排指标读数(走势卡交给这里拼上下文;换股票时卡片会交回 null) */
   const [klineReadings, setKlineReadings] = useState<IndicatorReadings | null>(null);
   const [sharing, setSharing] = useState(false);
@@ -407,6 +411,8 @@ export function Research() {
       // 🔴 只拼**正在看的这只**的财报卡结果:慢请求回来时可能已经换了票
       + (earn && earn.symbol === chartSymbol.toUpperCase() ? `\n\n个股财报(${earn.symbol}):\n${earningsSummary(earn).join("\n")}` : "")
       + (events && events.symbol === chartSymbol ? `\n\n${eventContextText(events.result)}` : "")
+      // 🔴 只拼正在看的这只:档案卡带着自己的代码,对不上就不进上下文
+      + (dossier && dossier.symbol === chartSymbol ? `\n\n公司档案(${dossier.symbol}):\n${dossierSummary(dossier).join("\n")}` : "")
       // 🔴 只拼正在看的这只:走势卡的读数带着自己的代码,对不上就不进上下文
       + (klineReadings && klineReadings.symbol === chartSymbol ? `\n\n${indicatorContextText(klineReadings)}` : ""),
     suggestions: tab === "overview"
@@ -504,6 +510,8 @@ export function Research() {
           <EarningsBriefCard symbol={chartSymbol} onData={setEarn} />
           {/* 事件回看：A 股看业绩预告和重要股东增减持，港股、美股看业绩公布 */}
           <EventStudyCard symbol={chartSymbol} onData={setEvents} />
+          {/* 公司档案:A 股的概念板块、主营构成占比、十大股东 / 流通股东、股本结构(东财 F10) */}
+          {market === "CN" && <CompanyDossierCard symbol={chartSymbol} onData={setDossier} />}
           {/* 我的论点与判据：先看事实，再对照自己写下的判断；事件日历指引用户来这里写（审计第三轮 C7） */}
           <ThesisPanel key={chartSymbol} symbol={chartSymbol} name={stockName || undefined} />
         </> : (

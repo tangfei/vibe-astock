@@ -22,6 +22,7 @@ import { indexContrib } from "./index_contrib.ts";
 import { abnormalWatch } from "./abnormal.ts";
 import { reviewTiers } from "./review_tiers.ts";
 import { earningsBrief } from "./earnings_brief.ts";
+import { stockDossier } from "./stock_dossier.ts";
 import { shareCard } from "./share_card.ts";
 import { holdingsAct, holdingsPerf, holdingsView } from "./holdings_view.ts";
 import "./shortline/register.ts";
@@ -42,6 +43,7 @@ registerView({ id: "index_contrib", label: "指数贡献与失真", run: indexCo
 registerView({ id: "abnormal", label: "异动接近度", run: abnormalWatch });
 registerView({ id: "review_tiers", label: "涨停分档", run: reviewTiers });
 registerView({ id: "earnings_brief", label: "财报前瞻与复盘", run: earningsBrief });
+registerView({ id: "stock_dossier", label: "公司档案", run: stockDossier });
 registerView({ id: "share_card", label: "研究分享卡", run: shareCard });
 registerView({ id: "holdings", label: "持仓", run: holdingsView, act: holdingsAct });
 registerView({ id: "holdings_perf", label: "持仓收益率", run: holdingsPerf });
