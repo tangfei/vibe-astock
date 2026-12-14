@@ -18,3 +18,4 @@
 - 上游改了契约 → **整目录重新 vendor**(覆盖 + 更新本文件的日期),不要手改 `references/` 里的文件,否则下次 re-vendor 冲突。
 - 正文采用同花顺数据的地方署名「按同花顺金融数据 API」(已写进取数层 source_note / evidence,与 skill 文档无关,re-vendor 不影响)。
 - 注册表登记新端点前,先对照这里的 `references/api/a-share/*.md` 契约(信封、错误码、分页、null 语义)。
+- 已知文档漂移(2026-12-14 spark 实测):天梯 `limit-up-ladder` 的 `item[].date` 文档写 `yyyyMMdd`(见 `references/api/a-share/limit-up-data.md` 示例),线上实际回 `YYYY-MM-DD`;取数层 `build_ladder_matrix` 两种都收并归一成 ISO。以后接新端点,示例值一律以线上实测为准,契约文档只当路由。

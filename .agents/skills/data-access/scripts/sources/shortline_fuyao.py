@@ -78,11 +78,12 @@ def build_ladder_matrix() -> dict:
     for x in data.get("item") or []:
         if not isinstance(x, dict):
             continue
-        d8 = str(x.get("date") or "")
-        if len(d8) != 8 or not d8.isdigit():
+        try:
+            day = S.iso(x.get("date"))   # 文档写 yyyyMMdd,线上实测回 YYYY-MM-DD——两种都收,归一成 ISO
+        except ValueError:
             continue
         boards = x.get("boards") or {}
-        days.append({"date": f"{d8[:4]}-{d8[4:6]}-{d8[6:]}",
+        days.append({"date": day,
                      "boards": {n: [{**_ident(s), "boards": s.get("board_num"), "sealed_next": s.get("seal_nextday"), "sign_level": s.get("sign_level")}
                                     for s in (boards.get(k) or []) if isinstance(s, dict)] for k, n in _BOARDS}})
     days.sort(key=lambda x: x["date"])

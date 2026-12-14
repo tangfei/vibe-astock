@@ -195,6 +195,19 @@ class TestBuilders:
         r = F.build_ladder_matrix()
         assert r["available"] is False and r["reason"] and r["date"] is None
 
+    def test_ladder_online_iso_dates(self, fy, day, monkeypatch):
+        # spark 实测:天梯线上回 YYYY-MM-DD(vendored 文档写 yyyyMMdd)——两种都收,归一成 ISO;坏日期跳过
+        online = {"timestamp": 0, "window": {"length": 1, "date_list": ["2026-12-11"], "board_caps": {}},
+                  "item": [{"date": "2026-12-11", "boards": {"two_board": [{"thscode": "600002.SH", "ticker": "600002", "name": "乙",
+                                                                            "board_num": 2, "seal_nextday": None, "sign_level": None}],
+                                                             "three_board": [], "four_board": [], "five_board": [], "six_board": [], "seven_over": []}},
+                           {"date": "乱码", "boards": {}}]}
+        monkeypatch.setattr(FY, "limit_up_ladder", lambda: online)
+        r = F.build_ladder_matrix()
+        assert r["available"] is True and r["date"] == "2026-12-11"
+        assert [d["date"] for d in r["days"]] == ["2026-12-11"]   # 坏日期被跳过
+        assert r["days"][0]["boards"][2][0]["code"] == "600002"
+
     def test_statistics_trade_date_mismatch_is_unavailable(self, fy, day, monkeypatch):
         monkeypatch.setattr(FY, "limit_up_statistics", lambda date=None: {**_STATS, "trade_date": "2026-12-10"})
         r = F.build_limit_up_statistics()
