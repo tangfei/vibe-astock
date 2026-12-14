@@ -4,6 +4,16 @@
 
 ## 仓库与部署
 
+### 2026-12-14 首页对话模块下线、云图色阶改版、研究归档孤儿修复与重跑
+
+- 首页「今天,想研究什么?」对话模块整体下线(下面快捷入口即入口):`FinanceHomeAgent` 更名 `FinanceResearchAgent`,对话区只在盯盘「AI 研究」页(`pages/AiResearch.tsx`),打开接续既有对话历史;`ui_boundary` / `home_agent` / `home_dashboard` / `workspace_visual` 与 README 栏目表、首页段说明跟着改。代码端点 `87ea728`。
+- 市场云图色阶改版(`treemapScale.ts` / `MarketTreemap.tsx` / `MarketMapTab.tsx` / `EChart.tsx` / `useView.ts`):alpha 色阶换**专用不透明色阶**(图例档位 -7 / -4 / -2 / 0 / +2 / +4 / +7,顶格 7%),平盘与停牌 / 缺报价分色;标签对比度按方块实际颜色算;点色块或下拉框聚焦行业、选「全市场」返回;后台刷新保留上一版云图、左上角提示「刷新中」。代码端点 `1dc8233`。
+- 研究归档「删不掉」修复:清单没记结束时间、进程记录被容量扫描标 stale(或进程已没)的行,`deleteRun` 一律 `run_in_progress` 拒删 —— 用户在归档里清不掉。两处修:① `deleteRun` 先读进程记录再核活 — 新增 `researchControlAlive`(finished_at → 死;pid → `process.kill(pid,0)`,ESRCH=死 / EPERM=活;无 pid → owner.json mtime ≤ 60s 算活);**孤儿(进程死 + 清单没收尾)放行删**,活的照旧拒删,连记录都没有 → 拒删并给手动清理指引;② `listRuns` / `researchStatus` 派生新状态「已中断」(control 没收尾但进程已死),前端算终态可删,归档行不再永远卡「进行中」。
+- 归档行 UI:hover 才出现的垃圾桶 → **每行显式按钮** —— 打开、删除(进行中禁用并写明为什么)、重跑(只给终态且运行记了标的的;确认框写明:新运行、重取数跑全阶段、旧归档保留)。重跑用该行记下的代码与公司名 + 页面当前端点范围发起,不是断点续跑(续跑不是设计)。代码端点 `ac31a52`。
+- 用户报的 `20261214073002.-002608` 运行(01–05 完成 / 06 成稿 失败)根因:06 阶段三次尝试全 `network_error: 无法连接模型端点:fetch failed`(15:54 / 16:00 / 16:10),网关日志 16:04:58 / 16:11:49 有 BrokenPipeError —— qwen 网关是 ThreadingHTTPServer(不是单线程卡死),basalt 自 12-12 起没重启、当时正常出词 → **模型端点瞬时不可用**,不是数据或方法论问题;重跑即新运行,用新「重跑」按钮。
+- 验证(本机):orchestrator `delete_run` +5 例(stale 记录+未收尾清单→删 / 死 pid→删 / 无 pid 新鲜→拒 / mtime 120s 前→删 / 清单已收尾+pid 活→拒)、`core_purity` 8/8(注释里「标的」改写「标成」—— Core 纯净度连注释一起数)、`ui_boundary` + `readme_numbers` 绿、typecheck 过;web **535/535** + build 过。两个测试坑记录在案:渲染断言禁删用 `disabled=""` 属性匹配,`/disabled/` 会误中 Tailwind 的 `disabled:*` 类名;`candidates` 门禁数 `start` 出现次数,rerun 的注释里不许写裸 `start`。
+- spark 部署与实跑验证:见下方补记。
+
 ### 2026-12-14 自选分组、筛选证据与 AI 研究入口
 
 - 自选分组与成员关系保存于当前账户台账。策略结果可一键加自选并选分组，重复添加保持已有分组；自选页可新建、重命名、筛选、移动和删除分组，删除后保留股票并归入未分组。旧自选标签仍可查看和筛选。
