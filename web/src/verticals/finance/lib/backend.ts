@@ -971,6 +971,8 @@ export interface RunListItem {
   stages_done: number | null;
   stages_total: number | null;
   test_scenario: boolean;
+  /** 证据档案(evidence.json)在不在:中断 / 过期清理的运行没有,不能拿来比;老后端可能不给这个字段(undefined = 不知道,不剔) */
+  evidence_ready?: boolean;
 }
 
 /* ---------- 信封读法 ---------- */

@@ -846,7 +846,7 @@ export function runCompanyName(ctx: ServiceContext, runId: string): string | nul
   return null;
 }
 
-export function listRuns(ctx: ServiceContext, limit = 50): { run_id: string; status: string | null; symbol: string | null; name: string | null; market: string | null; started_at: string | null; finished_at: string | null; stages_done: number | null; stages_total: number | null; test_scenario: boolean; resume_stage: string | null }[] {
+export function listRuns(ctx: ServiceContext, limit = 50): { run_id: string; status: string | null; symbol: string | null; name: string | null; market: string | null; started_at: string | null; finished_at: string | null; stages_done: number | null; stages_total: number | null; test_scenario: boolean; evidence_ready: boolean; resume_stage: string | null }[] {
   const root = path.join(path.resolve(ctx.dataRoot), "runs");
   if (!fs.existsSync(root)) return [];
   const n = Math.min(Math.max(Number(limit) || 50, 1), 500);
@@ -870,6 +870,10 @@ export function listRuns(ctx: ServiceContext, limit = 50): { run_id: string; sta
       controlFinished = control?.finished_at ?? null;
     } catch { controlStatus = "unknown"; }
     const status = m?.finished_at ? manifestCompletion(m).status : controlStatus ?? manifestCompletion(m).status;
+    // 证据档案在不在:中断 / 过期清理的运行没有这份文件,比较链路用到它会直接报「不存在,没法比较」。
+    // 前端靠这个字段把它们从可比运行里剔掉,退化成「没有可比数据」的流程,而不是整张对比卡停住
+    let evReady = false;
+    try { const ep = safePath(ctx, "runs", d, "evidence.json"); evReady = fs.existsSync(ep) && fs.lstatSync(ep).isFile(); } catch { evReady = false; }  // 和 manifest 同一纪律:链接 / 读不出来 → 不在
     const prefix = RESUMABLE_STATUSES.has(status ?? "") ? unscopedCheckpoint(ctx, d, m as Partial<Manifest> | null) : [];
     return {
       run_id: d,
@@ -884,6 +888,7 @@ export function listRuns(ctx: ServiceContext, limit = 50): { run_id: string; sta
       stages_done: st ? st.filter((s) => s?.status === "complete").length : null,
       stages_total: st ? st.length : null,
       test_scenario: m?.test_scenario === true,
+      evidence_ready: evReady,
       resume_stage: prefix.length ? packStages()[prefix.length] : null,
     };
   });

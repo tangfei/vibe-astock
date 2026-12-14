@@ -4,6 +4,12 @@
 
 ## 仓库与部署
 
+### 2026-12-14 研究对比卡:证据档案不在的运行不再拖停对比
+
+- 用户实测 002608:对比卡选中一次「过期(stale)、evidence.json 已被清掉」的运行,`/alerts` 按 2026-10-11 审计口径 strict 报错(缺 ≠ 空,故意如此),整张卡只剩「关键数据没比成 … 不存在」+「报告没法比」,没有任何可比内容。用户口径:**过期就放弃对比、走没有数据的流程,不应该停住**。两处根因:① 归档里两种时间戳混着(UTC `…Z` 与 `+08:00`),`comparableRuns` / `ordered` / `defaultPeer` 按**字符串**比新旧,stale 运行(`13:55Z` = 北京 21:55)被排到 complete 运行(`20:10+08`)「之前」,默认对手选错;② 没留证据档案的运行(中断 / 过期清理)照样进 peers,拿去比必炸。
+- 修法:`listRuns` 每行下发 `evidence_ready`(evidence.json 在不在,safePath 同纪律:链接 / 读不出 → false);web `RunListItem` / `RunLite` 加可选字段,`comparableRuns` 剔 `evidence_ready === false`(老后端没这字段 = 不知道,不剔,维持旧行为);新旧判定全改按 epoch(`Date.parse`,解不出才退回字符串比);卡片显示时间统一折到浏览器本地时区;没 peers 时分开说「以前的 N 次运行没留下可比的数据(中断或过期清理),这次不比了」与「只有这一次研究」,进行中 / 取消中 / 收尾中的运行不计数。
+- 验证:web `report_diff` 9/9(新增:混时区按 epoch 排新旧 + evidence_ready 剔除)+ 全套 546/546 + build;orchestrator `service_api_mcp` 研究列表 2/2(新增 evidence_ready 用例)+ typecheck + `core_purity` / `source_hygiene` 12/12;该文件全跑 7 项失败逐一核对全在 Windows 环境带内(符号链接 EPERM ×2 + 进程 / 网络类),非回归。
+
 ### 2026-12-14 个股深挖 · 公司档案卡
 
 - 用户指出个股深挖「过于简单」,应含概念 / 板块、主营业务与各业务占比、前十大股东与流通股。核查结论:**取数端点早就齐了**(注册表里 `em_concept_blocks` / `em_main_business` / `em_top10_holders` / `em_top10_free_holders` / `em_stock_info`,研究的「公司画像」阶段也取一部分),但只落在运行产物里,页面一屏都看不到 —— 补的是页面级档案。

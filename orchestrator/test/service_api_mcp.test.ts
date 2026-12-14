@@ -429,6 +429,18 @@ test("研究列表兼容真实画像 extra.name，优先证据名称且不猜测
   } finally { closeAllStoresSync(); fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }  // 这条只读运行目录,不开库
 });
 
+test("研究列表标出证据档案在不在:没有 evidence.json 的运行 evidence_ready 为 false,比较链路据此剔除", () => {
+  const ctx = fakeCtx();
+  try {
+    // r2:清单在、证据档案被清掉(中断 / 过期清理后的形状)——比较卡拿到 false 才知道不能拿它去比
+    fs.mkdirSync(path.join(ctx.dataRoot, "runs", "r2"));
+    writeJson(path.join(ctx.dataRoot, "runs", "r2", "manifest.json"), { run_id: "r2", symbol: "300308", status: "complete", exit_code: 0, stages: [{ stage: "profile", status: "complete", attempts: 1 }], evidence_count: 0, calculation_count: 0, started_at: "2026-01-01T01:00:00+08:00", finished_at: "2026-01-01T01:10:00+08:00" });
+    const byId = new Map(listRuns(ctx).map((r) => [r.run_id, r]));
+    assert.equal(byId.get("r1")?.evidence_ready, true, "跑完且证据落盘的运行");
+    assert.equal(byId.get("r2")?.evidence_ready, false, "没有 evidence.json 的运行");
+  } finally { closeAllStoresSync(); fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
+});
+
 test("报告与查看器只开放已结束且状态一致的运行，未校验草稿不经 HTTP 泄露且保留原件", async (t) => {
   const ctx = fakeCtx();
   const dir = path.join(ctx.dataRoot, "runs", "r1");

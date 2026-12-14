@@ -110,6 +110,25 @@ test("能比的运行:同代码同市场、同为测试或非测试、跑完且�
   assert.equal(fieldLabel("weird_field"), "weird_field");
 });
 
+test("时区混着的归档按 epoch 判新旧,不按字符串(spark 2026-12-14 实测排反)", () => {
+  // 2026-12-14T20:10+08:00 = 12:10Z;2026-12-14T13:55:59Z = 21:55+08 —— 字符串比会把它排到前面,epoch 才对
+  const cur = run("c", "2026-12-14T20:10:00.012+08:00");
+  const later = run("late", "2026-12-14T13:55:59.173Z");
+  const older = run("old", "2026-12-14T10:00:00+08:00");
+  const peers = comparableRuns(cur, [cur, later, older]);
+  assert.deepEqual(peers.map((p) => p.run_id), ["late", "old"], "真正晚的在前,真正早的在后");
+  assert.equal(defaultPeer(cur, peers), "old", "默认比这次之前最近的一次");
+  assert.deepEqual(ordered(cur, later).map((r) => r.run_id), ["c", "late"], "这次在前 = 旧版在前");
+  assert.deepEqual(ordered(later, cur).map((r) => r.run_id), ["c", "late"], "两种传入顺序结果一样");
+});
+
+test("证据档案不在的运行不进 peers;后端没给字段(老版本)时不剔", () => {
+  const cur = run("c", "2026-10-07T22:00");
+  const peers = comparableRuns(cur, [cur, run("a", "2026-10-07T20:00", { evidence_ready: true }),
+    run("gone", "2026-10-07T21:00", { evidence_ready: false }), run("u", "2026-10-07T21:30")]);
+  assert.deepEqual(peers.map((p) => p.run_id), ["u", "a"], "evidence_ready:false 剔掉;undefined 不知道,照旧保留");
+});
+
 test("showValue: big numbers get 亿/万, units already in 万/亿 are left alone, non-numbers pass through", async () => {
   const { showValue } = await import("../src/verticals/finance/lib/reportDiff.ts");
   assert.equal(showValue(32526887117, "元"), "325.27 亿元");

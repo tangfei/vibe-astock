@@ -15,7 +15,14 @@ const OPS_MAX = 60;
 /** 找同一家公司以前的研究时取的归档条数(后端上限)。页面上的归档列表只有最近 30 条,不够用来判断「只有这一次」 */
 const ALL_MAX = 500;
 const errText = (e: unknown) => (e instanceof ApiError || e instanceof Error ? e.message : String(e));
-const when = (r: RunListItem) => (r.finished_at ?? r.started_at ?? "").slice(0, 16).replace("T", " ");
+/** 显示时间统一折到浏览器本地时区:归档里 UTC(…Z)和 +08:00 混着,原样显示会让「旧 / 新」看着颠倒 */
+const when = (r: RunListItem) => {
+  const s = r.finished_at ?? r.started_at ?? "";
+  const t = Date.parse(s);
+  return Number.isFinite(t) ? new Date(t).toLocaleString("zh-CN", { hour12: false }) : s.slice(0, 16).replace("T", " ");
+};
+/** 还没收尾的运行状态:它们没留下证据档案不算「过期」,跳过说明里不数它们 */
+const ACTIVE_STATUSES = new Set(["running", "cancelling", "finalizing"]);
 /** 公告是一条条标题,和数字放一起会把数字变化淹掉:单独折叠 */
 const isNotice = (d: AlertDiff) => d.field === "announcement_title";
 
@@ -74,6 +81,10 @@ export function ReportCompare({ current, runs, report }: { current: RunListItem;
     return () => { alive = false; };
   }, [current.run_id, runs]);
   const peers = comparableRuns(current, all ?? runs);
+  // 同一代码、证据档案不在的运行(中断 / 过期清理):不能比,但要告诉用户「为什么没有可比的那次」,
+  // 而不是和「只有这一次研究」混在一起
+  const skipped = (all ?? runs).filter((r) => r.run_id !== current.run_id && !!r.symbol && r.symbol === current.symbol
+    && (r.market ?? "") === (current.market ?? "") && r.evidence_ready === false && !(r.status && ACTIVE_STATUSES.has(r.status)));
   const [peerId, setPeerId] = useState<string | null>(() => defaultPeer(current, peers));
   const [result, setResult] = useState<Result | null>(null);
   const seq = useRef(0);
@@ -109,6 +120,7 @@ export function ReportCompare({ current, runs, report }: { current: RunListItem;
       <div className="mb-1 flex items-center gap-2"><GitCompare className="h-4 w-4 text-primary" /><h3 className="font-semibold">和另一次研究比较</h3></div>
       <p className="text-sm text-muted-foreground">{allErr ? `以前的研究列表没取到(${allErr}),没法确定有没有可以比较的那一次。`
         : !all ? "正在找这家公司以前的研究…"
+        : skipped.length ? `这家公司以前的 ${skipped.length} 次运行没留下可比的数据(中断或过期清理),这次不比了 —— 再跑一次就能比较「变了什么」。`
         : all.length >= ALL_MAX ? `最近 ${ALL_MAX} 次研究里,这家公司只有这一次 —— 再跑一次才能比较「变了什么」。`
         : "这家公司还只有这一次研究 —— 再跑一次才能比较「变了什么」。"}</p>
     </GlassCard>;

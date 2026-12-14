@@ -131,20 +131,39 @@ export function showValue(v: unknown, unit: string): string {
   return [num, mag + u].filter(Boolean).join(" ");
 }
 
-export interface RunLite { run_id: string; status: string | null; symbol: string | null; market: string | null; started_at: string | null; finished_at: string | null; test_scenario: boolean }
+export interface RunLite { run_id: string; status: string | null; symbol: string | null; market: string | null; started_at: string | null; finished_at: string | null; test_scenario: boolean; evidence_ready?: boolean }
 const when = (r: RunLite) => r.finished_at ?? r.started_at ?? "";
 
-/** 能拿来比的其他运行:同一代码、同一市场、同为测试或非测试、跑完且没失败;新的在前 */
+/**
+ * 新旧判定按 epoch,不按字符串。归档里两种时间戳格式混着(UTC `…Z` 和 `+08:00`),
+ * 字符串直接比会把新旧排反(2026-12-14 实测:`2026-12-14T13:55:59.173Z` 其实晚于
+ * `2026-12-14T20:10:00.012+08:00`,按字符串排却是它在前)。解不出时间才退回字符串比。
+ */
+const tsOf = (r: RunLite) => Date.parse(when(r));
+const bothKnown = (a: RunLite, b: RunLite) => {
+  const x = tsOf(a), y = tsOf(b);
+  return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
+};
+/** a 不晚于 b(旧的在前用) */
+const notAfter = (a: RunLite, b: RunLite) => { const t = bothKnown(a, b); return t ? t.x <= t.y : when(a) <= when(b); };
+/** a 严格早于 b */
+const before = (a: RunLite, b: RunLite) => { const t = bothKnown(a, b); return t ? t.x < t.y : when(a) < when(b); };
+
+/**
+ * 能拿来比的其他运行:同一代码、同一市场、同为测试或非测试、跑完且没失败;新的在前。
+ * 🔴 证据档案不在的(中断 / 过期清理)不进 peers:拿它去比,比较链路会报「evidence.json 不存在」,
+ *    整张卡只剩报错。后端没给这个字段(老版本)时不剔,维持旧行为。
+ */
 export function comparableRuns<T extends RunLite>(cur: T, runs: T[]): T[] {
   return runs.filter((r) => r.run_id !== cur.run_id && !!r.symbol && r.symbol === cur.symbol && (r.market ?? "") === (cur.market ?? "")
-    && r.test_scenario === cur.test_scenario && r.status !== "failed" && !!r.finished_at)
-    .sort((a, b) => when(b).localeCompare(when(a)));
+    && r.test_scenario === cur.test_scenario && r.status !== "failed" && !!r.finished_at && r.evidence_ready !== false)
+    .sort((a, b) => { const t = bothKnown(a, b); return t ? t.y - t.x : when(b).localeCompare(when(a)); });
 }
 
 /** 默认和「这次之前最近的一次」比;这次已经是最早的,就和最新的一次比 */
 export function defaultPeer(cur: RunLite, peers: RunLite[]): string | null {
-  return (peers.find((p) => when(p) < when(cur)) ?? peers[0])?.run_id ?? null;
+  return (peers.find((p) => before(p, cur)) ?? peers[0])?.run_id ?? null;
 }
 
 /** 两次按时间排好:旧的在前 */
-export const ordered = <T extends RunLite>(a: T, b: T): [T, T] => (when(a) <= when(b) ? [a, b] : [b, a]);
+export const ordered = <T extends RunLite>(a: T, b: T): [T, T] => (notAfter(a, b) ? [a, b] : [b, a]);
