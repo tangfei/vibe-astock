@@ -4,6 +4,12 @@
 
 ## 仓库与部署
 
+### 2026-12-14 策略评分与量化因子检验
+
+- spark 已部署 `1a86dc7`。策略筛选将因上限未深筛的标的单独列出，部分得分显示原分值和覆盖权重。正式排名要求全部门槛满足、已深筛、评分完整。保留已保存策略的权重，新策略的改革维度默认停用。
+- 量化研究新增「因子检验」，使用登记端点 `cn_fuyao_daily_batch`，基于同花顺前复权日线对固定 10 只示例股票计算 20 日动量或波动率、5 个交易日后续收益与秩相关。页面显示完整日期与缺失样本。拥挤度历史读取能覆盖 250 个候选交易日，实际分位仍按已有快照计算。
+- 生效版本的浏览器验收已跑通动量和波动率，两次均有 10/10 个样本，策略筛选页正常打开。策略与量化后端定向 33 项、前端定向 24 项、Python 定向 60 项及类型检查通过，Linux 注册表与页面边界等 26 项通过。应用和 qwen4 服务健康。后续范围见 [Financial-API 升级设计](financial-api-upgrade.md)。
+
 ### 2026-12-14 同花顺金融数据 API(扶摇)接入
 
 - 新数据源 `hithink-fuyao`(官方 REST,fuyao.aicubes.cn,header `X-api-key`,信封 `code==0` 才算成功):注册表新增 6 个端点 `cn_fuyao_limit_up_pool` / `cn_fuyao_limit_break_pool` / `cn_fuyao_limit_down_pool` / `cn_fuyao_ladder_matrix` / `cn_fuyao_limit_up_statistics` / `cn_fuyao_abnormal_monitor`(层「8 打板」×3 + 天梯、「10 情绪」统计、「21 事件驱动」异动),实现 `scripts/sources/hithink_fuyao.py`(HTTP + 分页)+ `shortline_fuyao.py`(builder / renderer)+ `mappers_fuyao.py`;compliance `cn-public`(与 iwencai 同档,官方商业 API 非政府数据)。`null`=未披露不补零,统计端点核对 `trade_date` 防串日,正文署名「按同花顺金融数据 API」。
