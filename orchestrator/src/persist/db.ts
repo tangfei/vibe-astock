@@ -90,6 +90,10 @@ export const MIGRATIONS: Migration[] = [
       ON CONFLICT(key) DO NOTHING;` },
   { version: 8, sql: `ALTER TABLE page_accounts ADD COLUMN session_version TEXT NOT NULL DEFAULT '';` },
   { version: 9, sql: `DROP TABLE IF EXISTS beta_users;` },
+  {
+    // 最近登录时间(2026-12-14):登录成功时写一次;NULL = 没登录过或迁移前登录的,名单写「无记录」不猜。
+    version: 10, sql: `ALTER TABLE page_accounts ADD COLUMN last_login_at TEXT;`,
+  },
 ];
 
 const SCHEMA_MIGRATIONS_SQL = `CREATE TABLE IF NOT EXISTS schema_migrations (

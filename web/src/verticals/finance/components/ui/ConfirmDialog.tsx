@@ -22,9 +22,9 @@ export interface ConfirmRequest {
   danger?: boolean;
 }
 
-interface DialogProps { request: ConfirmRequest; onCancel(): void; onConfirm(): void; }
+interface DialogProps { request: ConfirmRequest; onCancel(): void; onConfirm(): void; /** 出场动画中:宿主等动画跑完才真正摘掉 */ }
 
-export function ConfirmDialog({ request, onCancel, onConfirm }: DialogProps) {
+export function ConfirmDialog({ request, closing = false, onCancel, onConfirm }: DialogProps & { closing?: boolean }) {
   const titleId = useId();
   const bodyId = useId();
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -38,10 +38,10 @@ export function ConfirmDialog({ request, onCancel, onConfirm }: DialogProps) {
     return () => { document.removeEventListener("keydown", onKey); prev?.focus?.(); };
   }, [onCancel, request.danger]);
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">
+    <div className={cn("fixed inset-0 z-[80] flex items-center justify-center p-4", closing ? "confirm-fade-out" : "confirm-fade-in")}>
       <div className="absolute inset-0 bg-black/50" onClick={onCancel} aria-hidden="true" />
       <div role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={bodyId}
-        className="glass relative w-full max-w-md p-5">
+        className={cn("glass relative w-full max-w-md p-5", closing ? "confirm-pop-out" : "confirm-pop-in")}>
         <h2 id={titleId} className="text-base font-semibold tracking-tight">{request.title ?? "请确认"}</h2>
         <p id={bodyId} className="mt-2 whitespace-pre-line text-sm leading-6 text-muted-foreground">{request.message}</p>
         <div className="mt-5 flex justify-end gap-2">
@@ -71,19 +71,32 @@ export function askConfirm(request: ConfirmRequest): Promise<boolean> {
   return new Promise<boolean>((resolve) => { queue.push({ request, resolve }); emit(); });
 }
 
+/** 出场动画时长:和 index.css 的 confirm-*-out 对齐;宿主等它跑完才真正摘掉。 */
+const CLOSE_MS = 130;
+
 /** 接住 askConfirm 的宿主:一次弹一个,后来的排队;挂在 Layout 上。 */
 export function ConfirmHost() {
   const [pending, setPending] = useState<Pending | null>(null);
+  const [closing, setClosing] = useState(false);
+  const closingRef = useRef(false);
   useEffect(() => {
     const sync = () => setPending(queue[0] ?? null);
     listeners.add(sync);
     sync();
     return () => { listeners.delete(sync); };
   }, []);
+  // 出场期间再按(Esc / 连点)一律忽略:动画跑完、resolve 完才收下一个
   const settle = useCallback((ok: boolean) => {
-    queue.shift()?.resolve(ok);
-    emit();
+    if (closingRef.current) return;
+    closingRef.current = true;
+    setClosing(true);
+    window.setTimeout(() => {
+      queue.shift()?.resolve(ok);
+      emit();
+      closingRef.current = false;
+      setClosing(false);
+    }, CLOSE_MS);
   }, []);
   if (!pending) return null;
-  return <ConfirmDialog request={pending.request} onCancel={() => settle(false)} onConfirm={() => settle(true)} />;
+  return <ConfirmDialog request={pending.request} closing={closing} onCancel={() => settle(false)} onConfirm={() => settle(true)} />;
 }

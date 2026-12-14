@@ -19,7 +19,7 @@ const SCRYPT_KEYLEN = 64;
 const SCRYPT_SALT_BYTES = 16;
 
 /** 账户的公开形状:不带密码哈希(列表、cookie 验证、响应都只给这些) */
-export interface PageAccountRow { id: string; username: string; role: AccessRole; created_at: string; disabled?: boolean }
+export interface PageAccountRow { id: string; username: string; role: AccessRole; created_at: string; disabled?: boolean; last_login_at?: string | null }
 /** 内部形状:带哈希(只有 checkPageAccountPassword 的比对用) */
 interface PageAccountRecord extends PageAccountRow { password_hash: string; session_version: string }
 const sessionStamp = (r: PageAccountRecord): string => r.session_version ? `${r.created_at}:${r.session_version}` : r.created_at;
@@ -27,7 +27,7 @@ const sessionStamp = (r: PageAccountRecord): string => r.session_version ? `${r.
 const newId = (): string => randomBytes(8).toString("hex");
 const isoNow = (): string => new Date().toISOString();
 const roleOfRow = (v: unknown): AccessRole => v === "admin" ? "admin" : "member";
-const publicOf = (r: PageAccountRecord): PageAccountRow => ({ id: r.id, username: r.username, role: r.role, created_at: r.created_at, ...(r.disabled ? { disabled: true } : {}) });
+const publicOf = (r: PageAccountRecord): PageAccountRow => ({ id: r.id, username: r.username, role: r.role, created_at: r.created_at, last_login_at: r.last_login_at ?? null, ...(r.disabled ? { disabled: true } : {}) });
 
 /** 哈希:`scrypt$<盐hex>$<哈希hex>` —— 盐在串里,验证时重算;不存明文 */
 export function hashPassword(password: string): string {
@@ -48,10 +48,10 @@ export function verifyPassword(password: string, stored: string): boolean {
 const DUMMY_HASH = hashPassword(randomBytes(16).toString("hex"));
 
 export async function findPageAccountByUsername(ctx: Ctx, username: string): Promise<PageAccountRecord | null> {
-  const rows = await (await openStore(ctx)).rows("SELECT id, username, password_hash, role, created_at, disabled, session_version FROM page_accounts WHERE username = ?", [username]);
+  const rows = await (await openStore(ctx)).rows("SELECT id, username, password_hash, role, created_at, disabled, session_version, last_login_at FROM page_accounts WHERE username = ?", [username]);
   const r = rows[0];
   if (!r) return null;
-  return { id: String(r.id), username: String(r.username), password_hash: String(r.password_hash), role: roleOfRow(r.role), created_at: String(r.created_at), disabled: Number(r.disabled) === 1, session_version: String(r.session_version ?? "") };
+  return { id: String(r.id), username: String(r.username), password_hash: String(r.password_hash), role: roleOfRow(r.role), created_at: String(r.created_at), disabled: Number(r.disabled) === 1, session_version: String(r.session_version ?? ""), last_login_at: r.last_login_at == null ? null : String(r.last_login_at) };
 }
 
 /** 建账户:校验在路由层已做过一道,这里再挡一次(防御);重复用户名拒(表上有 UNIQUE 兜底竞态) */
@@ -73,8 +73,15 @@ export async function createPageAccount(ctx: Ctx, username: string, password: st
 
 /** 名单:不带密码哈希(库里也只有哈希) */
 export async function listPageAccounts(ctx: Ctx): Promise<PageAccountRow[]> {
-  const rows = await (await openStore(ctx)).rows("SELECT id, username, role, created_at, disabled FROM page_accounts ORDER BY created_at");
-  return rows.map((r) => ({ id: String(r.id), username: String(r.username), role: roleOfRow(r.role), created_at: String(r.created_at), ...(Number(r.disabled) === 1 ? { disabled: true } : {}) }));
+  const rows = await (await openStore(ctx)).rows("SELECT id, username, role, created_at, disabled, last_login_at FROM page_accounts ORDER BY created_at");
+  return rows.map((r) => ({ id: String(r.id), username: String(r.username), role: roleOfRow(r.role), created_at: String(r.created_at), last_login_at: r.last_login_at == null ? null : String(r.last_login_at), ...(Number(r.disabled) === 1 ? { disabled: true } : {}) }));
+}
+
+/** 登录成功写一次最近登录时间。写失败不拦登录 —— 名单那一格写「无记录」,不为它把人挡在门外。 */
+export async function touchLastLogin(ctx: Ctx, id: string): Promise<void> {
+  try {
+    await (await openStore(ctx)).run("UPDATE page_accounts SET last_login_at = ? WHERE id = ?", [isoNow(), id]);
+  } catch { /* 登录时间记不下不该拖垮登录 */ }
 }
 
 /** 撤销 = 删行:签了 created_at 的 cookie 对不上(行没了 / 同名重建的行 created_at 变了),随之失效 */

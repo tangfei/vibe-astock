@@ -4,11 +4,17 @@
 
 ## 仓库与部署
 
+### 2026-12-14 用户管理加「最近登录」时间
+
+- `/users` 名单多一列**最近登录**:登录成功(`/access/account-login` 密码比对过)写一次 `last_login_at`(`touchLastLogin`);迁移 v10 `ALTER TABLE page_accounts ADD COLUMN last_login_at TEXT`(SQLite / PG 通用,老库重开自动补跑)。没登录过、或迁移之前登录的账户,这一格写「无记录」并悬停说明,不猜、不显示成 0;写失败不拦登录(记不下就如实无记录)。
+- 验证:orchestrator `page_accounts` 18/18(新增:建账户后 null → touch 后合法 ISO)+ typecheck;web `access_users_ui` 加断言(列头 / 无记录 / 登录过的本地化时间),web 538/538 + build 过。
+
 ### 2026-12-14 原生弹窗退役:页内 ConfirmDialog
 
 - 用户截图撞上「localhost:5940 显示」那种浏览器原生 confirm(重跑研究的确认),跟产品毫无关系 —— 全部退役:12 处 `window.confirm` / `confirm`(归档删除与重跑、模式卡删除、补记 / 标注删除、费率改回初值、收件箱清空、推送钩子删除、研究记录清空、共享撤回、核对重登记、聊天里启动研究、再研究一次)改走新组件 `components/ui/ConfirmDialog.tsx`:glass 面板 + 标题 + 正文(原话保留)+ 取消 / 确定,删除 / 清空 / 撤回类给危险红按钮;Esc 与点遮罩 = 取消;打开时焦点落最保守的按钮(危险 = 取消),关掉回到打开它的元素;`aria-modal` + labelledby / describedby 齐。
 - 命令式入口 `askConfirm(选项)` 返回 `Promise<boolean>`,调用处 `if (!(await askConfirm(...))) return;`;`<ConfirmHost>` 挂 Layout 接住、一次弹一个、后来的排队。宿主没挂上(隔离渲染、测试环境)回落原生 confirm,不把问题吞掉 —— 这是唯一允许写 `window.confirm` 的地方。
 - 门禁:新增 `confirm_dialog.test.ts` 三例(渲染断言可见文字 / dialog 角色 / danger 色;无宿主回落 false + 空宿主不渲染;源码扫描「绝不能出现」原生 confirm / alert / prompt,ConfirmDialog 回落除外);`home_agent` 的门禁从钉 `window.confirm` 改成钉 `askConfirm` + 禁原生。web 538/538 + build 过,orchestrator 边界 / README / 纯净度门禁过。
+- 同日补:进出场动效(用户反馈硬切太突兀)—— 遮罩淡入淡出、面板从下方轻浮起 / 沉回,时长压 160ms 内;宿主等出场动画(130ms)跑完才摘队列,动画期间再按(Esc / 连点)忽略;`prefers-reduced-motion` 的全局开关(index.css 末尾 animation / transition 一律 none)已经堵了晕动症的路,组件里不分支。
 
 ### 2026-12-14 首页对话模块下线、云图色阶改版、研究归档孤儿修复与重跑
 

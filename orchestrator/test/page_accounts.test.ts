@@ -19,7 +19,7 @@ import { ACCESS_COOKIE } from "../src/brand.ts";
 import { detectPython } from "../src/init.ts";
 import { closeAllStoresSync, closeStore } from "../src/persist/db.ts";
 import { resetLoginWindow } from "../src/persist/access_users.ts";
-import { checkPageAccountPassword, createPageAccount, hashPassword, listPageAccounts, resolveAccountCookie, revokePageAccount, verifyPassword } from "../src/persist/page_accounts.ts";
+import { checkPageAccountPassword, createPageAccount, hashPassword, listPageAccounts, resolveAccountCookie, revokePageAccount, touchLastLogin, verifyPassword } from "../src/persist/page_accounts.ts";
 import type { ServiceContext } from "../src/service.ts";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -48,6 +48,19 @@ function tmpCtx(): { ctx: ServiceContext; cleanup(): Promise<void> } {
 }
 
 // ── 单元:scrypt 哈希、acct.* cookie 的纯函数 ──
+
+test("最近登录时间:没登录过是 null,touch 之后名单带合法 ISO 时间", async () => {
+  const { ctx, cleanup } = tmpCtx();
+  try {
+    await createPageAccount(ctx, "login-time", "password123");
+    const before = (await listPageAccounts(ctx)).find((a) => a.username === "login-time");
+    assert.ok(before, "名单里有刚建的账户");
+    assert.equal(before!.last_login_at ?? null, null, "没登录过: null,名单那一格写「无记录」不猜");
+    await touchLastLogin(ctx, before!.id);
+    const after = (await listPageAccounts(ctx)).find((a) => a.id === before!.id);
+    assert.ok(after?.last_login_at && Number.isFinite(Date.parse(after.last_login_at)), "touch 之后是合法 ISO 时间");
+  } finally { await cleanup(); }
+});
 
 test("密码哈希:scrypt 随机盐(盐在哈希串里);同一密码两次哈希不同;比对对错分明", () => {
   const h1 = hashPassword("password123");

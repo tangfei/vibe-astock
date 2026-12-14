@@ -821,7 +821,7 @@ export interface SharedItem { id: string; owner_id: string; owner_name: string; 
 /** 刷新账本一行:谁在什么时候真取了哪个端点(定时任务记 "schedule") */
 export interface RefreshLogRow { id: string; actor: string; endpoint: string; outcome: "ok" | "failed" | string; created_at: string }
 /** 页面账户(用户名 + 密码登录):密码只存哈希,名单里不会有它 */
-export interface PageAccountRow { id: string; username: string; role: AccessRole; created_at: string; disabled?: boolean }
+export interface PageAccountRow { id: string; username: string; role: AccessRole; created_at: string; disabled?: boolean; last_login_at?: string | null }
 
 /** 一段产出里数字的着落。三档分开报 —— 混成一个数等于什么都没说 */
 export interface DebateNumberAudit {

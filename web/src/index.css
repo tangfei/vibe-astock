@@ -594,7 +594,20 @@
   }
   /* 原来的「重点面板」光晕取消：静默风格里所有面板一个样，重点靠标题和数字本身 */
   .glass-glow { position: relative; overflow: hidden; }
+
+  /* 确认弹窗的进出场：遮罩淡入淡出，面板从下方轻轻浮起 / 沉回去 —— 别硬切，
+     但也不许闹：时长压在 160ms 以内。底部 prefers-reduced-motion 的全局开关
+     （animation / transition 一律 none）已经把晕动症的路堵了，这里不用再分支。 */
+  .confirm-fade-in { animation: confirm-fade-in .14s ease-out both; }
+  .confirm-fade-out { animation: confirm-fade-out .12s ease-in both; }
+  .confirm-pop-in { animation: confirm-pop-in .16s cubic-bezier(.21, .9, .27, 1.08) both; }
+  .confirm-pop-out { animation: confirm-pop-out .12s ease-in both; }
 }
+
+@keyframes confirm-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes confirm-fade-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes confirm-pop-in { from { opacity: 0; transform: translateY(10px) scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes confirm-pop-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(6px) scale(.97); } }
 
 /* Keep post-release layout, reading and keyboard support; visual baseline is v1.0.4. */
 @layer base {

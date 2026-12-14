@@ -32,6 +32,13 @@ test("确认弹窗是有风格的页内 dialog:标题、正文、取消 / 确定
     assert.ok(plainText.includes("重新发起一次研究"), plainText);
     assert.match(plain, /bg-primary/);
     assert.doesNotMatch(plain, /bg-destructive/);
+    // 进出场动画:进场挂 pop-in / fade-in,宿主给 closing 时换 pop-out / fade-out(时长与 reduced-motion 门禁在 index.css)
+    assert.match(html, /confirm-pop-in/);
+    assert.match(html, /confirm-fade-in/);
+    assert.doesNotMatch(html, /confirm-pop-out/);
+    const leaving = r.html(ConfirmDialog, { request: { message: "弹一个?" }, closing: true, onCancel: () => {}, onConfirm: () => {} });
+    assert.match(leaving, /confirm-pop-out/);
+    assert.match(leaving, /confirm-fade-out/);
   });
 });
 

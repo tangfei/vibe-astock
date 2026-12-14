@@ -29,7 +29,7 @@ import { ACCESS_COOKIE, API_COOKIE, API_PORT, PRODUCT_NAME } from "./brand.ts";
 import { ensureAccessToken } from "./access_token.ts";
 import { ACCOUNT_COOKIE_PREFIX, issueAccountCookieValue } from "./account_cookie.ts";
 import { listRefreshLog, loginRateLimited, logRefresh } from "./persist/access_users.ts";
-import { ACCOUNT_PASSWORD_MAX, ACCOUNT_PASSWORD_MIN, ACCOUNT_USERNAME_RE, checkPageAccountPassword, createPageAccount, findPageAccountByUsername, listPageAccounts, resolveAccountCookie, revokePageAccount, updatePageAccount } from "./persist/page_accounts.ts";
+import { ACCOUNT_PASSWORD_MAX, ACCOUNT_PASSWORD_MIN, ACCOUNT_USERNAME_RE, checkPageAccountPassword, createPageAccount, findPageAccountByUsername, listPageAccounts, resolveAccountCookie, revokePageAccount, touchLastLogin, updatePageAccount } from "./persist/page_accounts.ts";
 import { userSpace, type UserIdentity } from "./user_space.ts";
 import { listShared, publishShared, revokeShared } from "./sharing.ts";
 import { kinds as registeredKinds } from "./ledger.ts";
@@ -301,6 +301,7 @@ export function createApiServer(installationCtx: ServiceContext, opts: { token: 
         if (!ACCOUNT_USERNAME_RE.test(username) || password.length > ACCOUNT_PASSWORD_MAX) return send(res, 401, { ok: false, error: "bad_credentials", message: "用户名或密码不对" });
         const account = await checkPageAccountPassword(ctx, username, password);
         if (!account) return send(res, 401, { ok: false, error: "bad_credentials", message: "用户名或密码不对" });
+        await touchLastLogin(ctx, account.id);
         let master = "";
         try { master = ensureAccessToken(ctx.repoRoot).token; }
         catch { return send(res, 500, { ok: false, error: "no_master_token", message: "主访问口令不可用:检查 .local/access.token 或 VRA_ACCESS_TOKEN" }); }

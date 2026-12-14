@@ -23,11 +23,16 @@ test("user management renders accounts, roles, account actions and errors withou
     const { AccessUsersPanel } = await r.load("/src/verticals/finance/components/AccessUsers.tsx");
     const html = r.html(AccessUsersPanel, {
       me: { actor: "admin", role: "admin" }, loading: false, error: "示例错误", busy: false,
-      accounts: [{ id: "a", username: "admin", role: "admin", created_at: "2026-12-13T00:00:00Z" }, { id: "b", username: "member", role: "member", disabled: true, created_at: "2026-12-13T00:00:00Z" }],
+      accounts: [{ id: "a", username: "admin", role: "admin", created_at: "2026-12-13T00:00:00Z", last_login_at: "2026-12-14T09:30:00+08:00" }, { id: "b", username: "member", role: "member", disabled: true, created_at: "2026-12-13T00:00:00Z" }],
       rows: [{ id: "r", actor: "member", endpoint: "fixture", outcome: "ok", created_at: "2026-12-13T00:00:00Z" }],
       onAddAccount() {}, onUpdateAccount() {}, onRevokeAccount() {}, onRefresh() {},
     });
     for (const value of ["admin", "member", "管理员", "普通用户", "已停用", "恢复账户", "重置密码", "添加账户", "示例错误", "刷新账本"]) assert.ok(html.includes(value), value);
+    // 最近登录一列:登录过的显示本地化时间,没记到的写「无记录」,不显示成 0 或空
+    assert.ok(html.includes("最近登录"), "名单有「最近登录」一列");
+    assert.ok(html.includes("无记录"), "没登录过 / 升级前登录的写「无记录」");
+    const when = (v: string) => new Date(v).toLocaleString("zh-CN", { hour12: false });
+    assert.ok(html.includes(when("2026-12-14T09:30:00+08:00")), "登录过的显示本地化时间");
     assert.doesNotMatch(html, /邀请|邀请码|口令登录|一次性口令/);
   });
 });
