@@ -30,7 +30,8 @@ export interface StrategyGates {
 export interface StrategyScoring { weights: Record<ScoreDimId, number>; dividend_tax_pct: number }
 export interface StrategyRules { gates: StrategyGates; scoring: StrategyScoring; top_n: number; deep_cap: number }
 
-export interface StrategyGate { id: string; label: string; state: CheckState; shown: string; value: number | null; source: string }
+/** need = 门槛「要满足还差什么」的确定性反推(后端 strategy_screen.ts 同构);可选 —— 旧结果里没有 */
+export interface StrategyGate { id: string; label: string; state: CheckState; shown: string; value: number | null; source: string; need?: string }
 export interface StrategyScore { id: ScoreDimId; label: string; weight: number; score: number | null; formula: string; shown: string }
 
 export interface StockIndicators {
@@ -49,6 +50,16 @@ export interface StockIndicators {
   spread_pp: number | null;
   div_years: number | null;
   payout: number | null;
+  /** 以下参考口径字段后端 2026-12-14 起才有;可选,旧结果里没这些键 */
+  div_dps_fy?: number | null;
+  div_fy?: string | null;
+  eps_fy?: number | null;
+  np_latest?: number | null;
+  cfo_latest?: number | null;
+  annual_periods?: number;
+  cfo_np_q?: number | null;
+  cfo_np_q_period?: string | null;
+  bond_10y?: number | null;
   cfo_years: number | null;
   cfo_np: number | null;
   debt_ratio: number | null;
@@ -69,6 +80,8 @@ export interface StrategyRow {
   total: number | null;
   total_shown: string;
   missing_dims: string[];
+  /** 标注出来的参考口径(复核参考,不替代门槛判定);可选 —— 旧结果里没有 */
+  refs?: string[];
   ind: StockIndicators;
 }
 

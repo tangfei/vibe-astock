@@ -14,7 +14,7 @@ import { detectPython } from "../src/init.ts";
 import { ledgerUpsert, ServiceError, type ServiceContext } from "../src/service.ts";
 import { listViews } from "../src/views.ts";
 import {
-  controllerStateOf, deepIndicatorsOf, DEFAULT_RULES, gatesOf, parseStrategyRules, regionClusterOf, scoresOf, strategyScreen,
+  controllerStateOf, deepIndicatorsOf, DEFAULT_RULES, gatesOf, parseStrategyRules, regionClusterOf, refsOf, scoresOf, strategyScreen,
   tier1GateStates, totalsOf, totalShown, verdictOfGates, type DeepBundle, type StockIndicators,
 } from "../src/finance/strategy_screen.ts";
 import { closeAllStoresSync } from "../src/persist/db.ts";
@@ -75,6 +75,8 @@ const mkInd = (over: Partial<StockIndicators> = {}): StockIndicators => ({
   name: "样本甲", price: 100, pe_ttm: 10, pb: 0.9, market_cap_yi: 500, amount_yi: 6, turnover_pct: 1,
   st: false, halted: false, div_dps_ttm: 5, div_yield_ttm: 5, div_yield_after_tax: 4.5, spread_pp: 2.8,
   div_years: 3, payout: 0.83, cfo_years: 3, cfo_np: 1.0, debt_ratio: 0.6,
+  div_dps_fy: 5, div_fy: "2025", eps_fy: 6, np_latest: 8e9, cfo_latest: 8e9, annual_periods: 3,
+  cfo_np_q: 1, cfo_np_q_period: "2025-12-31", bond_10y: 1.7,
   top_region: "华东", top_region_share: 0.6, region_hit: true, controller_nature: "国有法人", controller_state: true,
   ...over,
 });
@@ -222,6 +224,15 @@ sym=a[a.index('--symbol')+1] if '--symbol' in a else ''
 args=json.loads(a[a.index('--args')+1]) if '--args' in a else {}
 cfg=json.load(open('cfg.json'))
 open('calls.log','a').write(json.dumps({'ep':ep,'sym':sym,'args':args})+'\n')
+# flaky:指定 (sym, ep) 的第一次调用失败(模拟间歇断连),之后的调用正常
+fl=cfg.get('flaky',{}).get(sym,[])
+if ep in fl:
+  n=0
+  for l in open('calls.log'):
+    if l.strip():
+      d=json.loads(l)
+      if d['ep']==ep and d['sym']==sym: n+=1
+  if n<=1: failed('间歇断连(第一次)')
 os.makedirs(os.path.join(out,'raw'),exist_ok=True)
 def done(env): print(json.dumps(env)); sys.exit(0)
 def failed(reason): done({'status':'failed','reason':reason,'evidence':[]})
@@ -285,6 +296,8 @@ interface Cfg {
   fzb?: Record<string, Record<string, { liab?: number; assets?: number }>>;
   mainop?: Record<string, { name: string; share: number }[]>;
   holders?: Record<string, string>;
+  /** sym → 第一次调用失败的端点列表(重试测试用) */
+  flaky?: Record<string, string[]>;
 }
 
 function fakeCtx(): ServiceContext & { setCfg(c: Cfg): void; calls(): { ep: string; sym: string; args: Record<string, unknown> }[] } {
@@ -459,5 +472,94 @@ test("坏查询:范围不存在、规则不是 JSON、权重全 0 都报 bad_que
     await assert.rejects(run(ctx, { universe: "nope" }), bad);
     await assert.rejects(run(ctx, { rules: "{坏" }), bad);
     await assert.rejects(run(ctx, { rules: JSON.stringify({ scoring: { weights: { spread: 0, valuation: 0, dividend: 0, cashflow: 0, reform: 0, region_liquidity: 0 } } }) }), bad);
+  } finally { closeAllStoresSync(); fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
+});
+
+// ────────────────────────── 反推与参考口径 ──────────────────────────
+
+test("深筛解析(参考口径字段):年度每股分红 / 参照期每股收益 / 最近年报期利润与现金流 / 年报期个数 / 季度累计现金流比", () => {
+  const ind = deepIndicatorsOf({ envs: {
+    em_dividend_history: divEnv([{ dps10: 50, ex: "2026-06-15", fy: "2025" }]),
+    sina_cashflow: sinaEnv("cfo", { "2025-12-31": 8e9, "2026-09-30": 5e9 }),
+    sina_income_statement: { status: "ok", evidence: [
+      { field: "net_profit_parent", value: 8e9, unit: "元", period: "2025-12-31", note: "lrb" },
+      { field: "eps_basic", value: 6, unit: "元/股", period: "2025-12-31", note: "lrb" },
+      { field: "net_profit_parent", value: 4e9, unit: "元", period: "2026-09-30", note: "lrb" },
+    ] },
+  }, fails: [] }, DEFAULT_RULES, NOW);
+  assert.equal(ind.div_dps_fy, 5);
+  assert.equal(ind.div_fy, "2025");
+  assert.equal(ind.eps_fy, 6);
+  assert.equal(ind.np_latest, 8e9, "最近年报期 2025");
+  assert.equal(ind.cfo_latest, 8e9);
+  assert.equal(ind.annual_periods, 1);
+  assert.equal(ind.cfo_np_q, 1.25, "最近报告期 2026-09-30:5e9 / 4e9(累计口径)");
+  assert.equal(ind.cfo_np_q_period, "2026-09-30");
+});
+
+test("门槛反推(need):不满足的门给「还差什么」的确定性算式;满足 / 缺数据的不给;没分红与从没分红写明", () => {
+  const rules = DEFAULT_RULES;
+  const g = (ind: StockIndicators, id: string) => gatesOf(ind, rules).find((x) => x.id === id)!;
+  // 一致的弱样本:价 200、每股分红 5 → TTM 2.5% < 4%;税后 2.25% − 1.7 → 利差 0.55 < 1.5;PE 20 > 15
+  const weak = mkInd({ price: 200, div_dps_ttm: 5, div_yield_ttm: 2.5, div_yield_after_tax: 2.25, spread_pp: 0.55, bond_10y: 1.7,
+    pe_ttm: 20, div_years: 2, payout: 0.25, eps_fy: 6, cfo_years: 2, cfo_np: 0.5, np_latest: 8e9, region_hit: false });
+  assert.match(g(weak, "pe").need!, /价格 ≤ 150 元/);
+  assert.match(g(weak, "div_yield").need!, /价格要落到 ≤ 125 元/);
+  assert.match(g(weak, "spread").need!, /税后股息率要到 ≥ 3\.20%/);
+  assert.match(g(weak, "spread").need!, /价格要落到 ≤ 140\.63 元/);
+  assert.equal(g(weak, "div_years").need, "还要连续分红 1 年");
+  assert.match(g(weak, "payout").need!, /每股分红要到 ≥ 1\.80 元/);
+  assert.equal(g(weak, "cfo_years").need, "还要 1 个年报期经营现金流为正");
+  assert.match(g(weak, "cfo_np").need!, /经营现金流要到 ≥ 64 亿/);
+  assert.match(g(weak, "region").need!, /收入占比最高的是 华东/);
+  // 满足的不给;缺数据的不给(没数反推)
+  assert.equal(g(mkInd(), "div_yield").need, undefined);
+  assert.equal(g(mkInd({ div_dps_ttm: null, div_yield_ttm: null, div_dps_fy: null, div_yield_after_tax: null, spread_pp: null }), "div_yield").need, undefined);
+  // TTM 为 0(近 12 个月没除息)但年度有分红:shown 写明,need 给每股分红反推
+  const zero = g(mkInd({ price: 100, div_dps_ttm: 0, div_yield_ttm: 0, div_yield_after_tax: 0, spread_pp: -1.7, bond_10y: 1.7, div_dps_fy: 5, div_fy: "2025" }), "div_yield");
+  assert.equal(zero.shown, "0%(近 12 个月没有除息日)");
+  assert.match(zero.need!, /每股分红要到 ≥ 4 元/);
+  // 从没分红:写明,不是「连续 0 年」
+  assert.equal(g(mkInd({ div_years: 0 }), "div_years").shown, "从没分过现金红利");
+  // 分红率缺数据的原因分开写
+  assert.equal(g(mkInd({ payout: null, div_dps_fy: null, div_dps_ttm: null }), "payout").shown, "分红历史没取到");
+  assert.equal(g(mkInd({ payout: null, div_dps_fy: 0, div_dps_ttm: 0 }), "payout").shown, "最近分红年度没有分红");
+  assert.equal(g(mkInd({ payout: null, div_dps_fy: 5, div_dps_ttm: 5, eps_fy: null, div_fy: "2025" }), "payout").shown, "年度 2025 的每股收益没取到");
+  assert.match(g(mkInd({ payout: null, div_dps_fy: 2, div_dps_ttm: 2, eps_fy: -1, div_fy: "2025" }), "payout").shown, /每股收益 -1 元\(≤ 0\)/);
+  // 年报期不够 vs 现金流表没取到
+  assert.equal(g(mkInd({ cfo_years: null, annual_periods: 1 }), "cfo_years").shown, "只取到 1 个年报期(门槛 3 期)");
+  assert.equal(g(mkInd({ cfo_years: null, annual_periods: 0 }), "cfo_years").shown, "现金流量表没取到(可重取)");
+});
+
+test("参考口径(refs):TTM 为 0 但年度有分红、亏损年分红率、年报期不足 → 标注的复核参考,不替代门槛", () => {
+  const rules = DEFAULT_RULES;
+  const a = refsOf(mkInd({ div_yield_ttm: 0, div_yield_after_tax: 0, spread_pp: -1.7, div_dps_ttm: 0, div_dps_fy: 5, div_fy: "2025", price: 100 }), rules);
+  assert.equal(a.length, 1);
+  assert.match(a[0]!, /年度口径股息率约 5%/);
+  assert.match(a[0]!, /不替代 TTM 门槛/);
+  const b = refsOf(mkInd({ payout: null, div_dps_fy: 2, div_dps_ttm: 2, eps_fy: -1, div_fy: "2025" }), rules);
+  assert.match(b.join("\n"), /亏损/);
+  assert.match(b.join("\n"), /每股收益转正后按同口径再判/);
+  const c = refsOf(mkInd({ cfo_years: null, cfo_np: null, annual_periods: 1, cfo_np_q: 1.25, cfo_np_q_period: "2026-09-30" }), rules);
+  assert.equal(c.length, 1);
+  assert.match(c[0]!, /累计口径/);
+  assert.match(c[0]!, /2026-09-30/);
+  assert.match(c[0]!, /不替代年报门槛/);
+  assert.deepEqual(refsOf(mkInd(), rules), [], "都取得到时不给参考口径");
+});
+
+test("深筛端点间歇失败自动重试一次:重试成功就不记缺口、指标照判;两次都失败才记", async () => {
+  const ctx = fakeCtx();
+  try {
+    const cfg = baseCfg();
+    cfg.flaky = { "600001": ["sina_cashflow"] };
+    ctx.setCfg(cfg);
+    withWatch(ctx, [["600001", "样本甲"]]);
+    const r = await run(ctx);
+    const a = r.rows.find((x) => x.symbol === "600001")!;
+    assert.equal(a.deep, true);
+    assert.equal(a.gates.find((g) => g.id === "cfo_years")!.state, "met", "重试拿到现金流 → 年报期门槛照判");
+    assert.ok(!r.gaps.some((g2) => g2.includes("现金流量表没取到")), JSON.stringify(r.gaps));
+    assert.equal(ctx.calls().filter((c2) => c2.ep === "sina_cashflow" && c2.sym === "600001").length, 2, "失败一次 + 重试一次");
   } finally { closeAllStoresSync(); fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
 });

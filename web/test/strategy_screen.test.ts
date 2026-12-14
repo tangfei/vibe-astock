@@ -227,8 +227,8 @@ const ROW_MISSING: StrategyRow = {
     G("div_yield", "分红:税前股息率(TTM) ≥ 4%", "missing", "分红历史没取到", "东财分红送转历史 + 腾讯行情"),
     G("spread", "分红:税后利差(− 10 年国债) ≥ 1.5 个百分点", "missing", "股息率没算出来", "东财分红送转 + 中债国债收益率曲线"),
     G("div_years", "分红可持续:连续分红 ≥ 3 年", "missing", "分红历史没取到", "东财分红送转历史"),
-    G("payout", "分红可持续:分红率 ≥ 30%", "missing", "分红率算不出来(缺每股收益或分红)", "东财分红送转 + 新浪利润表"),
-    G("cfo_years", "现金流:近 3 个年报期经营现金流为正", "missing", "年报期不足 3 期或现金流没取到", "新浪财报三表(现金流 / 利润)"),
+    G("payout", "分红可持续:分红率 ≥ 30%", "missing", "分红历史没取到", "东财分红送转 + 新浪利润表"),
+    G("cfo_years", "现金流:近 3 个年报期经营现金流为正", "missing", "现金流量表没取到(可重取)", "新浪财报三表(现金流 / 利润)"),
     G("cfo_np", "现金流:经营现金流 / 净利润 ≥ 0.8", "missing", "最近年度净利润或经营现金流没取到", "新浪财报三表(现金流 / 利润)"),
     G("region", "地区:主要收入区域在 京津冀 / 长三角 / 珠三角", "missing", "主营构成(按地区)没取到", "东财主营构成"),
     G("controller", "实控人性质(代理):第一大自然股东是国有", "missing", "十大流通股东没取到", "东财十大流通股东(股东性质)")],
@@ -242,12 +242,20 @@ const ROW_MISSING: StrategyRow = {
   ],
   total: 100, total_shown: "100.0 / 100(缺 股息率与国债利差、分红可持续性、现金流质量、改革与市值管理催化、地区与流动性:按其余 20 分权重归一)",
   missing_dims: ["股息率与国债利差", "分红可持续性", "现金流质量", "改革与市值管理催化", "地区与流动性"],
+  refs: ["参考口径:年报期只取到 1 个;最近报告期 2026-09-30(累计口径)经营现金流 ÷ 归母净利润 = 1.25(复核参考,不替代年报门槛)"],
   ind: { ...IND_FULL, name: "样本乙", pe_ttm: 12, div_dps_ttm: null, div_yield_ttm: null, div_yield_after_tax: null, spread_pp: null, div_years: null, payout: null, cfo_years: null, cfo_np: null, debt_ratio: null, top_region: null, top_region_share: null, region_hit: null, controller_nature: null, controller_state: null },
 };
 
 const ROW_UNMET: StrategyRow = {
   ...ROW_MISSING, symbol: "600003", name: "样本丙", verdict: "unmet",
-  gates: ROW_MISSING.gates.map((g) => g.id === "div_years" ? { ...g, state: "unmet" as CheckState, shown: "连续 1 年" } : g),
+  gates: ROW_MISSING.gates.map((g) => g.id === "div_years" ? { ...g, state: "unmet" as CheckState, shown: "连续 1 年", need: "还要连续分红 2 年" } : g),
+};
+
+/** 夹具:met 行里带一条不满足门槛(带反推)与参考口径 —— 只为看页面把 need / refs 渲染出来(视图按判定分 tab,默认只渲染 met) */
+const ROW_NEED: StrategyRow = {
+  ...ROW_MET, symbol: "600004", name: "样本丁",
+  gates: ROW_MET.gates.map((g) => g.id === "div_years" ? { ...g, state: "unmet" as CheckState, shown: "连续 2 年", need: "还要连续分红 1 年" } : g),
+  refs: ["参考口径:年报期只取到 1 个;最近报告期 2026-09-30(累计口径)经营现金流 ÷ 归母净利润 = 1.25(复核参考,不替代年报门槛)"],
 };
 
 const RESULT: StrategyScreenResult = {
@@ -335,6 +343,14 @@ test("结果区:措辞、汇总、分组表、逐条算式、口径、复核清�
     assert.match(s, /有缺数据:\n600002 样本乙:总分 100\.0 \/ 100\(缺 股息率与国债利差、.*地区与流动性:按其余 20 分权重归一\)/);
     assert.match(s, /分红历史没取到\(缺数据\)/);
     assert.match(s, /没取到:深筛:分红送转没取到 1 只/);
+    // 反推与参考口径:不满足的门槛带「还差」,行带标注的参考口径块(用 met 行夹具渲染,视图按判定分 tab)
+    const t2 = textOf(r.html(() => createElement(MemoryRouter, null, createElement(StrategyResultsView, { data: { ...RESULT, rows: [ROW_NEED] } })), {}));
+    assert.match(t2, /还要连续分红 1 年/);
+    assert.match(t2, /参考口径\(标注出来/);
+    assert.match(t2, /不替代年报门槛/);
+    const s2 = strategyScreenAiContext({ ...RESULT, rows: [ROW_NEED] });
+    assert.match(s2, /还差:还要连续分红 1 年/);
+    assert.match(s2, /参考口径:年报期只取到 1 个/);
   });
 });
 

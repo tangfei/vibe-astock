@@ -63,8 +63,8 @@ export function strategyScreenAiContext(data: StrategyScreenResult | null): stri
     const list = rowsOfTab(data.rows, k).slice(0, 80);
     if (!list.length) return "";
     const detail = list.map((r) => {
-      const notMet = r.gates.filter((g) => g.state !== "met").map((g) => `${g.label}=${g.shown}(${STATE_META[g.state].label})`);
-      return `${r.symbol} ${r.name}:总分 ${r.total_shown}${notMet.length ? `;${notMet.join(",")}` : ";门槛全过"}`;
+      const notMet = r.gates.filter((g) => g.state !== "met").map((g) => `${g.label}=${g.shown}(${STATE_META[g.state].label}${g.need ? `;还差:${g.need}` : ""})`);
+      return `${r.symbol} ${r.name}:总分 ${r.total_shown}${notMet.length ? `;${notMet.join(",")}` : ";门槛全过"}${r.refs?.length ? `;${r.refs.join(";")}` : ""}`;
     }).join("\n");
     return `${k === "met" ? "全部满足" : "有缺数据"}${list.length < data.counts[k] ? `(前 ${list.length} 只)` : ""}:\n${detail}`;
   }).filter(Boolean).join("\n");
@@ -85,6 +85,7 @@ function RowDetail({ row }: { row: StrategyRow }) {
             <span>{g.label}</span>
             <span className="tabular-nums text-muted-foreground">{g.shown}</span>
             <span className="text-[11px] text-muted-foreground/70">来源:{g.source}</span>
+            {g.need ? <span className="basis-full pl-4 text-[11px] text-muted-foreground/80">{g.need}</span> : null}
           </li>)}
         </ul>
       </div>
@@ -99,6 +100,12 @@ function RowDetail({ row }: { row: StrategyRow }) {
         </ul>
         {row.missing_dims.length > 0 && <p className="mt-1 text-[11px] text-warning">缺:{row.missing_dims.join("、")}</p>}
       </div>
+      {row.refs && row.refs.length > 0 && <div>
+        <p className="mb-1 text-[11px] text-muted-foreground">参考口径(标注出来;复核参考,不是门槛判定,不是预测)</p>
+        <ul className="space-y-1">
+          {row.refs.map((s, i) => <li key={i} className="text-[11px] text-muted-foreground">{s}</li>)}
+        </ul>
+      </div>}
       <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[11px] text-muted-foreground sm:grid-cols-3">
         <span>每股分红(TTM){num(ind.div_dps_ttm)} 元</span>
         <span>分红率{num(ind.payout === null ? null : ind.payout * 100, 1, "%")}</span>
