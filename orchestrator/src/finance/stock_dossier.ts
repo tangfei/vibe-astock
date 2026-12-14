@@ -130,6 +130,9 @@ export function parseHolders(env: unknown, free: boolean): HolderTable {
   return { period: latest, rows };
 }
 
+/** 东财的上市日给的是 20010827 这种紧凑格式;界面要 2001-08-27,这里补上连字符,别的原样 */
+const dashDate = (v: string | null): string | null => (v && /^\d{8}$/.test(v) ? `${v.slice(0, 4)}-${v.slice(4, 6)}-${v.slice(6, 8)}` : v);
+
 /** 东财个股基本面:股本 / 市值是数值证据,公司名 / 行业 / 上市日是文本证据(都没 record_key) */
 export function parseStockInfo(env: unknown): { name: string | null; industry: string | null; list_date: string | null; total_shares: number | null; float_shares: number | null; market_cap: number | null; float_market_cap: number | null } {
   const empty = { name: null, industry: null, list_date: null, total_shares: null, float_shares: null, market_cap: null, float_market_cap: null };
@@ -138,7 +141,7 @@ export function parseStockInfo(env: unknown): { name: string | null; industry: s
   const g = (f: string) => numOf(evs.find((e) => e.field === f && !e.record_key)?.value);
   const t = (f: string) => str(evs.find((e) => e.field === f && !e.record_key)?.value);
   return {
-    name: t("company_name"), industry: t("industry_em"), list_date: t("list_date"),
+    name: t("company_name"), industry: t("industry_em"), list_date: dashDate(t("list_date")),
     total_shares: g("total_shares"), float_shares: g("float_shares"), market_cap: g("market_cap"), float_market_cap: g("float_market_cap"),
   };
 }

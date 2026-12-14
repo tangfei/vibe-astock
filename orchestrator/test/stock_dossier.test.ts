@@ -106,11 +106,13 @@ test("股东表:名次排序,较上期 / 股东性质从 note 里读;只留最�
   assert.deepEqual(parseHolders(FAILED, false), { period: null, rows: [] });
 });
 
-test("股本结构:数值与文本证据各归各位;failed 信封全 null,不写 0", () => {
+test("股本结构:数值与文本证据各归各位;failed 信封全 null,不写 0;紧凑上市日补连字符", () => {
   assert.deepEqual(parseStockInfo(INFO_ENV), {
     name: "贵州茅台", industry: "白酒", list_date: "2001-08-27",
     total_shares: 1.256e9, float_shares: 1.256e9, market_cap: 1.58e12, float_market_cap: 1.58e12,
   });
+  const compact = { ...INFO_ENV, evidence: INFO_ENV.evidence.map((e) => e.field === "list_date" ? { ...e, value: "20010827" } : e) };
+  assert.equal(parseStockInfo(compact).list_date, "2001-08-27", "东财给 20010827,界面要 2001-08-27");
   assert.deepEqual(parseStockInfo(FAILED), { name: null, industry: null, list_date: null, total_shares: null, float_shares: null, market_cap: null, float_market_cap: null });
 });
 
