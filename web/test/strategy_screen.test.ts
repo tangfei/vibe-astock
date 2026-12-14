@@ -27,7 +27,7 @@ test("查询串:默认规则与后端 DEFAULT_RULES 同值;百分数换成小数
     cfo_years_min: 3, cfo_np_min: 0.8, debt_max: null, amount_min_yi: 0.5,
     regions: ["京津冀", "长三角", "珠三角"], exclude_st: true, controller_state: true,
   });
-  assert.deepEqual(rules.scoring.weights, { spread: 25, valuation: 20, dividend: 20, cashflow: 15, reform: 10, region_liquidity: 10 });
+  assert.deepEqual(rules.scoring.weights, { spread: 25, valuation: 20, dividend: 20, cashflow: 15, reform: 0, region_liquidity: 10 });
   assert.equal(rules.scoring.dividend_tax_pct, 10);
   assert.equal(rules.top_n, 15);
   assert.equal(rules.deep_cap, 60);
@@ -217,8 +217,8 @@ const ROW_MET: StrategyRow = {
     { id: "reform", label: "改革与市值管理催化", weight: 10, score: null, formula: "10 分(国企改革成分 / 回购增持 / 整合预期)", shown: "缺:没有数据源,这一轮不计分" },
     { id: "region_liquidity", label: "地区与流动性", weight: 10, score: 10, formula: "区域命中(华东)→ 5;当天成交额 6 亿 / 2 亿 → 5", shown: "10 分" },
   ],
-  total: 100, total_shown: "100.0 / 100(缺 改革与市值管理催化:按其余 90 分权重归一)",
-  missing_dims: ["改革与市值管理催化"], ind: IND_FULL,
+  total: 100, total_shown: "100.0 / 100",
+  missing_dims: [], ind: IND_FULL,
 };
 
 const ROW_MISSING: StrategyRow = {
@@ -240,7 +240,7 @@ const ROW_MISSING: StrategyRow = {
     { id: "reform", label: "改革与市值管理催化", weight: 10, score: null, formula: "10 分(国企改革成分 / 回购增持 / 整合预期)", shown: "缺:没有数据源,这一轮不计分" },
     { id: "region_liquidity", label: "地区与流动性", weight: 10, score: null, formula: "区域命中 5 分 + 成交额半分", shown: "缺:主营构成(按地区)或行情没取到" },
   ],
-  total: 100, total_shown: "100.0 / 100(缺 股息率与国债利差、分红可持续性、现金流质量、改革与市值管理催化、地区与流动性:按其余 20 分权重归一)",
+  total: null, total_shown: "部分得分 20.0 / 20（覆盖 22.2% 权重）",
   missing_dims: ["股息率与国债利差", "分红可持续性", "现金流质量", "改革与市值管理催化", "地区与流动性"],
   refs: ["参考口径:年报期只取到 1 个;最近报告期 2026-09-30(累计口径)经营现金流 ÷ 归母净利润 = 1.25(复核参考,不替代年报门槛)"],
   ind: { ...IND_FULL, name: "样本乙", pe_ttm: 12, div_dps_ttm: null, div_yield_ttm: null, div_yield_after_tax: null, spread_pp: null, div_years: null, payout: null, cfo_years: null, cfo_np: null, debt_ratio: null, top_region: null, top_region_share: null, region_hit: null, controller_nature: null, controller_state: null },
@@ -304,10 +304,10 @@ test("结果区:措辞、汇总、分组表、逐条算式、口径、复核清�
     // 汇总:范围、基准、深筛、分组计数
     assert.match(t, /我的自选 共 3 只\(我的台账\)/);
     assert.match(t, /基准:10 年国债 1\.70%\(2026-12-09\)/);
-    assert.match(t, /深筛 2\/2 只\(上限 60\)/);
+    assert.match(t, /已深筛 2\/2 只 · 上限 60 只/);
     assert.match(t, /全部满足 1 有缺数据 1 有不满足 1/);
-    // 全过那只:判定、总分(缺改革催化归一)、关键读数
-    assert.match(t, /600001 样本甲 满足 100\.0 \/ 100\(缺 改革与市值管理催化:按其余 90 分权重归一\) 100 5% 2\.80 10 0\.90 6/);
+    // 全过那只：判定、完整总分、排名和关键读数
+    assert.match(t, /600001 样本甲 满足 100\.0 \/ 100\s*第 1 名 100 5% 2\.80 10 0\.90 6/);
     // 展开的门槛与打分:每条门槛带来源,每个维度带算式,恒缺的维度写明
     assert.match(t, /门槛与打分/);
     assert.match(t, /满足 负面排除:ST \/ \*ST \/ 退市整理 不是 ST 来源:腾讯批量行情里的证券简称/);
@@ -338,9 +338,9 @@ test("结果区:措辞、汇总、分组表、逐条算式、口径、复核清�
     assert.match(s, /基准 10 年国债 1\.70%\(2026-12-09\)/);
     assert.match(s, /深筛 2\/2 只\(上限 60\)/);
     assert.match(s, /全部门槛满足、按总分排前的 1 只:600001/);
-    assert.match(s, /600001 样本甲:总分 100\.0 \/ 100\(缺 改革与市值管理催化:按其余 90 分权重归一\);门槛全过/);
+    assert.match(s, /600001 样本甲:总分 100\.0 \/ 100;门槛全过/);
     // 缺数据那组:缺的写原因、归一口径,不显示成 0
-    assert.match(s, /有缺数据:\n600002 样本乙:总分 100\.0 \/ 100\(缺 股息率与国债利差、.*地区与流动性:按其余 20 分权重归一\)/);
+    assert.match(s, /有缺数据:\n600002 样本乙:部分得分 20\.0 \/ 20（覆盖 22\.2% 权重）/);
     assert.match(s, /分红历史没取到\(缺数据\)/);
     assert.match(s, /没取到:深筛:分红送转没取到 1 只/);
     // 反推与参考口径:不满足的门槛带「还差」,行带标注的参考口径块(用 met 行夹具渲染,视图按判定分 tab)

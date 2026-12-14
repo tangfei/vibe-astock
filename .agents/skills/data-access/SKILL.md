@@ -22,6 +22,8 @@ python3 .agents/skills/data-access/scripts/<script>.py --symbol 300308 --out-dir
 
 ## 2. 脚本登记表
 
+量化研究的 `cn_fuyao_daily_batch` 是注册表中的独立鉴权端点，用同花顺金融数据 API 批量读取最多 10 个标的的前复权日线。仅使用服务器配置的凭据，停牌或缺失日期不补价。上游契约见 `../hithink-finance/references/api/a-share/prices.md`。
+
 | 脚本 | 拿什么 | 主源 | 备源 | 研究中的地位 |
 |---|---|---|---|---|
 | `fetch_quote.py` | 现价 / 昨收 / 涨跌幅 / 换手 / PE_TTM / PE 静 / PB / 流通市值 / 总市值 / 成交额;僵尸报价疑似 `is_stale`(命中 → partial 且估值类 evidence 带 note;停牌 / 废码 / 盘前三者之一,可用性由 SOP 结合交易日历判定) | 腾讯 qt.gtimg.cn | 东财 push2(delay)(同样做僵尸判定,period 取源端行情时间) | ★ 必需(估值分子) |

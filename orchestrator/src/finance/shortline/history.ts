@@ -204,7 +204,7 @@ export async function tradeWindow(ctx: ServiceContext, date: string, days: numbe
   if (days <= 1) return { window: [date], gap: null };
   let before: string[] = [];
   try {
-    const k = await fetchEndpoint(ctx, { endpoint: "tx_kline", symbol: "sh000002", args: { count: 100 }, consistency: { mode: "prefer_cache", max_age_ms: KLINE_MAX_AGE_MS }, signal });
+    const k = await fetchEndpoint(ctx, { endpoint: "tx_kline", symbol: "sh000002", args: { count: Math.max(100, Math.min(600, days + 70)) }, consistency: { mode: "prefer_cache", max_age_ms: KLINE_MAX_AGE_MS }, signal });
     before = klineBars(ctx, k.envelope, k.out_dir).map((b) => b.date).filter((d) => d < date).slice(-(days - 1));
   } catch (e) {
     if (signal.aborted) throw e;

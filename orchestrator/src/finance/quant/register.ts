@@ -5,6 +5,8 @@
 import { registerView } from "../../views.ts";
 import { quantCrowding } from "./crowding.ts";
 import { quantFlows } from "./flows.ts";
+import { quantFactors } from "./factors.ts";
 
 registerView({ id: "quant_crowding", label: "量化研究 · 拥挤与趋同", run: quantCrowding });
 registerView({ id: "quant_flows", label: "量化研究 · 资金与杠杆动向", run: quantFlows });
+registerView({ id: "quant_factors", label: "量化研究 · 因子检验", run: quantFactors });

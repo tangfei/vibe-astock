@@ -10,9 +10,12 @@ from __future__ import annotations
 
 import os
 import sys
+from datetime import datetime
+from math import isfinite
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from sources.mappers import empty  # noqa: E402
+from common import TZ_SH  # noqa: E402
 from sources.mappers_shortline import _Acc  # noqa: E402
 from sources.shortline_fuyao import (render_abnormal_monitor, render_ladder, render_limit_break_pool,  # noqa: E402
                                      render_limit_down_pool, render_limit_up_pool, render_statistics)
@@ -25,6 +28,46 @@ def _comp(fn: str, params: dict) -> dict:
 
 def _note(result: dict) -> str:
     return str(result.get("source_note") or "同花顺金融数据 API(扶摇)")
+
+
+def fuyao_daily_batch_map(result: dict, ctx: dict) -> dict:
+    acc = _Acc(ctx, result["end"])
+    expected = set(result["requested"])
+    bars: dict[str, dict[str, float]] = {}
+    seen: set[str] = set()
+    for group in result["item"]:
+        if not isinstance(group, dict) or not isinstance(group.get("thscode"), str):
+            continue
+        code = group["thscode"]
+        if code in seen or code not in expected:
+            bars.pop(code, None)
+            continue
+        seen.add(code)
+        values: dict[str, float] = {}
+        for row in group.get("item") or []:
+            if not isinstance(row, dict):
+                continue
+            stamp, close, volume = row.get("date_ms"), row.get("close_price"), row.get("volume")
+            if type(stamp) is not int or not 0 <= stamp < 4_500_000_000_000:
+                continue
+            if not isinstance(close, (int, float)) or isinstance(close, bool) or not isfinite(close) or close <= 0:
+                continue
+            if not isinstance(volume, (int, float)) or isinstance(volume, bool) or not isfinite(volume) or volume <= 0:
+                continue
+            day = datetime.fromtimestamp(stamp / 1000, TZ_SH).date().isoformat()
+            if not result["start"] <= day <= result["end"]:
+                continue
+            if day in values:
+                values.clear()
+                break
+            values[day] = close
+        if values:
+            bars[code] = values
+    for code, values in bars.items():
+        acc.num("daily_bar_count", len(values), "条", key=code, note="同花顺金融数据 API，前复权有成交日线")
+    for code in sorted(expected - set(bars)):
+        acc.missing.append({"field": "daily_bar_count", "period": result["end"], "reason": f"{code} 没有有效日线"})
+    return acc.finish(True, {"bars": bars, "source_note": "同花顺金融数据 API·前复权日线"}, "批量日线没有可用记录")
 
 
 def fuyao_limit_up_pool_map(result: dict, ctx: dict) -> dict:

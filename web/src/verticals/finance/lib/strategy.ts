@@ -71,6 +71,8 @@ export interface StockIndicators {
 }
 
 export interface StrategyRow {
+  deep_status?: "evaluated" | "skipped_limit" | "not_eligible";
+  score_coverage_pct?: number;
   symbol: string;
   name: string;
   verdict: CheckState;
@@ -150,7 +152,7 @@ export const defaultForm = (): StrategyForm => ({
   regions: [...REGIONS],
   exclude_st: true,
   controller_state: true,
-  weights: { spread: "25", valuation: "20", dividend: "20", cashflow: "15", reform: "10", region_liquidity: "10" },
+  weights: { spread: "25", valuation: "20", dividend: "20", cashflow: "15", reform: "0", region_liquidity: "10" },
   dividend_tax_pct: "10",
   top_n: "15",
   deep_cap: "60",

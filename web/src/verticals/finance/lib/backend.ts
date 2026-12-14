@@ -434,6 +434,10 @@ export const backend = {
   candidates: (query: string) => call<CandidateResult>(`/view/candidates?${query}`),
   /** 策略筛选:查询串由 strategyQuery 拼好(范围 + 规则 JSON + 是否重新取) */
   strategyScreen: (query: string) => call<StrategyScreenResult>(`/view/strategy_screen?${query}`),
+  quantFactors: <T>(factor: string, date: string, signal: AbortSignal) => {
+    const query = new URLSearchParams({ factor, ...(date ? { date } : {}) });
+    return call<T>(`/view/quant_factors?${query}`, { signal });
+  },
   /**
    * 策略文档 → 规则 JSON:文档原文交给**当前接入的 AI** 提取,走一次性结构化问答(与标题翻译同一条路,
    * 不借会记上下文的自由对话)。🔴 交回来的只是草稿:用户点「填入表单」才进表单,不会自动筛选。

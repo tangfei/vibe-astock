@@ -4139,6 +4139,28 @@
       "notes": "需 HITHINK_FINANCE_API_KEY(同花顺金融数据 API / 扶摇,官方 REST,X-api-key);date 缺省 = 最近一个已收盘交易日,未来 / 非交易日直接拒。计算型端点:extra.result = 全量行(thscode / 涨停时间 / 原因 / 连板 / 封单额),extra.text = 给模型读的文字版;已收盘的日子长期缓存,没收盘的那一天一律 partial(取数服务不缓存 partial)。池子翻页取全(size 200);null = 未披露不补零,原因覆盖率进证据。署名:按同花顺金融数据 API"
     },
     {
+      "market": ["CN"],
+      "source": "hithink-fuyao",
+      "compliance": "cn-public",
+      "symbol_kind": "none",
+      "symbol_param": "code",
+      "stages": {},
+      "enabled": true,
+      "computed": true,
+      "libs": ["requests"],
+      "auth_env": "HITHINK_FINANCE_API_KEY",
+      "mapper_module": "mappers_fuyao",
+      "id": "cn_fuyao_daily_batch",
+      "title": "同花顺批量前复权日线样本",
+      "layer": "1 行情",
+      "module": "hithink_fuyao",
+      "function": "historical_daily_batch",
+      "mapper": "fuyao_daily_batch_map",
+      "endpoint_label": "fuyao.aicubes.cn prices/historical-batch",
+      "args": {"codes": null, "start": null, "end": null},
+      "notes": "最多 10 个完整 A 股代码，120 个自然日。前复权，extra.bars 仅记录有成交的有效收盘价。"
+    },
+    {
       "market": [
         "CN"
       ],

@@ -81,6 +81,26 @@ def _paged(path: str, params: dict, size: int, max_pages: int = 50) -> list[dict
     return items
 
 
+def historical_daily_batch(codes: Optional[list[str]] = None, start: str = "", end: str = "") -> dict:
+    """Bounded daily price sample using the official batch contract."""
+    import re
+
+    if not isinstance(codes, list) or not 1 <= len(codes) <= 10 or any(
+        not isinstance(code, str) or not re.fullmatch(r"[0-9]{6}\.(SH|SZ|BJ)", code) for code in codes
+    ) or len(set(codes)) != len(codes):
+        raise ValueError("需要 1 至 10 个不同的完整 A 股代码")
+    first, last = day_ms(start), day_ms(end)
+    if not 0 <= last - first <= 120 * 86_400_000:
+        raise ValueError("日线样本窗口最多 120 个自然日")
+    data = _get("/api/a-share/prices/historical-batch", {
+        "thscodes": ",".join(codes), "interval": "1d", "adjust": "forward",
+        "start": first, "end": last + 86_400_000 - 1,
+    })
+    if data.get("interval") != "1d" or data.get("adjust") != "forward" or not isinstance(data.get("item"), list):
+        raise ValueError("扶摇日线响应口径不匹配")
+    return {"start": start, "end": end, "item": data["item"], "requested": codes}
+
+
 def limit_up_pool(date_ms: Optional[int] = None, sort_field: str = "limit_up_time", sort_dir: str = "desc") -> list[dict]:
     """涨停股票池(全部连板 + 主板 / 创业板 / 科创板 / 北交所):涨停时间 / 原因 / 连板天数 / 封单额等。date_ms 缺省 = 服务端当前自然日。"""
     params: dict = {"sort_field": sort_field, "sort_dir": sort_dir}

@@ -6,35 +6,38 @@
  */
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowLeftRight, Flame, RefreshCw } from "lucide-react";
+import { ArrowLeftRight, ChartScatter, Flame, RefreshCw } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PageTabs, type PageTab } from "@/components/ui/PageTabs";
 import { cn } from "@/lib/utils";
 import { CrowdingTab } from "@/quant/CrowdingTab";
 import { FlowTab } from "@/quant/FlowTab";
+import { FactorTab } from "@/quant/FactorTab";
 
-type QuantTab = "crowding" | "flows";
+type QuantTab = "crowding" | "flows" | "factors";
 const TABS: PageTab<QuantTab>[] = [
   { key: "crowding", label: "拥挤与趋同", icon: Flame },
   { key: "flows", label: "资金与杠杆动向", icon: ArrowLeftRight },
+  { key: "factors", label: "因子检验", icon: ChartScatter },
 ];
 
 const SUBTITLE: Record<QuantTab, string> = {
   crowding: "成交额集中度、拥挤分位与风格超额:结构读数 + 条件命中率方向读数(条件 / 样本数,算式见 calc/SPEC.md §2e);历史频率读数,不是买卖建议;单日单源通达信盘后包,缺口写明原因",
   flows: "两融、龙虎榜日榜与 ETF 份额动向:结构读数 + 条件命中率方向读数(条件 / 样本数,算式见 calc/SPEC.md §2e);历史频率读数,不是买卖建议;三榜数据日不同(两融 T+1),逐块标注",
+  factors: "比较示例股票的动量或波动率与后续收益，查看有效样本、分组收益和秩相关。",
 };
 
 export function Quant() {
   // 当前分页由路由驱动(/quant/:tab),可以直接收藏、分享;不认识的参数回落到拥挤与趋同
   const { tab: tabParam } = useParams();
   const navigate = useNavigate();
-  const tab: QuantTab = tabParam === "flows" ? "flows" : "crowding";
+  const tab: QuantTab = tabParam === "flows" || tabParam === "factors" ? tabParam : "crowding";
   const [refreshNonce, setRefreshNonce] = useState(0);
   const [busy, setBusy] = useState(false);
 
   return (
     <div>
-      <PageHeader title="量化研究" subtitle={SUBTITLE[tab]} actions={(
+      <PageHeader title="量化研究" subtitle={SUBTITLE[tab]} actions={tab !== "factors" && (
         <button type="button" onClick={() => setRefreshNonce((n) => n + 1)} disabled={busy}
           className="inline-flex items-center gap-1.5 rounded-lg border border-border/60 px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground disabled:opacity-50">
           <RefreshCw className={cn("h-3.5 w-3.5", busy && "animate-spin")} /> 刷新
@@ -44,7 +47,7 @@ export function Quant() {
         onChange={(t) => navigate(t === "crowding" ? "/quant" : `/quant/${t}`)} />
       {tab === "crowding"
         ? <CrowdingTab refreshNonce={refreshNonce} onBusy={setBusy} />
-        : <FlowTab refreshNonce={refreshNonce} onBusy={setBusy} />}
+        : tab === "flows" ? <FlowTab refreshNonce={refreshNonce} onBusy={setBusy} /> : <FactorTab />}
     </div>
   );
 }

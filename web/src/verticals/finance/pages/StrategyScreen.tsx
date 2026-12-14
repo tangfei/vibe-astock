@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 const BTN = "inline-flex items-center gap-1.5 rounded-lg border border-border/60 px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground disabled:opacity-50";
 const INPUT = "w-full min-w-0 rounded-lg border border-border bg-background/60 px-2.5 py-1.5 text-sm tabular-nums";
 const FORM_KEY = "vr-strategy-screen-form";
+const RESULT_TABS = [...VERDICT_TABS, { key: "unprocessed" as const, label: "未深筛" }];
 const LEDGER_LINK: Record<string, { to: string; label: string }> = { watch: { to: "/my-stocks?tab=watch", label: "自选股" }, position: { to: "/my-stocks?tab=hold", label: "我的持仓" } };
 
 const num = (v: number | null | undefined, digits = 2, suffix = ""): string =>
@@ -34,7 +35,7 @@ const NUMS: { key: string; label: string; unit?: string; hint?: string }[] = [
   { key: "amount_min_yi", label: "当天成交额下限", unit: "亿元", hint: "盘中会变" },
   { key: "dividend_tax_pct", label: "假定税率(算税后股息率)", unit: "%" },
   { key: "top_n", label: "取前 N 只", unit: "只" },
-  { key: "deep_cap", label: "深筛上限", unit: "只", hint: "每只 6 个端点;超出的记缺数据" },
+  { key: "deep_cap", label: "深筛上限", unit: "只", hint: "超出的标的列在未深筛分组" },
 ];
 
 function StateIcon({ state }: { state: CheckState }) {
@@ -64,7 +65,9 @@ export function strategyScreenAiContext(data: StrategyScreenResult | null): stri
     if (!list.length) return "";
     const detail = list.map((r) => {
       const notMet = r.gates.filter((g) => g.state !== "met").map((g) => `${g.label}=${g.shown}(${STATE_META[g.state].label}${g.need ? `;还差:${g.need}` : ""})`);
-      return `${r.symbol} ${r.name}:总分 ${r.total_shown}${notMet.length ? `;${notMet.join(",")}` : ";门槛全过"}${r.refs?.length ? `;${r.refs.join(";")}` : ""}`;
+      const score = r.total === null ? r.total_shown : `总分 ${r.total_shown}`;
+      const stage = r.deep_status === "skipped_limit" ? ";达到上限，未深筛" : "";
+      return `${r.symbol} ${r.name}:${score}${stage}${notMet.length ? `;${notMet.join(",")}` : ";门槛全过"}${r.refs?.length ? `;${r.refs.join(";")}` : ""}`;
     }).join("\n");
     return `${k === "met" ? "全部满足" : "有缺数据"}${list.length < data.counts[k] ? `(前 ${list.length} 只)` : ""}:\n${detail}`;
   }).filter(Boolean).join("\n");
@@ -90,7 +93,7 @@ function RowDetail({ row }: { row: StrategyRow }) {
         </ul>
       </div>
       <div>
-        <p className="mb-1 text-[11px] text-muted-foreground">打分(每个维度给算式;缺分的维度按其余权重归一)</p>
+        <p className="mb-1 text-[11px] text-muted-foreground">各维度得分与算式</p>
         <ul className="space-y-1">
           {row.scores.map((s) => <li key={s.id} className="flex flex-wrap items-baseline gap-1.5">
             <span className="tabular-nums">{s.score === null ? "缺分" : `${num(s.score, 1)} / ${s.weight}`}</span>
@@ -123,18 +126,23 @@ function RowDetail({ row }: { row: StrategyRow }) {
 
 /** 结果区(展示组件,夹具直接渲染):措辞、汇总、分组表、口径、复核清单、风险、ETF 说明、缺口 */
 export function StrategyResultsView({ data }: { data: StrategyScreenResult }) {
-  const [tab, setTab] = useState<CheckState>(() => VERDICT_TABS.find((t) => data.counts[t.key] > 0)?.key ?? "met");
+  type ResultTab = CheckState | "unprocessed";
+  const resultTab = (row: StrategyRow): ResultTab => row.deep_status === "skipped_limit" ? "unprocessed" : row.verdict;
+  const counts = { met: 0, missing: 0, unmet: 0, unprocessed: 0 };
+  for (const row of data.rows) counts[resultTab(row)]++;
+  const [tab, setTab] = useState<ResultTab>(() => RESULT_TABS.find((t) => counts[t.key] > 0)?.key ?? "met");
   const [shownCount, setShownCount] = useState(PAGE_SIZE);
-  const rows = rowsOfTab(data.rows, tab);
+  const rows = data.rows.filter((row) => resultTab(row) === tab);
+  const positions = new Map(data.top.map((symbol, index) => [symbol, index + 1]));
   const shown = rows.slice(0, shownCount);
   return <div className="space-y-5">
     <GlassCard>
       <p className="mb-3 rounded-lg border border-primary/25 bg-primary/[0.05] px-3 py-2 text-xs leading-5">{data.framing}</p>
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        {VERDICT_TABS.map((t) => <button key={t.key} type="button" aria-pressed={tab === t.key}
+        {RESULT_TABS.map((t) => <button key={t.key} type="button" aria-pressed={tab === t.key}
           onClick={() => { setTab(t.key); setShownCount(PAGE_SIZE); }}
           className={cn("rounded-full border px-3 py-1 text-xs", tab === t.key ? "border-primary/50 bg-primary/10 text-primary" : "border-border/60 text-muted-foreground hover:text-foreground")}>
-          {t.label} {data.counts[t.key]}
+          {t.label} {counts[t.key]}
         </button>)}
       </div>
       <p className="mb-1 text-xs text-muted-foreground">
@@ -142,10 +150,11 @@ export function StrategyResultsView({ data }: { data: StrategyScreenResult }) {
         {data.universe.size > 0 && <>{" · "}基准:10 年国债{data.benchmark.bond_10y === null ? " 没取到(利差记缺数据)" : ` ${num(data.benchmark.bond_10y)}%`}{data.benchmark.as_of ? `(${data.benchmark.as_of})` : ""}</>}
       </p>
       <p className="mb-4 text-xs text-muted-foreground">
-        深筛 {data.deep.done}/{data.deep.attempted} 只(上限 {data.deep.cap}{data.deep.truncated ? ",超出的记缺数据" : ""})
+        已深筛 {data.deep.done}/{data.deep.attempted} 只 · 上限 {data.deep.cap} 只{data.deep.truncated && ` · ${counts.unprocessed} 只因上限未深筛`}
         {data.benchmark.source ? ` · ${data.benchmark.source}` : ""} · 生成于 {shortTime(data.generated_at)}(北京时间)
       </p>
 
+      <p className="mb-3 text-xs text-muted-foreground">本次排名列出 {data.top.length} 只。纳入条件为全部门槛满足、已深筛且得分覆盖全部启用权重。</p>
       {rows.length === 0
         ? <p className="py-6 text-center text-sm text-muted-foreground">
           {data.universe.size > 0 ? "这一组没有。" : `${data.universe.label}里没有可以筛选的 A 股。`}
@@ -173,8 +182,8 @@ export function StrategyResultsView({ data }: { data: StrategyScreenResult }) {
               {shown.map((r) => <tr key={r.symbol} className="border-b border-border/30 align-top last:border-0">
                 <td className="px-3 py-2 font-mono text-xs">{r.symbol}</td>
                 <td className="whitespace-nowrap px-3 py-2">{r.name || "—"}</td>
-                <td className="px-3 py-2"><StateChip state={r.verdict} /></td>
-                <td className="whitespace-nowrap px-3 py-2 tabular-nums">{r.total_shown}</td>
+                <td className="px-3 py-2">{resultTab(r) === "unprocessed" ? "未深筛" : <StateChip state={r.verdict} />}</td>
+                <td className="whitespace-nowrap px-3 py-2 tabular-nums">{r.total_shown}{positions.has(r.symbol) && <span className="ml-2 text-xs text-primary">第 {positions.get(r.symbol)} 名</span>}</td>
                 <td className="px-3 py-2 tabular-nums">{num(r.ind.price)}</td>
                 <td className="px-3 py-2 tabular-nums">{num(r.ind.div_yield_ttm, 2, "%")}</td>
                 <td className="px-3 py-2 tabular-nums">{num(r.ind.spread_pp)}</td>
@@ -244,7 +253,7 @@ function RulesSummary({ rules }: { rules: StrategyRules }) {
   return <div className="mt-3 border-t border-border/40 pt-2">
     <p className="text-[11px] text-muted-foreground">硬门槛</p>
     <p className="mt-0.5 leading-5">{gates.join(" · ")}</p>
-    <p className="mt-2 text-[11px] text-muted-foreground">打分权重(合计不必是 100;缺分维度按其余权重归一)</p>
+    <p className="mt-2 text-[11px] text-muted-foreground">打分权重 · 0 表示停用该维度</p>
     <p className="mt-0.5 leading-5">{DIMS.map((d) => `${d.label} ${rules.scoring.weights[d.id]}`).join(" · ")}</p>
     <p className="mt-2 leading-5">取前 {rules.top_n} 只 · 深筛上限 {rules.deep_cap} 只 · 假定税率 {num(rules.scoring.dividend_tax_pct)}%</p>
   </div>;
@@ -474,7 +483,7 @@ export function StrategyScreen() {
 
   return <div>
     <PageHeader title="策略筛选"
-      subtitle="在自选、持仓或某个指数的成分股里,按你设定的策略框架逐只筛选:硬门槛逐条判定,打分维度逐项给算式,总分归一到 100。结果是门槛判定、得分与关键指标,供逐项复核 —— 不是买卖建议,不含目标价与择时。"
+      subtitle="选择股票范围和规则，逐条复核筛选门槛、得分与数据缺口。得分覆盖全部启用权重后可进入排名。"
       actions={data ? <button type="button" onClick={() => void run(true)} disabled={loading} className={BTN}><RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />{loading ? "取数中…" : "重新取数"}</button> : undefined} />
 
     <StrategyLibrary strategies={saved} selectedId={selectedId} busy={libBusy} error={libError}
@@ -541,7 +550,7 @@ export function StrategyScreen() {
         </fieldset>
 
         <fieldset className="min-w-0">
-          <legend className="mb-1.5 text-xs text-muted-foreground">打分权重(合计不必是 100;缺分维度按其余权重归一)</legend>
+          <legend className="mb-1.5 text-xs text-muted-foreground">打分权重 · 0 表示停用该维度</legend>
           <div className="grid gap-x-5 gap-y-3 sm:grid-cols-2 xl:grid-cols-3">
             {DIMS.map((d) => <div key={d.id} className="min-w-0">
               <label className="mb-1.5 block text-xs text-muted-foreground">{d.label}{d.id === "reform" ? <span className="ml-1.5 text-[11px] text-muted-foreground/70">(没有数据源,恒缺分)</span> : null}</label>

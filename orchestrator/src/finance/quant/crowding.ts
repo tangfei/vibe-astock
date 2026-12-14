@@ -4,7 +4,7 @@
  * 视图层只读值、算分位与风格超额,不新增取数端点、不写盘(views.ts 🔴 run 永不写盘)。
  *   ① 当日值:quant_market_crowding {date?} —— 不给 date 时端点自己定最近定稿交易日;
  *      一致性照 board_flow 的当日取数处理(默认 prefer_cache、refresh=1 一律现取;tdx 按日归档没有东财保留期)。
- *   ② 分位:声明 250 日窗口,但 tradeWindow 的 K 线一次取 100 根 → 实际最多回看约 99 个历史日;
+ *   ② 分位:最多回看 250 个交易日，取值限于已积累的快照。
  *      历史日只读盘上已有快照(cache_only)——没取过就是没取过(no_snapshot → 跳过),
  *      序列随使用累计("历史越用越长");样本 < 60 天写「样本不足(N=X)」,样本只数真有值的日子;
  *      逐日并发照 history.ts 的 CONCURRENCY 压低。分位口径与 history.ts 的 percentile 一致(小于等于它的比例)。
@@ -45,7 +45,7 @@ export interface CrowdingResult {
   gaps: string[]; summary: string; note: string; timeliness: string; source: string; generated_at: string;
 }
 
-/** 分位窗口(交易日);tradeWindow 的 K 线一次取 100 根,窗口实际能列出的历史日以此为上限 */
+/** 分位窗口上限（交易日）。 */
 export const PERCENTILE_DAYS = 250;
 /** 逐日读快照的并发:照 history.ts 压低,别把取数器打爆 */
 const CONCURRENCY = 3;

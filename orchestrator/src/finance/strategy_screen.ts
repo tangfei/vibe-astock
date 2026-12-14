@@ -4,7 +4,7 @@
  * 每个分数都由程序算,逐项给算式,可复算。
  *
  * 🔴 不荐股:输出是门槛判定、得分与关键指标,表示「按你设的规则排第几」—— 不是买卖建议,不含目标价与择时。
- * 🔴 缺数据既不算满足也不算不满足:硬门槛缺数据 → 该行进「缺数据」组;打分维度缺数据 → 按其余维度权重归一,逐行标注。
+ * 硬门槛缺数据与不满足分开。评分缺项时保留原权重与覆盖率。
  * 🔴 取不到的写原因,不显示成 0;成交额为 0 记缺数据(开盘前 / 停牌),不判成流动性不足。
  *
  * 口径(写进结果的 calibers,逐行显示):
@@ -13,7 +13,7 @@
  * - 实控人性质是代理口径:十大流通股东第一名的股东性质(东财原文),解析不出国有 / 自然人就记缺数据。
  * - 流动性用当天成交额(盘中会变);日均成交额没有现成的批量端点。
  * - 非标审计、资金占用、违规担保、妖股高位放量没有数据源:进季度复核清单人工核对,不进硬门槛。
- * - 改革 / 市值管理催化没有数据源:该维度每轮都缺分,总分按其余维度权重归一到 100。
+ * - 改革 / 市值管理催化缺少数据源，默认权重为零，原策略配置保留。
  *
  * 两层取数:①批量行情(每 50 只一批)做 ST / 成交额 / 市盈率门槛;②活下来的逐只深筛
  * (分红送转、现金流量表、利润表、资产负债表、主营构成、十大流通股东,每只 6 个端点),deep_cap 限只数。
@@ -71,7 +71,7 @@ export interface StrategyRules {
 
 export const DEFAULT_RULES: StrategyRules = {
   gates: { pe_max: 15, div_yield_min: 4, spread_min_pp: 1.5, div_years_min: 3, payout_min: 0.3, cfo_years_min: 3, cfo_np_min: 0.8, debt_max: null, amount_min_yi: 0.5, regions: ["京津冀", "长三角", "珠三角"], exclude_st: true, controller_state: true },
-  scoring: { weights: { spread: 25, valuation: 20, dividend: 20, cashflow: 15, reform: 10, region_liquidity: 10 }, dividend_tax_pct: 10 },
+  scoring: { weights: { spread: 25, valuation: 20, dividend: 20, cashflow: 15, reform: 0, region_liquidity: 10 }, dividend_tax_pct: 10 },
   top_n: 15,
   deep_cap: 60,
 };
@@ -149,7 +149,7 @@ export const CALIBERS = [
   "分红率 = 最近分红年度的每股现金分红 ÷ 该年度基本每股收益;连续分红年数按报告期年度数,从最近一个有分红的年度往前数。",
   "经营现金流 / 净利润、资产负债率用最近年报期(新浪财报三表,报告期累计值);资产负债率取最近一期时点数。",
   "非标审计、资金占用、违规担保、妖股高位放量没有数据源:进季度复核清单人工核对,不进硬门槛。",
-  "改革 / 市值管理催化没有数据源:该维度每轮都缺分,总分按其余维度权重归一到 100,逐行标注。",
+  "改革与市值管理催化暂缺数据源，默认权重为 0。启用该维度后按部分得分展示。",
   "门槛上的「还差」是确定性反推(价格上限、所需每股分红、所需现金流等,由已取到的分红 / 每股收益 / 净利润 / 基准算),不是预测;行级「参考口径」(年度股息率、季度累计现金流比、亏损年说明)只作复核参考,不替代门槛判定;门槛只认观察到的数据,缺数据写原因、不显示成 0。",
 ];
 
@@ -245,9 +245,11 @@ export interface StrategyRow {
   verdict: CheckState;
   /** 深筛跑没跑(没跑的:行情层门槛照判,深度门槛与维度记缺数据) */
   deep: boolean;
+  deep_status: "evaluated" | "skipped_limit" | "not_eligible";
+  score_coverage_pct: number;
   gates: StrategyGate[];
   scores: StrategyScore[];
-  /** 归一到 100 的总分;所有维度都缺 = null */
+  /** 评分完整时按启用权重归一到 100。 */
   total: number | null;
   total_shown: string;
   missing_dims: string[];
@@ -446,7 +448,7 @@ const mkScore = (id: ScoreDimId, weight: number, score: number | null, formula: 
   ({ id, label: DIM_LABELS[id], weight, score, formula, shown });
 
 /**
- * 打分维度:每个维度给算式。缺数据的维度 score = null(归一时按其余维度权重折算到 100)。
+ * 每个维度给出算式。缺数据的维度 score = null。
  * 利差:25 × min(利差 / 2.0, 1);估值:PB ≤ 1 与 PE ≤ 15 各半分,超出按距离折;
  * 分红可持续:年数与分红率各半分;现金流:年数与现金流 / 净利润各半分;
  * 改革催化:没有数据源,恒缺;地区与流动性:区域命中半分 + 成交额 5 × min(当天成交额 / 2 亿, 1) 半分。
@@ -506,19 +508,24 @@ export function scoresOf(ind: StockIndicators, rules: StrategyRules): StrategySc
   return out;
 }
 
-/** 总分:缺分的维度按其余维度权重归一到 100;全缺 = null */
-export function totalsOf(scores: StrategyScore[]): { total: number | null; out_of: number; missing: string[] } {
-  const live = scores.filter((s) => s.score !== null);
+/** A comparable total requires every enabled dimension. Zero-weight dimensions are disabled. */
+export function totalsOf(scores: StrategyScore[]) {
+  const enabled = scores.filter((s) => s.weight > 0);
+  const live = enabled.filter((s) => s.score !== null);
   const outOf = live.reduce((acc, s) => acc + s.weight, 0);
-  const missing = scores.filter((s) => s.score === null).map((s) => s.label);
-  if (!outOf) return { total: null, out_of: 0, missing };
-  return { total: (100 * live.reduce((acc, s) => acc + (s.score ?? 0), 0)) / outOf, out_of: outOf, missing };
+  const configured = enabled.reduce((acc, s) => acc + s.weight, 0);
+  const missing = enabled.filter((s) => s.score === null).map((s) => s.label);
+  const earned = live.reduce((acc, s) => acc + (s.score ?? 0), 0);
+  return {
+    total: configured > 0 && !missing.length ? (100 * earned) / configured : null,
+    earned, out_of: outOf, coverage: configured > 0 ? (100 * outOf) / configured : 0, missing,
+  };
 }
 
-export const totalShown = (t: { total: number | null; out_of: number; missing: string[] }): string => {
-  if (t.total === null) return "算不出来(维度全缺)";
-  const base = `${t.total.toFixed(1)} / 100`;
-  return t.missing.length ? `${base}(缺 ${t.missing.join("、")}:按其余 ${t.out_of} 分权重归一)` : base;
+export const totalShown = (t: ReturnType<typeof totalsOf>): string => {
+  if (t.total !== null) return `${t.total.toFixed(1)} / 100`;
+  if (!t.out_of) return "无可计分数据";
+  return `部分得分 ${t.earned.toFixed(1)} / ${t.out_of}（覆盖 ${t.coverage.toFixed(1)}% 权重）`;
 };
 
 /** 行情层门槛(批量行情就够的:ST / 成交额 / 市盈率)—— 决定谁进深筛 */
@@ -818,6 +825,7 @@ export async function strategyScreen(ctx: ServiceContext, query: Record<string, 
   }
   const deepList = survivors.slice(0, rules.deep_cap);
   const skipped = survivors.slice(rules.deep_cap);
+  const skippedSet = new Set(skipped);
   if (skipped.length) gaps.push(`深筛上限 ${rules.deep_cap} 只:行情层过了门槛的共 ${survivors.length} 只,其余 ${skipped.length} 只没做深度指标,记缺数据`);
 
   const bundles = new Map<string, DeepBundle>();
@@ -843,7 +851,8 @@ export async function strategyScreen(ctx: ServiceContext, query: Record<string, 
     const gates = gatesOf(ind, rules);
     const scores = scoresOf(ind, rules);
     const t = totalsOf(scores);
-    return { symbol: m.symbol, name: ind.name || m.name, verdict: verdictOfGates(gates), deep: Boolean(deep), gates, scores, total: t.total, total_shown: totalShown(t), missing_dims: t.missing, refs: refsOf(ind, rules, now), ind };
+    const deep_status: StrategyRow["deep_status"] = deep ? "evaluated" : skippedSet.has(m.symbol) ? "skipped_limit" : "not_eligible";
+    return { symbol: m.symbol, name: ind.name || m.name, verdict: verdictOfGates(gates), deep: Boolean(deep), deep_status, score_coverage_pct: t.coverage, gates, scores, total: t.total, total_shown: totalShown(t), missing_dims: t.missing, refs: refsOf(ind, rules, now), ind };
   });
   const rank = (a: StrategyRow, b: StrategyRow) =>
     (b.total ?? -1) - (a.total ?? -1) || a.symbol.localeCompare(b.symbol);
@@ -853,7 +862,7 @@ export async function strategyScreen(ctx: ServiceContext, query: Record<string, 
 
   const counts: Record<CheckState, number> = { met: 0, unmet: 0, missing: 0 };
   for (const r of rows) counts[r.verdict] += 1;
-  const top = rows.filter((r) => r.verdict === "met").slice(0, rules.top_n).map((r) => r.symbol);
+  const top = rows.filter((r) => r.verdict === "met" && r.deep && r.total !== null).slice(0, rules.top_n).map((r) => r.symbol);
 
   return {
     universe: info,

@@ -125,14 +125,18 @@ test("打分:利差按 2pp 封顶;估值 PB≤1 与 PE≤15 各半分;改革催�
   assert.ok(scores.every((s) => s.formula.length > 2));
 
   const t = totalsOf(scoresOf(mkInd(), DEFAULT_RULES));
-  assert.equal(t.out_of, 90, "改革催化缺 → 按其余 90 分归一");
+  assert.equal(t.out_of, 90, "默认仅启用有数据契约的 90 分权重");
   assert.equal(t.total, 100);
-  assert.deepEqual(t.missing, ["改革与市值管理催化"]);
-  assert.equal(totalShown(t), "100.0 / 100(缺 改革与市值管理催化:按其余 90 分权重归一)");
+  assert.deepEqual(t.missing, []);
+  assert.equal(totalShown(t), "100.0 / 100");
+  const partial = totalsOf(scores.map((s) => s.id === "reform" ? { ...s, weight: 10 } : s));
+  assert.equal(partial.total, null);
+  assert.equal(partial.coverage, 90);
+  assert.equal(totalShown(partial), "部分得分 90.0 / 90（覆盖 90.0% 权重）");
   const t2 = totalsOf(scoresOf(mkInd({ spread_pp: null, pb: null, pe_ttm: null, payout: null, cfo_years: null, cfo_np: null, region_hit: null }), DEFAULT_RULES));
   assert.equal(t2.total, null);
   assert.equal(t2.out_of, 0);
-  assert.equal(totalShown(t2), "算不出来(维度全缺)");
+  assert.equal(totalShown(t2), "无可计分数据");
 });
 
 test("行情层门槛:ST / 成交额 / 市盈率三条决定谁进深筛", () => {
@@ -360,7 +364,7 @@ test("整条链路:全过的排前并给满分口径;PE 不过的不深筛;前 N
     const a = r.rows.find((x) => x.symbol === "600001")!;
     assert.equal(a.verdict, "met");
     assert.equal(a.total, 100);
-    assert.equal(a.total_shown, "100.0 / 100(缺 改革与市值管理催化:按其余 90 分权重归一)");
+    assert.equal(a.total_shown, "100.0 / 100");
     assert.equal(a.ind.div_yield_ttm, 5, "TTM 每股 5 元 ÷ 现价 100");
     assert.equal(a.ind.div_yield_after_tax, 4.5, "税后 = 5% × 0.9");
     assert.equal(a.ind.spread_pp, 2.8, "利差 = 4.5 − 1.7");
@@ -460,7 +464,7 @@ test("从没分红是不满足不是缺数据;规则覆盖生效(pe_max 放宽�
     const c = r.rows.find((x) => x.symbol === "600003")!;
     assert.equal(c.verdict, "met");
     assert.equal(c.scores.find((s) => s.id === "spread")!.weight, 40);
-    assert.deepEqual(r.top, ["600003"], "top_n=1");
+    assert.deepEqual(r.top, [], "自定义规则启用无数据维度后，部分得分不能进入排名");
     assert.equal(r.rules.top_n, 1);
   } finally { closeAllStoresSync(); fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
 });
