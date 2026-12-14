@@ -9,9 +9,10 @@
 拿不到题材串时整棵树标不可用,**绝不退回行业分类冒充题材**(行业结构在 cn_shortline_facts 的 themes 块)。
 
 移植自 Vibe AStock v2.0.0 的 duanxian/theme_tree.py、historical_sources.public_limit_reasons、vr/firstboard.py,改了几处:
-- 涨停原因统一走 `limit_reasons()`:配了 IWENCAI_API_KEY 先问问财(按日期问,用返回列名里的日期核对场次);
-  问财出错或没配 key,走同花顺涨停揭秘(逐行核对封板时间属于这一天)。VA 首板页的问财查询原来不核对场次,现在一样核对;
-  VA 配了 key 而问财出错时整棵树不可用,现在改走同花顺。
+- 涨停原因统一走 `limit_reasons()`:配了 HITHINK_FINANCE_API_KEY 优先同花顺金融数据 API(扶摇)涨停池
+  (每只票带 limit_up_reason,date_ms 定场次,翻页取全);没配或取失败再问问财(按日期问,用返回列名里的日期核对场次);
+  问财出错或没配 key,走同花顺涨停揭秘(逐行核对封板时间属于这一天)。换源时说明里写清为什么换。
+  VA 首板页的问财查询原来不核对场次,现在一样核对;VA 配了 key 而问财出错时整棵树不可用,现在改走同花顺。
 - 问财翻页上限从 3 页(150 只)放到 10 页,翻满还没完就当失败,不交半份名单。
 - 题材串清洗只按整个标签截断:VA 先拼好再截到 30 个字,会把末尾标签截成半个词(「控制权变更预」),半个词又会被当成一个新题材。
 - 首板名单可指定日期;反包票(东财连板数 1、涨停统计 N 天 M 板)照旧算在首板里,但标出「N天M板」并单独计数。
@@ -75,6 +76,23 @@ def tags_of(reason: Any) -> list[str]:
 
 
 # ---------------------------------------------------------------- 涨停原因
+def _fuyao_reasons(d8: str) -> tuple[dict[str, str], str]:
+    """同花顺金融数据 API(扶摇)涨停池:按 date_ms 定场次翻页取全,每只票带涨停原因(源空串 → null,不补)。
+    池子空 / 一只可用原因都没有 = 失败,交给问财 / 同花顺涨停揭秘。"""
+    from sources import hithink_fuyao as FY
+
+    items = FY.limit_up_pool(date_ms=FY.day_ms(d8))
+    reasons: dict[str, str] = {}
+    for it in items:
+        code = str(it.get("ticker") or "")[:6]
+        reason = clean_reason(it.get("limit_up_reason"))
+        if re.fullmatch(r"\d{6}", code) and reason and reason not in ("-", "暂无") and reason.lower() != "nan" and code not in reasons:
+            reasons[code] = reason
+    if not reasons:
+        raise ValueError(f"{S.iso(d8)} 涨停池没有可用的涨停原因(池内 {len(items)} 只)")
+    return reasons, f"来源：同花顺金融数据 API（扶摇）涨停池 {S.iso(d8)}；原因覆盖 {len(reasons)}/{len(items)} 只；按同花顺金融数据 API。"
+
+
 def _iwencai_reasons(d8: str) -> tuple[dict[str, str], str]:
     """问财按日期问「YYYY-MM-DD涨停的股票 涨停原因」。列名形如 涨停原因[YYYYMMDD]:没带日期或日期不对都当失败。"""
     from sources.iwencai import iwencai_query
@@ -168,14 +186,24 @@ _REASONS: dict[str, tuple[dict[str, str], str]] = {}
 
 
 def limit_reasons(date: str) -> tuple[dict[str, str], str]:
-    """某个交易日的 代码 → 涨停原因串。取不到返回 ({}, 原因);同一进程按日期记住成功的结果。"""
+    """某个交易日的 代码 → 涨停原因串。优先同花顺金融数据 API（扶摇）涨停池,其次问财,最后同花顺涨停揭秘。
+    取不到返回 ({}, 原因);同一进程按日期记住成功的结果;换过源时说明里写清为什么换。"""
     d8 = S.compact(date)
     if d8 in _REASONS:
         return _REASONS[d8]
     errs: list[str] = []
+    if os.environ.get("HITHINK_FINANCE_API_KEY"):
+        try:
+            got = _fuyao_reasons(d8)
+            _REASONS[d8] = got
+            return got
+        except Exception as exc:  # noqa: BLE001  扶摇不行就问财 / 同花顺,原因写进说明
+            errs.append(f"扶摇：{str(exc)[:120]}")
     if os.environ.get("IWENCAI_API_KEY"):
         try:
             got = _iwencai_reasons(d8)
+            if errs:
+                got = (got[0], got[1] + f"（前面的源没取到，已改用问财：{errs[0]}）")
             _REASONS[d8] = got
             return got
         except Exception as exc:  # noqa: BLE001  问财不行就换同花顺,原因写进说明
@@ -186,7 +214,7 @@ def limit_reasons(date: str) -> tuple[dict[str, str], str]:
         errs.append(f"同花顺涨停揭秘：{str(exc)[:120]}")
         return {}, "；".join(errs)
     if errs:
-        note = note + f"（问财没取到，已改用同花顺：{errs[0]}）"
+        note = note + f"（前面的源没取到，已改用同花顺涨停揭秘：{errs[0]}）"
     _REASONS[d8] = (reasons, note)
     return reasons, note
 

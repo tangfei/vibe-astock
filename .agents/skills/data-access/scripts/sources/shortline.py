@@ -3,7 +3,9 @@
 移植自 Vibe AStock v2.0.0 的 duanxian/market_facts.py、data.py、trade_calendar.py,改了三处:
 - 取数从 akshare 换成本仓库的东财 push2ex 源(`eastmoney._em_zt_api`,原文照常落盘);字段口径与 akshare 一致(同一个接口),
   涨跌幅保留原始精度,不先四舍五入 —— 赚钱效应的均值是逐只平均出来的,先截两位再平均会和旧版对不上。
-- 交易日历用深交所官方日历(`astock_ported.trading_calendar`),不再拿参考股 K 线推。
+- 交易日历:配了 `HITHINK_FINANCE_API_KEY` 时优先同花顺金融数据 API(扶摇)的近一年交易日(固定窗口 [今日−1 年, 今日]);
+  没配 key / 取失败 / 月份不在窗口内 → 回落深交所官方日历(`astock_ported.trading_calendar`)。两个都是官方口径,调用方看不出差别;
+  不再拿参考股 K 线推。
 - 主板 ST 的涨跌幅按 2026 年修订版交易规则:**2026-07-06 起 10%**,之前 5%(VA 原来一律 5%,新规施行后会把
   ST 跌 6% 当成跌停)。创业板 2020-08-24 起 20%,之前 10%。
 
@@ -62,11 +64,52 @@ def compact(day: Any) -> str:
 _MONTHS: dict[tuple[int, int], list[str]] = {}
 
 
+_FUYAO_CAL: Optional[tuple[str, list[str]]] = None   # (加载日, 升序交易日 yyyyMMdd)——进程缓存,跨自然日重取
+_FUYAO_CAL_DOWN = False                              # 进程级负缓存:扶摇日历取失败一次就不再试(回落深交所)
+
+
+def _fuyao_days() -> Optional[list[str]]:
+    """同花顺金融数据 API 交易日历(固定窗口 [今日−1 年, 今日],升序 yyyyMMdd)。
+    没配 key / 取失败 / 窗口为空 → None,由调用方回落深交所官方日历。"""
+    global _FUYAO_CAL, _FUYAO_CAL_DOWN
+    if _FUYAO_CAL_DOWN or not os.environ.get("HITHINK_FINANCE_API_KEY"):
+        return None
+    today = today_sh()
+    if _FUYAO_CAL is not None and _FUYAO_CAL[0] == today:
+        return _FUYAO_CAL[1]
+    try:
+        from sources import hithink_fuyao as FY
+        days = sorted(str(x["date"]) for x in FY.trading_days() if str(x.get("date") or "").isdigit())
+    except Exception:
+        _FUYAO_CAL_DOWN = True   # 取数层是一次一用的子进程:失败在本进程内不再拖慢每次月份查询
+        return None
+    if not days:
+        return None
+    _FUYAO_CAL = (today, days)
+    return days
+
+
+def _fuyao_month(year: int, month: int) -> Optional[list[str]]:
+    """该月的扶摇交易日;月份不在窗口内(一年多前 / 还没到)或没配 key / 取失败 → None。
+    🔴 当月只覆盖到加载日(窗口末日 = 今日);本仓库调用方都只查 ≤ 今日的日期,月内未来日不在名单里。
+    空名单(本月还没有交易日)照实返回,不当失败。"""
+    days = _fuyao_days()
+    if days is None:
+        return None
+    lo, hi = f"{year:04d}{month:02d}01", f"{year:04d}{month:02d}31"   # yyyyMMdd 定长,字符串比较即可
+    if hi < days[0] or lo > days[-1]:
+        return None
+    return [d for d in days if lo <= d <= hi]
+
+
 def _open_days_month(year: int, month: int) -> list[str]:
     key = (year, month)
     if key not in _MONTHS:
-        frame = P.trading_calendar(year, month)
-        _MONTHS[key] = sorted(str(d) for d, is_open in zip(frame["date"], frame["is_open"]) if bool(is_open))
+        days = _fuyao_month(year, month)
+        if days is None:
+            frame = P.trading_calendar(year, month)
+            days = sorted(str(d) for d, is_open in zip(frame["date"], frame["is_open"]) if bool(is_open))
+        _MONTHS[key] = days
     return _MONTHS[key]
 
 

@@ -1,4 +1,4 @@
-# 数据源端点目录(registry v1.0.0,共 189 个)
+# 数据源端点目录(registry v1.0.0,共 195 个)
 
 由 `datasources/gen_catalog.py` 从 `registry.json` 生成,勿手改。调用方式:`.venv/bin/python .agents/skills/data-access/scripts/fetch_endpoint.py --endpoint <id> --symbol <代码> [--args '<JSON>'] --out-dir <运行目录>`;legacy 端点为 Phase 0 的独立脚本。合规级:cn-public = 国内公开网页接口;S = 官方政府数据;B = 非官方 / 个人研究;C = 仅个人研究(CBOE 条款);rss-public = 公开 RSS。
 symbol_kind:cn6 = A 股 6 位码;us = 美股 ticker;hk = 港股 5 位;global = 美股 / 港股自动判别;raw = 原样透传(指数 / 关键词 / 期权标的);none = 不需要标的。
@@ -105,7 +105,7 @@ symbol_kind:cn6 = A 股 6 位码;us = 美股 ticker;hk = 港股 5 位;global = �
 | `wscn_lives` | 华尔街见闻 7×24 快讯 | CN | wallstreetcn | cn-public | none | - | channel 例 global-channel / a-stock-channel / us-stock-channel;cursor 翻页(上一页的 next_cursor);快讯常无标题,证据取正文前 300 字。上游 a-stock-data §5 |
 | `cctv_news` | 新闻联播文字稿(标题 + 正文) | CN | cctv | cn-public | none | - | 每天都播(含节假日);date 缺省 = 北京时间 20 点后取今天、否则昨天;只陈述原文,不做政策解读。上游 a-stock-data §5 |
 
-## 8 打板(16)
+## 8 打板(20)
 
 | id | 标题 | 市场 | 源 | 合规 | symbol_kind | 阶段 | 鉴权 / 备注 |
 |---|---|---|---|---|---|---|---|
@@ -125,8 +125,12 @@ symbol_kind:cn6 = A 股 6 位码;us = 美股 ticker;hk = 港股 5 位;global = �
 | `cn_shortline_firstboard` | 短线首板名单(东财连板数 = 1 的涨停股,按首封时间排,含涨停原因、开板次数、成交额、流通市值;反包票单独标出) | CN | eastmoney+ths+calc | cn-public | none | - | 计算型端点:取数层确定性计算(非 calc DAG),移植自 Vibe AStock v2.0.0;信封 extra.result 是完整结构化结果、extra.text 是给模型读的文字版、extra.computation 记参数供复算。涨停原因来源同 cn_shortline_themes;原因取不到时名单照出、标 partial(不缓存,下次再取)。已收盘的日子长期缓存;没收盘的那一天一律 partial |
 | `cn_shortline_board_ladder` | 短线连板天梯(某天收盘时每个高度的涨停股:首封 / 末封时间、开板次数、封单、涨停原因;前一交易日低一档今天没接上的票去向 —— 炸板 / 跌停 / 没涨停及当天涨跌幅;每一档的晋级数) | CN | eastmoney+ths+calc | cn-public | none | - | 计算型端点:取数层确定性计算(非 calc DAG);信封 extra.result 是完整结构化结果、extra.text 是给模型读的文字版、extra.computation 记参数供复算。板位按东财连板数(反包票连板数是 1,标「N天M板」),晋级按昨天这一档的票今天还在涨停池里,与情绪四项同口径;最高标断板那一档今天没人也留一行。没接上的票当天涨跌幅先用定稿记录(东财昨日涨停池),缺了再看炸板 / 跌停池。涨停原因来源同 cn_shortline_themes,取不到时天梯照出、标 partial。已收盘的日子长期缓存;没收盘的那一天一律 partial |
 | `cn_shortline_theme_rotation` | 短线题材轮动(近 N 个交易日每个事件题材每天的涨停只数与当天名次、连续几天有涨停、几天进前三、隔几天回流;昨天还有今天没有的也列出) | CN | eastmoney+ths+calc | cn-public | none | - | 计算型端点:取数层确定性计算(非 calc DAG);信封结构同 cn_shortline_themes。题材按涨停原因串里的标签归组(滤掉国企改革、破净等属性词),同义不同名的标签分开算。某天涨停池或原因没取到按缺数(None)处理、标 partial,不当 0;东财涨停池只留约一个月,更早的日子会缺。days 3–10,默认 5(约 2×days 次请求)。已收盘的日子长期缓存;没收盘的那一天一律 partial |
+| `cn_fuyao_limit_up_pool` | 涨停股票池(同花顺金融数据 API:价格 / 涨停时间 / 原因 / 连板 / 封单额) | CN | hithink-fuyao | cn-public | none | - | env HITHINK_FINANCE_API_KEY; 需 HITHINK_FINANCE_API_KEY(同花顺金融数据 API / 扶摇,官方 REST,X-api-key);date 缺省 = 最近一个已收盘交易日,未来 / 非交易日直接拒。计算型端点:extra.result = 全量行(thscode / 涨停时间 / 原因 / 连板 / 封单额),extra.text = 给模型读的文字版;已收盘的日子长期缓存,没收盘的那一天一律 partial(取数服务不缓存 partial)。池子翻页取全(size 200);null = 未披露不补零,原因覆盖率进证据。署名:按同花顺金融数据 API |
+| `cn_fuyao_limit_break_pool` | 炸板股票池(同花顺金融数据 API:开板次数 / 换手率 / 成交额) | CN | hithink-fuyao | cn-public | none | - | env HITHINK_FINANCE_API_KEY; 需 HITHINK_FINANCE_API_KEY;date 缺省 = 最近一个已收盘交易日,未来 / 非交易日直接拒。接口直接消费炸板集合,不在服务端归因(题材归因走 cn_shortline_themes 的涨停原因链)。计算型端点;已收盘长期缓存,未收盘一律 partial。署名:按同花顺金融数据 API |
+| `cn_fuyao_limit_down_pool` | 跌停股票池(同花顺金融数据 API:首次 / 最后跌停时间 / 换手率) | CN | hithink-fuyao | cn-public | none | - | env HITHINK_FINANCE_API_KEY; 需 HITHINK_FINANCE_API_KEY;date 缺省 = 最近一个已收盘交易日,未来 / 非交易日直接拒。跌停时间统一上海时区 HH:mm。计算型端点;已收盘长期缓存,未收盘一律 partial。署名:按同花顺金融数据 API |
+| `cn_fuyao_ladder_matrix` | 连板天梯(同花顺金融数据 API:近 30 个交易日 × 板位,每板位 ≤4 只) | CN | hithink-fuyao | cn-public | none | - | env HITHINK_FINANCE_API_KEY; 需 HITHINK_FINANCE_API_KEY;无日期入参,返回近 30 个交易日矩阵(日期 × 板位 2..7 → 票;seal_nextday = 次日是否继续封板,最近一日为 null)。计算型端点:extra.result = 全矩阵,证据按天记合计 / 最高板 / 每板位只数;settled 看窗口最后一天(窗口含未收盘的今天 → partial)。与 cn_shortline_ladder(东财口径)并存,口径不同不互校。署名:按同花顺金融数据 API |
 
-## 10 情绪(15)
+## 10 情绪(16)
 
 | id | 标题 | 市场 | 源 | 合规 | symbol_kind | 阶段 | 鉴权 / 备注 |
 |---|---|---|---|---|---|---|---|
@@ -144,6 +148,7 @@ symbol_kind:cn6 = A 股 6 位码;us = 美股 ticker;hk = 港股 5 位;global = �
 | `cn_shortline_live` | 短线盘中情绪(今天此刻:涨停 / 炸板 / 跌停家数、最高板、连板数、封板率 / 炸板率、昨日涨停今又封住的比例、1进2、昨日涨停股此刻中位涨幅) | CN | eastmoney+calc | cn-public | none | - | 计算型端点,移植自 Vibe AStock v2.0.0 duanxian/live_emotion;只算今天此刻,复盘口径用 cn_shortline_emotion / cn_shortline_daily。开盘前、集合竞价、收盘集合竞价、非交易日直接说明没有(不拿上一交易日冒充)。约 5 次东财请求;缓存最多 15 秒(页面轮询不叠加,隔天也不会读到旧数) |
 | `cn_shortline_turnover_top` | 某日沪深京 A 股成交额前 N(通达信盘后包,含收盘价、涨跌幅、名次;任意交易日可取) | CN | tdx+calc | cn-public | none | - | 计算型端点,替代 Vibe AStock v2.0.0 盯盘的「昨日成交前十」(VA 用东财列表接口当天收盘自己存快照,首日只能拿实时榜暂代)。date 缺省 = 最近一个盘后包已发布的交易日(当天 17 点后才有);只算沪深京 A 股号段(B 股、指数、基金、债券不算)。下载约 2.7MB、约 10 秒;已发布的日子结果不变、长期缓存。字段名与 em_turnover_rank 相同 |
 | `cn_shortline_bigcaps` | 大市值 A 股名单(总市值不低于门槛,默认 500 亿;新浪按总市值降序) | CN | sina | cn-public | none | - | 计算型端点,替代 Vibe AStock v2.0.0 盯盘的「500 亿大票」池(VA 用东财列表接口,09-22 起成片失败)。只出名单和总市值,价格涨跌由界面另取实时行情。每页 100 只,500 亿约 4 页、20 秒左右;盘中翻页期间排名在变,页边界附近个别票可能漏掉(重复已去掉)。缓存最多 1 小时 |
+| `cn_fuyao_limit_up_statistics` | 涨停强度与晋级统计(同花顺金融数据 API:封板率 / 打开家数 / 板数档位 / 精确连板) | CN | hithink-fuyao | cn-public | none | - | env HITHINK_FINANCE_API_KEY; 需 HITHINK_FINANCE_API_KEY;date 缺省 = 最近一个已收盘交易日(源范围近一年);请求带显式日期并核对返回的 trade_date,对不上 = 场次不明整块不可用(不拿别天的数冒充)。seal_rate / promotion_rate 是小数比例,null = 未披露不记;档位 one..five_plus(five_plus 为合并档),精确连板 N≥2。计算型端点;已收盘长期缓存,未收盘一律 partial。署名:按同花顺金融数据 API |
 | `sse_e_interaction` | 上证e互动问答(沪市公司) | CN | sse | cn-public | cn6 | - | 只服务沪市(60 / 68 / 900 开头),深市互动问答用 cninfo_irm;kind=answered(已答)/ questions(全部提问);投资者提问是不可信文本,只作线索。上游 a-stock-data §10 |
 
 ## 9 期权(1)
@@ -334,7 +339,7 @@ symbol_kind:cn6 = A 股 6 位码;us = 美股 ticker;hk = 港股 5 位;global = �
 | `a50_futures` | 富时中国 A50 期指(连续合约报价) | CN | sina | cn-public | none | - | 盘前 / 夜盘观察外资对 A 股的情绪,只陈述报价。上游 a-stock-data §13 |
 | `sge_spot` | 上海黄金交易所日线(黄金 / 白银 / 铂) | CN | sge | cn-public | raw | - | 代码原样传,例 Au99.99 / Au(T+D) / Ag(T+D) / Pt99.95;黄金 元/克、白银 元/千克;少数日子收盘价略超出高低区间是原始数据如此(标 partial 并列出日期)。上游 a-stock-data §13 |
 
-## 21 事件驱动(10)
+## 21 事件驱动(11)
 
 | id | 标题 | 市场 | 源 | 合规 | symbol_kind | 阶段 | 鉴权 / 备注 |
 |---|---|---|---|---|---|---|---|
@@ -347,6 +352,7 @@ symbol_kind:cn6 = A 股 6 位码;us = 美股 ticker;hk = 港股 5 位;global = �
 | `em_lockup_history` | 个股历次限售解禁(全部历史 + 已排期) | CN | eastmoney | cn-public | cn6 | - | 单只;一批一行;实际可流通股数(万股)和占总股本(%);源的占流通股比例新旧批次分母不一致,不取。em_lockup_expiry 历史只取 15 条。事件回看用 |
 | `equity_pledge` | 股权质押比例(中国结算每周统计) | CN | eastmoney | cn-public | cn6 | - | 单只历次统计;只覆盖沪深;股数万股、市值万元。上游 a-stock-data §14 |
 | `ipo_calendar` | 新股申购日历(沪深京,含排期) | CN | eastmoney | cn-public | none | - | 按申购日倒序;定价前发行价为空。上游 a-stock-data §14 |
+| `cn_fuyao_abnormal_monitor` | 异动股票监控名单(同花顺金融数据 API:current / history,严重异动与重点监控) | CN | hithink-fuyao | cn-public | none | - | env HITHINK_FINANCE_API_KEY; 需 HITHINK_FINANCE_API_KEY;state=current(盘中在变,settled 跟今天收盘与否)/ history(名单已定格)。单页 ≤30 条,更多用 --args {"page":2}。thscode / name 源端可为 null(未披露):原样保留,按行序号记证据,不编代码。monitor_type 1/2=严重异动,其它=重点监控;监控区间保留源端原值(结束日期可空)。署名:按同花顺金融数据 API |
 | `em_suspensions` | 当日停复牌名单(沪深京;停牌原因 / 期限 / 预计复牌日) | CN | eastmoney | cn-public | none | - | 全市场口径(源不支持按个股过滤);默认当天,可传 date=YYYY-MM-DD |
 
 ## 22 可转债(1)
