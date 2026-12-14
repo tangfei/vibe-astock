@@ -531,21 +531,24 @@ test("门槛反推(need):不满足的门给「还差什么」的确定性算式;
   assert.equal(g(mkInd({ cfo_years: null, annual_periods: 0 }), "cfo_years").shown, "现金流量表没取到(可重取)");
 });
 
-test("参考口径(refs):TTM 为 0 但年度有分红、亏损年分红率、年报期不足 → 标注的复核参考,不替代门槛", () => {
+test("参考口径(refs):TTM 为 0 但年度有分红、亏损年分红率、年报期不足 → 标注的复核参考,不替代门槛;几十年前的分红不算参考", () => {
   const rules = DEFAULT_RULES;
-  const a = refsOf(mkInd({ div_yield_ttm: 0, div_yield_after_tax: 0, spread_pp: -1.7, div_dps_ttm: 0, div_dps_fy: 5, div_fy: "2025", price: 100 }), rules);
+  const a = refsOf(mkInd({ div_yield_ttm: 0, div_yield_after_tax: 0, spread_pp: -1.7, div_dps_ttm: 0, div_dps_fy: 5, div_fy: "2025", price: 100 }), rules, NOW);
   assert.equal(a.length, 1);
   assert.match(a[0]!, /年度口径股息率约 5%/);
   assert.match(a[0]!, /不替代 TTM 门槛/);
-  const b = refsOf(mkInd({ payout: null, div_dps_fy: 2, div_dps_ttm: 2, eps_fy: -1, div_fy: "2025" }), rules);
+  const b = refsOf(mkInd({ payout: null, div_dps_fy: 2, div_dps_ttm: 2, eps_fy: -1, div_fy: "2025" }), rules, NOW);
   assert.match(b.join("\n"), /亏损/);
   assert.match(b.join("\n"), /每股收益转正后按同口径再判/);
-  const c = refsOf(mkInd({ cfo_years: null, cfo_np: null, annual_periods: 1, cfo_np_q: 1.25, cfo_np_q_period: "2026-09-30" }), rules);
+  const c = refsOf(mkInd({ cfo_years: null, cfo_np: null, annual_periods: 1, cfo_np_q: 1.25, cfo_np_q_period: "2026-09-30" }), rules, NOW);
   assert.equal(c.length, 1);
   assert.match(c[0]!, /累计口径/);
   assert.match(c[0]!, /2026-09-30/);
   assert.match(c[0]!, /不替代年报门槛/);
-  assert.deepEqual(refsOf(mkInd(), rules), [], "都取得到时不给参考口径");
+  assert.deepEqual(refsOf(mkInd(), rules, NOW), [], "都取得到时不给参考口径");
+  // 上一次分红在 1996:年度口径股息率是噪音,不给( spark 实测撞到的形状)
+  assert.deepEqual(refsOf(mkInd({ div_yield_ttm: 0, div_yield_after_tax: 0, spread_pp: -1.7, div_dps_ttm: 0, div_dps_fy: 0.15, div_fy: "1996", price: 9122 }), rules, NOW), []);
+  assert.deepEqual(refsOf(mkInd({ payout: null, div_dps_fy: 0.15, div_dps_ttm: 0.15, eps_fy: -1, div_fy: "1996" }), rules, NOW), []);
 });
 
 test("深筛端点间歇失败自动重试一次:重试成功就不记缺口、指标照判;两次都失败才记", async () => {

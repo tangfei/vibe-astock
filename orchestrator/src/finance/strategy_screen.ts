@@ -417,12 +417,14 @@ function payoutMissShown(ind: StockIndicators): string {
  * 行级参考口径:门槛算不出 / 为 0 时,用已取到的数据算一个复核参考(年度股息率、季度累计现金流比、亏损年说明)。
  * 全部标注「参考口径」,不替代门槛判定,不是预测 —— 门槛只认观察到的数据。
  */
-export function refsOf(ind: StockIndicators, rules: StrategyRules): string[] {
+export function refsOf(ind: StockIndicators, rules: StrategyRules, now: Date): string[] {
   const out: string[] = [];
-  if (ind.div_yield_ttm === 0 && ind.div_dps_fy !== null && ind.div_dps_fy > 0 && ind.price !== null && ind.price > 0) {
+  // 分红类参考只认近 3 个年度里的分红:上一次分红在几十年前的股票,「年度口径股息率」是噪音不是参考
+  const recentFy = ind.div_fy !== null && Number(ind.div_fy) >= now.getUTCFullYear() - 3;
+  if (ind.div_yield_ttm === 0 && recentFy && ind.div_dps_fy !== null && ind.div_dps_fy > 0 && ind.price !== null && ind.price > 0) {
     out.push(`参考口径:近 12 个月没有除息日(TTM 分红 0),但 ${ind.div_fy ?? "?"} 年度每股分红 ${fmt(ind.div_dps_fy)} 元 → 按现价 ${fmt(ind.price)} 元年度口径股息率约 ${pct((ind.div_dps_fy / ind.price) * 100)}(复核参考,不替代 TTM 门槛)`);
   }
-  if (ind.payout === null && ind.eps_fy !== null && ind.eps_fy <= 0 && ind.div_dps_fy !== null && ind.div_dps_fy > 0) {
+  if (ind.payout === null && recentFy && ind.eps_fy !== null && ind.eps_fy <= 0 && ind.div_dps_fy !== null && ind.div_dps_fy > 0) {
     out.push(`参考口径:${ind.div_fy ?? "?"} 年度每股收益 ${fmt(ind.eps_fy)} 元(亏损),分红率算不出来;每股收益转正后按同口径再判(该年每股分红 ÷ 该年每股收益 ≥ ${pct(rules.gates.payout_min * 100)})`);
   }
   if ((ind.cfo_years === null || ind.cfo_np === null) && ind.cfo_np_q !== null && ind.cfo_np_q_period) {
@@ -841,7 +843,7 @@ export async function strategyScreen(ctx: ServiceContext, query: Record<string, 
     const gates = gatesOf(ind, rules);
     const scores = scoresOf(ind, rules);
     const t = totalsOf(scores);
-    return { symbol: m.symbol, name: ind.name || m.name, verdict: verdictOfGates(gates), deep: Boolean(deep), gates, scores, total: t.total, total_shown: totalShown(t), missing_dims: t.missing, refs: refsOf(ind, rules), ind };
+    return { symbol: m.symbol, name: ind.name || m.name, verdict: verdictOfGates(gates), deep: Boolean(deep), gates, scores, total: t.total, total_shown: totalShown(t), missing_dims: t.missing, refs: refsOf(ind, rules, now), ind };
   });
   const rank = (a: StrategyRow, b: StrategyRow) =>
     (b.total ?? -1) - (a.total ?? -1) || a.symbol.localeCompare(b.symbol);
