@@ -14,6 +14,7 @@ import { FuyaoKeyCard } from "@/components/FuyaoKeyCard";
 import { PageTabs, type PageTab } from "../components/ui/PageTabs";
 import { BTN_GHOST, BTN_GHOST_DANGER } from "@/components/ui/btnStyles";
 import { BrandingCard } from "../components/BrandingCard";
+import { ThemePickerCard } from "../components/ThemePickerCard";
 import { AccountPanel } from "../components/AccountPanel";
 import { API_PORT } from "@/lib/brand";
 
@@ -48,6 +49,7 @@ function runtimeLabel(provider?: string): string {
   if (provider === "cli-codex") return "Codex Agent";
   if (provider === "cli-claude") return "Claude Code Agent";
   if (provider === "cli-codebuddy") return "WorkBuddy / CodeBuddy Agent";
+  if (provider === "installation-default") return "共享模型 · 管理员配置";
   return "模型 API · 产品内置工具循环";
 }
 
@@ -139,6 +141,8 @@ export function Settings() {
   const [info, setInfo] = useState<ProductInfo | null>(null);
   /** 当前身份(远程模式由门附头,直连按部署者本人算):读到 admin 才给「用户管理」页;读不到不给 */
   const [me, setMe] = useState<AccessMe | null>(null);
+  /** 普通用户:品牌表单与本机订阅不给(后端也拒),「品牌与外观」页换成只选风格的「外观」,AI 页写明共享模型与隔离 */
+  const isMember = me?.role === "member";
   const [agents, setAgents] = useState<LocalAgentStatus[]>([]);
   const [err, setErr] = useState("");
   const [agentErr, setAgentErr] = useState("");
@@ -180,7 +184,8 @@ export function Settings() {
       .then(setInfo)
       .catch((e: unknown) => setErr(e instanceof Error ? e.message : String(e)));
     // 读不到身份就当不是管理员(失败关死):这一页只是入口,真正的门在后端 /access/*
-    backend.accessMe().then((identity) => { setMe(identity); if (identity.role !== "admin") setTab("ai"); }).catch(() => setMe(null));
+    // member 的默认页停在「外观」(风格族只写他自己的浏览器空间),不再被踢去「接入 AI」
+    backend.accessMe().then(setMe).catch(() => setMe(null));
     void refreshAgents();
   }, [refreshAgents]);
 
@@ -264,7 +269,8 @@ export function Settings() {
     // 🔴 清不掉要说出来：吞掉异常的话界面写"已清除"、旧 key 还在，下一次提问照样发出去
     try {
       clearLlm();
-      setApiKey(""); setConfigured(false); say("已清除。再次使用 AI 功能前需要重新连接。");
+      setApiKey(""); setConfigured(false);
+      say(isMember ? "已清除。重新打开页面会回到管理员的共享模型;要接自己的 API 就在上面填表。" : "已清除。再次使用 AI 功能前需要重新连接。");
     } catch (e) { oops(e instanceof Error ? e.message : String(e)); }
   };
 
@@ -275,7 +281,9 @@ export function Settings() {
     //    把密钥拼进来等于用户在这一页填的东西被原样送进对话历史。
     context:
       (configured
-        ? `用户自己配的模型：${mode === "subscription" ? cliId : modelName}（provider ${mode === "subscription" ? providerOfModel(cliId) : providerOfModel(apiId)}）。`
+        ? runtime.config?.source.provider === "installation-default"
+          ? `当前用的是管理员配置的共享模型（${String(runtime.config?.source.model ?? "—")}），凭据留在服务端。`
+          : `用户自己配的模型：${mode === "subscription" ? cliId : modelName}（provider ${mode === "subscription" ? providerOfModel(cliId) : providerOfModel(apiId)}）。`
         : "用户还没连接 AI。") +
       (info
         ? (info.provider.profile
@@ -312,8 +320,9 @@ export function Settings() {
         { icon: ShieldCheck, title: "证据纪律", text: "结果经过校验与红线" },
       ];
 
+  // member 也有「外观」页:只选风格族与模式(写进他自己的浏览器空间),不给管理员的品牌表单
   const tabOptions: PageTab<"brand" | "ai">[] = [
-    ...(me?.role !== "member" ? [{ key: "brand" as const, label: "品牌与外观", icon: Palette }] : []),
+    { key: "brand" as const, label: isMember ? "外观" : "品牌与外观", icon: Palette },
     { key: "ai", label: "接入 AI", icon: Cpu },
   ];
 
@@ -331,9 +340,11 @@ export function Settings() {
       {!configured && <GlassCard glow className="mb-5 border-primary/35 bg-primary/[0.06]">
         <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-primary">首次使用</p>
         <h2 className="mt-1 text-xl font-extrabold">先连接 AI</h2>
-        <p className="mt-1 text-sm text-muted-foreground">有 Codex、Claude Code 或 WorkBuddy / CodeBuddy 就选订阅接入；只有模型 API 就选 API 接入。连接一次，以后直接使用。</p>
+        <p className="mt-1 text-sm text-muted-foreground">{isMember
+          ? "管理员配好共享模型后，打开页面就会自动用上；想用自己的 API，到「接入 AI」分页填表，连接一次，以后直接使用。"
+          : "有 Codex、Claude Code 或 WorkBuddy / CodeBuddy 就选订阅接入；只有模型 API 就选 API 接入。连接一次，以后直接使用。"}</p>
       </GlassCard>}
-      {tab === "brand" ? <BrandingCard /> : (<>
+      {tab === "brand" ? (isMember ? <ThemePickerCard /> : <BrandingCard />) : (<>
 
       {err && (
         <GlassCard className="border-destructive/40">
@@ -361,7 +372,19 @@ export function Settings() {
         </span>
       </div>
 
-      <div className="mb-4 grid gap-3 sm:grid-cols-2">
+      {configured && selectedProvider === "installation-default" && (
+        <div className="mb-4 flex items-start gap-2 rounded-lg border border-primary/25 bg-primary/[0.05] p-3 text-xs leading-relaxed text-muted-foreground">
+          <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+          <span>
+            当前用的是<b className="text-foreground">管理员配置的共享模型</b>（{String(runtime.config?.source.model ?? "—")}）：凭据留在服务端，这台浏览器里没有 key。
+            {isMember ? " 想换成自己的 API，就在下面填表；清除自己的配置后重新打开页面，会回到共享模型。" : " 本机订阅或自己的 API 在下面接。"}
+          </span>
+        </div>
+      )}
+
+      <div className={`mb-4 grid gap-3 ${isMember ? "" : "sm:grid-cols-2"}`}>
+        {/* 本机订阅用部署者自己的登录态,后端对用户空间拒收(subscription_owner_only)——不给 member 看入口 */}
+        {!isMember && (
         <button type="button" onClick={() => setMode("subscription")} aria-pressed={mode === "subscription"}
           className={`glass p-5 text-left ${mode === "subscription" ? "ring-1 ring-primary/60" : "hover:border-primary/40"}`}>
           <div className="flex items-center gap-2">
@@ -373,6 +396,7 @@ export function Settings() {
             自动检测本机已经安装并登录的 Agent，走对应订阅额度，<b className="text-foreground">免 API key</b>。
           </p>
         </button>
+        )}
 
         <button type="button" onClick={() => setMode("api")} aria-pressed={mode === "api"}
           className={`glass p-5 text-left ${mode === "api" ? "ring-1 ring-primary/60" : "hover:border-primary/40"}`}>
@@ -388,7 +412,8 @@ export function Settings() {
       </div>
 
       <GlassCard className="mb-4">
-        {mode === "subscription" ? (
+        {/* member 的 mode 停在默认的 subscription,但订阅入口已隐藏、后端也拒用户空间 —— 一律落回 API 表单 */}
+        {mode === "subscription" && !isMember ? (
           <div className="space-y-3 text-sm">
             <p className="text-xs leading-relaxed text-muted-foreground">
               状态来自这台机器的实时检测。Codex、Claude Code 与 WorkBuddy / CodeBuddy 都用你自己已经登录好的 CLI 作答，
@@ -517,7 +542,7 @@ export function Settings() {
               <input type="password" value={apiKey} onChange={(e) => { setApiKey(e.target.value); setMsg(""); setMsgErr(""); }}
                 placeholder="sk-…" className={`${INPUT} font-mono text-xs`} />
               <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">
-                为避免每次重填，key 会保存在当前浏览器的本机配置中；它不是系统钥匙串，也不承诺加密。
+                为避免每次重填，key 会保存在{isMember ? "你自己账户的浏览器空间（与管理员和其他用户隔离）" : "当前浏览器的本机配置中"}；它不是系统钥匙串，也不承诺加密。
                 只建议在可信的个人电脑使用，共享电脑用完请点击“忘记配置”。key 不进入仓库、后端配置、日志或研究产物。
               </p>
             </div>
@@ -550,7 +575,7 @@ export function Settings() {
             ) : localSubscriptionRuntime ? (
               <><b className="text-foreground">当前：{localRuntimeName}。</b> 对话、材料任务、六阶段研究、多空辩论和回测都用它；不会暗中换成别家。</>
             ) : (
-              <><b className="text-foreground">当前：模型 API。</b> 按问题需要使用联网和工具，复杂研究可能耗时较长。</>
+              <><b className="text-foreground">当前：{selectedProvider === "installation-default" ? "管理员配置的共享模型" : "模型 API"}。</b> 按问题需要使用联网和工具，复杂研究可能耗时较长。</>
             )}
           </div>
           <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
