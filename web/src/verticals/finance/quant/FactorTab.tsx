@@ -9,7 +9,7 @@ interface FactorReply {
     start: string; signal_day: string; entry: string; exit: string;
     requested: number; excluded: string[]; rank_ic: number | null;
     high_return_pct: number | null; low_return_pct: number | null; group_size: number;
-    rows: { code: string; value_pct: number; return_pct: number }[];
+    rows: { code: string; name?: string; value_pct: number; return_pct: number }[];
   } | null;
 }
 
@@ -55,7 +55,19 @@ export function FactorTab() {
       <p className="text-sm">Rank IC {result.rank_ic === null ? "样本不足或秩无变化" : result.rank_ic.toFixed(3)} · 高值组 {percent(result.high_return_pct)} · 低值组 {percent(result.low_return_pct)}{result.group_size > 0 && `（每组 ${result.group_size} 只）`}</p>
       <p className="text-xs text-muted-foreground">来源为同花顺金融数据 API 的前复权日线。按因子日之后的收盘价起算 5 个交易日收益，未扣费用或滑点。Rank IC 为因子值和后续收益的 Spearman 秩相关。</p>
       {result.excluded.length > 0 && <p className="text-xs text-muted-foreground">日线缺失或无成交的标的已排除：{result.excluded.join("、")}</p>}
-      <div className="overflow-auto"><table className="w-full text-left text-sm"><thead><tr><th>证券代码</th><th>因子值</th><th>后续收益</th></tr></thead><tbody>{result.rows.map((r) => <tr className="border-t" key={r.code}><td>{r.code}</td><td>{percent(r.value_pct)}</td><td>{percent(r.return_pct)}</td></tr>)}</tbody></table></div>
+      <div className="overflow-auto">
+        <table className="w-full text-left text-sm">
+          <thead><tr><th scope="col">证券代码</th><th scope="col">股票名称</th><th scope="col">因子值</th><th scope="col">后续收益</th></tr></thead>
+          <tbody>{result.rows.map((r) => (
+            <tr className="border-t" key={r.code}>
+              <td className="whitespace-nowrap">{r.code}</td>
+              <td className="whitespace-nowrap">{r.name ?? "—"}</td>
+              <td>{percent(r.value_pct)}</td>
+              <td>{percent(r.return_pct)}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
     </>}
     <LoadingVeil show={busy} label="正在检验因子…" />
   </GlassCard>;

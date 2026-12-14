@@ -5,7 +5,19 @@ import { SCHEDULE_TZ } from "../schedule.ts";
 import { validDate } from "../shortline/history.ts";
 import { extraOf, grab, okOf, whyOf } from "./envelope.ts";
 
-const SAMPLE = ["000001.SZ", "000333.SZ", "000651.SZ", "002594.SZ", "300750.SZ", "600036.SH", "600519.SH", "600900.SH", "601318.SH", "601398.SH"];
+const SAMPLE_NAMES: Readonly<Record<string, string>> = {
+  "000001.SZ": "平安银行",
+  "000333.SZ": "美的集团",
+  "000651.SZ": "格力电器",
+  "002594.SZ": "比亚迪",
+  "300750.SZ": "宁德时代",
+  "600036.SH": "招商银行",
+  "600519.SH": "贵州茅台",
+  "600900.SH": "长江电力",
+  "601318.SH": "中国平安",
+  "601398.SH": "工商银行",
+};
+const SAMPLE = Object.keys(SAMPLE_NAMES);
 const LOOKBACK = 20;
 const FORWARD = 5;
 const MIN_SAMPLE = 6;
@@ -65,5 +77,7 @@ export async function quantFactors(ctx: ServiceContext, query: Record<string, st
   const got = await grab(ctx, { endpoint: "cn_fuyao_daily_batch", args: { codes: SAMPLE, start: days[0], end: days.at(-1) }, consistency: { mode: "prefer_cache", max_age_ms: 21_600_000 } }, signal);
   if (!okOf(got)) return { result: null, reason: whyOf(got) };
   const bars = extraOf<Bars>(got.env, "bars") ?? {};
-  return { result: evaluateFactor(SAMPLE, days, bars, factor), reason: null };
+  const result = evaluateFactor(SAMPLE, days, bars, factor);
+  const rows = result.rows.map((row) => ({ ...row, name: SAMPLE_NAMES[row.code] }));
+  return { result: { ...result, rows }, reason: null };
 }
