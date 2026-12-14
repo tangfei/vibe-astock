@@ -6,6 +6,7 @@ import { noRemoteImages } from "../../../core/ai/noRemoteImages";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { useAiPage } from "../../../core/ai/pageContext";
 import { GlassCard } from "@/components/ui/GlassCard";
+import { askConfirm } from "@/components/ui/ConfirmDialog";
 import { loadNotes, deleteNote, clearNotes, addNote, type Note } from "@/lib/notes";
 import { reflectStream } from "@/lib/agents";
 import { ApiError } from "@/lib/api";
@@ -85,7 +86,7 @@ export function Notes() {
         subtitle="把 Agent 复盘 / 要点 / 问答沉淀在本地，随时回看。数据只存本地、不上传。"
         actions={notes.length > 0 && (
           <button onClick={async () => {
-              if (!confirm("清空所有研究记录？")) return;
+              if (!(await askConfirm({ title: "清空研究记录", message: "清空所有研究记录？", danger: true, confirmLabel: "清空" }))) return;
               // 逐条删可能删到一半失败 —— 用删完后的真实剩余刷新列表，别直接置空
               try { await clearNotes(); } finally { setNotes(loadNotes()); }
             }}

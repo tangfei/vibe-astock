@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { PhoenixTreeLogo } from "@/components/ui/PhoenixTreeLogo";
 import { AiPageProvider } from "../../../../core/ai/pageContext";
 import { FinanceAiDock } from "@/components/ui/FinanceAiDock";
+import { ConfirmHost } from "@/components/ui/ConfirmDialog";
 import { useTheme } from "@/hooks/useTheme";
 import { usePrivacyMode } from "@/hooks/usePrivacyMode";
 import { storageGet, storageSet } from "@/lib/storage";
@@ -385,6 +386,7 @@ export function Layout() {
           </main>
         </div>
         <div inert={mobile && mobileOpen}>{pathname !== "/" && pathname !== "/watch/ai-research" && <FinanceAiDock />}</div>
+        <ConfirmHost />
       </div>
     </AiPageProvider>
   );

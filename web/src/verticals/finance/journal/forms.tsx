@@ -7,6 +7,7 @@ import { Loader2, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { hideIf, maskPrivateText } from "@/lib/privacy";
 import { ICON_BTN_DESTRUCTIVE } from "@/components/ui/btnStyles";
+import { askConfirm } from "@/components/ui/ConfirmDialog";
 import {
   fillsPayload, parseNum, ruleValueText, sharesText,
   type FeeKey, type FillDraft, type JournalRow, type JournalSettings, type RuleKey,
@@ -371,7 +372,7 @@ export function FeeSettings({ settings, act }: { settings: JournalSettings; act:
     await run(() => act({ action: "settings", fees }), "费率已保存,盈亏已按新费率重算");
   };
   const restore = async () => {
-    if (!window.confirm("把费率改回初值?初值不是你的真实费率,统计会带着偏差。")) return;
+    if (!(await askConfirm({ title: "费率改回初值", message: "把费率改回初值?初值不是你的真实费率,统计会带着偏差。", confirmLabel: "改回初值" }))) return;
     if (await run(() => act({ action: "settings", fees: null }), "已改回初值")) {
       setDraft(Object.fromEntries(FEE_KEYS.map((k) => [k, String(settings.defaults.fees[k])])) as Record<FeeKey, string>);
     }

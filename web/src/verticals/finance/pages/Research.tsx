@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { PageTabs } from "@/components/ui/PageTabs";
 import { SegmentedToggle } from "@/components/ui/SegmentedToggle";
 import { GlassCard } from "@/components/ui/GlassCard";
+import { askConfirm } from "@/components/ui/ConfirmDialog";
 import { useAiPage } from "../../../core/ai/pageContext";
 import { backend, ApiError, type RunListItem, type ResearchStatus } from "@/lib/backend";
 import { api, type Quote } from "@/lib/api";
@@ -189,7 +190,7 @@ export function Research() {
     if (deleting) return;
     const target = runs.find((r) => r.run_id === id);
     const label = target?.name ?? target?.symbol ?? id;
-    if (!window.confirm(`删除「${label}」的这次研究归档？\n\n其原始数据 / 计算 / 报告会一并删除，不可恢复。`)) return;
+    if (!(await askConfirm({ title: "删除研究归档", message: `删除「${label}」的这次研究归档？\n\n其原始数据 / 计算 / 报告会一并删除，不可恢复。`, danger: true, confirmLabel: "删除" }))) return;
     setDeleting(id); setDelErr("");
     try {
       await backend.deleteRun(id);
@@ -322,7 +323,7 @@ export function Research() {
     if (!code || !mk) { setErr("这次运行没记下是哪只股票,没法重跑"); return; }
     if (RUNNING.includes(active?.status ?? "")) { setErr("页面上方还有一次研究在跑,跑完才能再开"); return; }
     const label = target.name ?? target.symbol ?? id;
-    if (!window.confirm(`用「${label}」重新发起一次研究?\n\n会建立新运行(重新取数、跑全部阶段),旧归档保留,要清自己删。`)) return;
+    if (!(await askConfirm({ title: "重新发起研究", message: `用「${label}」重新发起一次研究?\n\n会建立新运行(重新取数、跑全部阶段),旧归档保留,要清自己删。`, confirmLabel: "重新发起" }))) return;
     setErr("");
     setStarting(true);
     try {

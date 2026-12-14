@@ -4,6 +4,12 @@
 
 ## 仓库与部署
 
+### 2026-12-14 原生弹窗退役:页内 ConfirmDialog
+
+- 用户截图撞上「localhost:5940 显示」那种浏览器原生 confirm(重跑研究的确认),跟产品毫无关系 —— 全部退役:12 处 `window.confirm` / `confirm`(归档删除与重跑、模式卡删除、补记 / 标注删除、费率改回初值、收件箱清空、推送钩子删除、研究记录清空、共享撤回、核对重登记、聊天里启动研究、再研究一次)改走新组件 `components/ui/ConfirmDialog.tsx`:glass 面板 + 标题 + 正文(原话保留)+ 取消 / 确定,删除 / 清空 / 撤回类给危险红按钮;Esc 与点遮罩 = 取消;打开时焦点落最保守的按钮(危险 = 取消),关掉回到打开它的元素;`aria-modal` + labelledby / describedby 齐。
+- 命令式入口 `askConfirm(选项)` 返回 `Promise<boolean>`,调用处 `if (!(await askConfirm(...))) return;`;`<ConfirmHost>` 挂 Layout 接住、一次弹一个、后来的排队。宿主没挂上(隔离渲染、测试环境)回落原生 confirm,不把问题吞掉 —— 这是唯一允许写 `window.confirm` 的地方。
+- 门禁:新增 `confirm_dialog.test.ts` 三例(渲染断言可见文字 / dialog 角色 / danger 色;无宿主回落 false + 空宿主不渲染;源码扫描「绝不能出现」原生 confirm / alert / prompt,ConfirmDialog 回落除外);`home_agent` 的门禁从钉 `window.confirm` 改成钉 `askConfirm` + 禁原生。web 538/538 + build 过,orchestrator 边界 / README / 纯净度门禁过。
+
 ### 2026-12-14 首页对话模块下线、云图色阶改版、研究归档孤儿修复与重跑
 
 - 首页「今天,想研究什么?」对话模块整体下线(下面快捷入口即入口):`FinanceHomeAgent` 更名 `FinanceResearchAgent`,对话区只在盯盘「AI 研究」页(`pages/AiResearch.tsx`),打开接续既有对话历史;`ui_boundary` / `home_agent` / `home_dashboard` / `workspace_visual` 与 README 栏目表、首页段说明跟着改。代码端点 `87ea728`。

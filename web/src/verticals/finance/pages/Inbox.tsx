@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Bell, BellOff, CheckCheck, Clock, Inbox as InboxIcon, List, Play, Plus, Send, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { GlassCard } from "@/components/ui/GlassCard";
+import { askConfirm } from "@/components/ui/ConfirmDialog";
 import { backend, ApiError } from "@/lib/backend";
 import { NOTIFY_CHANGED, WEBHOOK_KINDS, formatInboxTime, jobStatusLabel, type InboxDetail, type InboxItem, type NotifyJob, type NotifyOverview, type WebhookKind } from "@/lib/notify";
 import { useAiPage } from "../../../core/ai/pageContext";
@@ -179,7 +180,7 @@ export function Inbox() {
       subtitle="交易日开盘前自动整理「盘前提醒」、收盘后整理「收盘摘要」和「自选变化」放进这里,也可以推到系统通知或飞书 / 企业微信 / 钉钉群。只列事实,不给买卖建议。"
       actions={inbox && inbox.total > 0 && <>
         <button type="button" onClick={() => void act("read", "inbox/read", { all: true })} disabled={!inbox.unread || busy !== null} className={BTN}><CheckCheck className="h-3.5 w-3.5" />全部标为已读</button>
-        <button type="button" onClick={() => { if (confirm("清空收件箱?")) void act("clear", "inbox/clear", {}); }} disabled={busy !== null} className={cn(BTN, "hover:text-destructive")}><Trash2 className="h-3.5 w-3.5" />清空</button>
+        <button type="button" onClick={async () => { if (await askConfirm({ title: "清空收件箱", message: "清空收件箱?", danger: true, confirmLabel: "清空" })) await act("clear", "inbox/clear", {}); }} disabled={busy !== null} className={cn(BTN, "hover:text-destructive")}><Trash2 className="h-3.5 w-3.5" />清空</button>
       </>} />
 
     <div role="note" className="mb-5 rounded-xl border border-warning/30 bg-warning/[0.06] px-4 py-3 text-xs leading-6 text-muted-foreground">
@@ -231,7 +232,7 @@ export function Inbox() {
               <span className="text-[11px] text-muted-foreground">{h.kind_label} · <span className="font-mono">{h.url}</span>{h.signed ? " · 已签名" : ""}</span>
               <span className="ml-auto flex gap-2">
                 <button type="button" onClick={() => void test(h.id)} disabled={busy !== null} className={BTN}><Send className="h-3.5 w-3.5" />发送测试</button>
-                <button type="button" aria-label={`删除${h.label || h.kind_label}`} onClick={() => { if (confirm(`删除「${h.label || h.kind_label}」?`)) void act(`hook:${h.id}`, "webhooks/remove", { id: h.id }); }} disabled={busy !== null} className={cn(BTN, "hover:text-destructive")}><Trash2 className="h-3.5 w-3.5" /></button>
+                <button type="button" aria-label={`删除${h.label || h.kind_label}`} onClick={async () => { if (await askConfirm({ title: "删除推送钩子", message: `删除「${h.label || h.kind_label}」?`, danger: true, confirmLabel: "删除" })) await act(`hook:${h.id}`, "webhooks/remove", { id: h.id }); }} disabled={busy !== null} className={cn(BTN, "hover:text-destructive")}><Trash2 className="h-3.5 w-3.5" /></button>
               </span>
               {testResult[h.id] && <p className="w-full text-[11px] text-foreground">{testResult[h.id]}</p>}
             </div>)}

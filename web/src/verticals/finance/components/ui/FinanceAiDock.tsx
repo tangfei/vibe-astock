@@ -13,6 +13,7 @@ import { AiDock } from "../../../../core/ai/AiDock";
 import { AiComposer, AiMessages } from "../../../../core/ai/AiMessages";
 import { useAiChat } from "../../../../core/ai/useAiChat";
 import { backend } from "@/lib/backend";
+import { askConfirm } from "./ConfirmDialog";
 import { useAiRuntime } from "@/hooks/useAiRuntime";
 import { SaveNoteButton } from "@/components/ui/SaveNoteButton";
 import { QuickAiConnect } from "@/components/ui/QuickAiConnect";
@@ -36,7 +37,7 @@ async function sendTurn({ message, session, signal }: { message: string; session
   const confirmations: string[] = [];
   for (const task of r.pending_research ?? []) {
     if (signal.aborted) break;
-    if (!window.confirm(`启动 ${task.company_name || task.symbol}（${task.symbol}）的${task.endpoints === "full" ? "完整" : "核心"}研究？\n这会使用当前所选 AI 的额度，在后台运行。`)) {
+    if (!(await askConfirm({ title: "启动研究", message: `启动 ${task.company_name || task.symbol}（${task.symbol}）的${task.endpoints === "full" ? "完整" : "核心"}研究？\n这会使用当前所选 AI 的额度，在后台运行。`, confirmLabel: "启动研究" }))) {
       confirmations.push("研究尚未启动（已取消确认）。");
       continue;
     }

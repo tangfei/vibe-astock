@@ -52,7 +52,8 @@ test("首页保留工作流入口，聊天已开放实际联网与取数能力",
   assert.doesNotMatch(financeAgent, /agentEnabled|普通对话|Agent 已关闭/);
   assert.doesNotMatch(financeAgent, /不会自动取数或收集全网研报|不自动取数、不调用工具/);
   assert.match(financeAgent, /pending_research/);
-  assert.match(financeAgent, /window.confirm/);
+  assert.match(financeAgent, /askConfirm/);
+  assert.doesNotMatch(financeAgent, /window\.confirm/, "确认弹窗走页内 ConfirmDialog,不再用原生 confirm");
   assert.doesNotMatch(financeAgent, /200份研报|所有研报/);
 });
 

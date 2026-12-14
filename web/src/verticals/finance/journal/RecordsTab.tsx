@@ -5,6 +5,7 @@ import { Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { hideIf } from "@/lib/privacy";
 import { ICON_BTN_DESTRUCTIVE } from "@/components/ui/btnStyles";
+import { askConfirm } from "@/components/ui/ConfirmDialog";
 import {
   boardText, money, moneySigned, pctSigned, ratePct, rowState, sharesText, tone,
   type EnvRow, type EnvView, type JournalRow, type JournalView,
@@ -59,7 +60,7 @@ function EnvGroups({ env, hide }: { env: Load<EnvView>; hide: boolean }) {
 function Problems({ v, act }: { v: Ready; act: Act }) {
   const [msg, setMsg] = useState("");
   const drop = async (id: string, what: string) => {
-    if (!window.confirm(`删掉这条${what}?删了不能恢复。`)) return;
+    if (!(await askConfirm({ title: `删掉这条${what}`, message: "删了不能恢复。", danger: true, confirmLabel: "删掉" }))) return;
     setMsg("");
     try { await act({ action: "delete_tag", id }); } catch (e) { setMsg(e instanceof Error ? e.message : String(e)); }
   };
@@ -136,8 +137,10 @@ function TradeTable({ v, env, hide, act }: { v: Ready; env: Load<EnvView>; hide:
   const toggle = (key: string, what: "tag" | "manual" | "fill") => setEditing((cur) => (cur?.key === key && cur.what === what ? null : { key, what }));
   const drop = async (r: JournalRow) => {
     if (!r.tag_id) return;
-    const ask = r.kind === "manual" ? "删掉这条补记?删了不能恢复。" : "清掉这笔交易的标注(打法、按计划、备注、止损)?成交流水不受影响。";
-    if (!window.confirm(ask)) return;
+    const ask = r.kind === "manual"
+      ? { title: "删掉这条补记", message: "删了不能恢复。" }
+      : { title: "清掉这笔交易的标注", message: "清掉这笔交易的标注(打法、按计划、备注、止损)?成交流水不受影响。" };
+    if (!(await askConfirm({ ...ask, danger: true, confirmLabel: "删除" }))) return;
     setMsg("");
     try { await act({ action: "delete_tag", id: r.tag_id }); } catch (e) { setMsg(e instanceof Error ? e.message : String(e)); }
   };

@@ -3,6 +3,7 @@ import { Check, ClipboardCopy, Loader2, ShieldAlert, ShieldCheck } from "lucide-
 
 import { GlassCard } from "@/components/ui/GlassCard";
 import { BTN_GHOST } from "@/components/ui/btnStyles";
+import { askConfirm } from "@/components/ui/ConfirmDialog";
 import { ApiError, backend, type LedgerRecord, type RunListItem } from "@/lib/backend";
 import { HEAD_CAVEAT, auditHeadline, filesText, fmtAt, issueSubject, type AuditIssue, type AuditIssueKind, type AuditNames, type AuditReport, type HeadCheck } from "@/lib/auditView";
 import { usePrivacyMode } from "@/hooks/usePrivacyMode";
@@ -118,8 +119,8 @@ export function AuditCard() {
   }
 
   async function register(opts: { changed?: boolean; missing?: boolean }) {
-    if (opts.changed && !confirm("按现在的内容重新登记这些改动？以后核对不再报它们；登记簿里原来的登记和这次重新登记都会留着，可以查到。")) return;
-    if (opts.missing && !confirm("确认这些已经不在了？以后核对不再报它们；登记簿里会记下这次确认。")) return;
+    if (opts.changed && !(await askConfirm({ title: "重新登记这些改动", message: "按现在的内容重新登记这些改动？以后核对不再报它们；登记簿里原来的登记和这次重新登记都会留着，可以查到。", confirmLabel: "重新登记" }))) return;
+    if (opts.missing && !(await askConfirm({ title: "确认这些已经不在了", message: "确认这些已经不在了？以后核对不再报它们；登记簿里会记下这次确认。", confirmLabel: "确认不在了" }))) return;
     setBusy("register"); setErr("");
     try { setReport((await backend.auditRegister(opts)).report); } catch (e) { setErr(errText(e)); } finally { setBusy(null); }
   }

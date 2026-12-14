@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Columns3, Loader2, UserPlus } from "lucide-react";
 
 import { GlassCard } from "@/components/ui/GlassCard";
+import { askConfirm } from "@/components/ui/ConfirmDialog";
 import { ApiError, backend, type LocalAgentStatus, type RunListItem } from "@/lib/backend";
 import {
   COMPARE_BASIS, ROWS, SCOPE, agentChoices, compareMarkdown, compareNotes, engineDetail, engineName, scopeOf, when,
@@ -90,7 +91,7 @@ export function RunCompareCard({ current, onRunWith, researchBusy = false }: {
   const label = current.name ? `${current.name}（${current.symbol ?? current.run_id}）` : current.symbol ?? current.run_id;
   async function runWith(c: AgentChoice, scope: "core" | "full") {
     if (!onRunWith) return;
-    if (!window.confirm(`用 ${c.name} 再研究一次 ${label}？\n\n取数范围沿用这次的「${SCOPE[scope]}」。会用掉它的订阅额度，可能要几十分钟；不改你在「接入 AI」里的设置。`)) return;
+    if (!(await askConfirm({ title: "再研究一次", message: `用 ${c.name} 再研究一次 ${label}？\n\n取数范围沿用这次的「${SCOPE[scope]}」。会用掉它的订阅额度，可能要几十分钟；不改你在「接入 AI」里的设置。`, confirmLabel: "开始研究" }))) return;
     setLaunch({ state: "starting", text: `正在请 ${c.name} 开始…` });
     try {
       await onRunWith(c.provider, scope);

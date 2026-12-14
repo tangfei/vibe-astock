@@ -7,6 +7,7 @@ import { Loader2, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { pctSigned, rateDelta, ratePct, tone, type ModeCardPerf, type Modes } from "@/lib/journal";
 import { ICON_BTN_DESTRUCTIVE } from "@/components/ui/btnStyles";
+import { askConfirm } from "@/components/ui/ConfirmDialog";
 import { BTN, BTN_GHOST, INPUT, Panel } from "./bits";
 import type { Act } from "./forms";
 import { errText } from "./useJournal";
@@ -128,7 +129,7 @@ export function ModesTab({ modes, playbooks, act }: { modes: Modes; playbooks: r
   const [editing, setEditing] = useState<Draft | null>(null);
   const [msg, setMsg] = useState("");
   const remove = async (c: ModeCardPerf) => {
-    if (!window.confirm(`删除模式卡「${c.name}」?\n\n它的 ${c.version_count} 个版本会一起删掉,按版本分段的统计不能恢复(交易记录本身不受影响)。`)) return;
+    if (!(await askConfirm({ title: "删除模式卡", message: `删除模式卡「${c.name}」?\n\n它的 ${c.version_count} 个版本会一起删掉,按版本分段的统计不能恢复(交易记录本身不受影响)。`, danger: true, confirmLabel: "删除" }))) return;
     setMsg("");
     try {
       await act({ action: "mode_delete", card_id: c.id });

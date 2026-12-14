@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { backend, type SharedItem, type AccessMe } from "@/lib/backend";
 import { GlassCard } from "@/components/ui/GlassCard";
+import { askConfirm } from "@/components/ui/ConfirmDialog";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { noRemoteImages } from "../../../core/ai/noRemoteImages";
@@ -33,5 +34,5 @@ export function SharedSpace() {
     <GlassCard className="mb-6"><h2 className="font-semibold">发布我的研究</h2><p className="mt-1 text-xs text-muted-foreground">选择研究记录或已完成报告。持仓与交易日志不能发布。</p><form className="mt-4 flex flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); const selected = sources.find((s) => s.key === sourceKey); if (selected) void run(() => backend.shareItem(selected.source, [audience])); }}>
       <label className="min-w-0 flex-1 text-xs">选择内容<select aria-label="选择共享内容" required value={sourceKey} onChange={(e) => setSourceKey(e.target.value)} className="mt-2 block w-full rounded-lg border border-border bg-background p-2 text-sm"><option value="">请选择自己的研究记录或报告</option>{sources.map((s) => <option key={s.key} value={s.key}>{s.title}</option>)}</select></label>
       <label className="text-xs">共享范围<select aria-label="共享范围" value={audience} onChange={(e) => setAudience(e.target.value)} className="mt-2 block rounded-lg border border-border bg-background p-2 text-sm"><option value="*">全体用户</option>{users.filter((u) => u.id !== me?.spaceId).map((u) => <option key={u.id} value={u.id}>仅 {u.username}</option>)}</select></label><button disabled={busy || !sourceKey} className="rounded-lg bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50">{busy ? "处理中…" : "发布共享"}</button>
-    </form></GlassCard>{error && <p role="alert" className="mb-4 text-sm text-destructive">{error}<button className="ml-3 underline" onClick={() => void load()}>重试</button></p>}{loading ? <p role="status">正在读取共享空间…</p> : me && <SharedItems items={items} me={me} onRevoke={(id) => { if (window.confirm("撤回后其他用户将无法继续访问，确定撤回？")) void run(() => backend.revokeShare(id)); }} />}</div>;
+    </form></GlassCard>{error && <p role="alert" className="mb-4 text-sm text-destructive">{error}<button className="ml-3 underline" onClick={() => void load()}>重试</button></p>}{loading ? <p role="status">正在读取共享空间…</p> : me && <SharedItems items={items} me={me} onRevoke={async (id) => { if (await askConfirm({ title: "撤回共享", message: "撤回后其他用户将无法继续访问，确定撤回？", danger: true, confirmLabel: "撤回" })) await run(() => backend.revokeShare(id)); }} />}</div>;
 }
