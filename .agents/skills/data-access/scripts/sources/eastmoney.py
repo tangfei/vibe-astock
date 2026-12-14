@@ -1274,6 +1274,23 @@ def main_business(code: str, periods: int = 1) -> list[dict]:
             for r in rows if _d10(r.get("REPORT_DATE")) in ends]
 
 
+def actual_controllers(code: str) -> list[dict]:
+    """F10 disclosed actual-controller list; never infer control from top holders."""
+    digits, market = norm_ticker(code, stock_only=True)
+    data = em_json(
+        "https://emweb.securities.eastmoney.com/PC_HSF10/ShareholderResearch/PageAjax",
+        params={"code": f"{market}{digits}"},
+        headers={"Referer": "https://emweb.securities.eastmoney.com/"}, timeout=8,
+    )
+    rows = data.get("sjkzr")
+    if not isinstance(rows, list) or not rows:
+        return []
+    if any(not isinstance(row, dict) or row.get("SECUCODE") != f"{digits}.{market}"
+           or not isinstance(row.get("HOLDER_NAME"), str) or not row["HOLDER_NAME"].strip() for row in rows):
+        raise ValueError("东财实控人记录缺少名称或证券代码不一致")
+    return [{"name": row["HOLDER_NAME"].strip()} for row in rows]
+
+
 def suspensions(date: Optional[str] = None) -> dict:
     """沪深京当日停复牌名单(源要求按日期查):{date, rows:[{code, name, market, start, end, expire, reason, resume_date}]};rows 为空 = 源当日名单里没有股票。"""
     day = date or _today()

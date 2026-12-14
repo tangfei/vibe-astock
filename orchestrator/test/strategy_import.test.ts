@@ -150,7 +150,7 @@ test("给的不是数字 / 门关成了别的类型:退回默认并说明;两道
   assert.equal(out.rules.gates.div_yield_min, DEFAULT_RULES.gates.div_yield_min);
 });
 
-test("区域:没写 / 空数组 / 不是数组 —— 按默认三个区域用,每条都有说明,不静默", async () => {
+test("区域:明确空数组表示不限地区，缺省或非法值走默认", async () => {
   const ctx = fakeCtx();
   const withGates = (patch: Record<string, unknown>) => {
     const v = JSON.parse(fullRules()) as Record<string, unknown>;
@@ -167,8 +167,7 @@ test("区域:没写 / 空数组 / 不是数组 —— 按默认三个区域用,�
   assert.match(w1, /允许的主要收入区域/);
   // 空数组:parseStrategyRules 把 [] 当「没给」落回默认,必须有一条说明
   const out2 = await run(ctx, { md: DOC, llm: CLI }, fakeBrain(JSON.stringify(withGates({ regions: [] }))));
-  assert.deepEqual(out2.rules.gates.regions, DEFAULT_RULES.gates.regions);
-  assert.match(out2.warnings.join("\n"), /这次一个区域都没给,按默认三个区域用/);
+  assert.deepEqual(out2.rules.gates.regions, []);
   // 不是数组:退回默认并说明
   const out3 = await run(ctx, { md: DOC, llm: CLI }, fakeBrain(JSON.stringify(withGates({ regions: "长三角" }))));
   assert.deepEqual(out3.rules.gates.regions, DEFAULT_RULES.gates.regions);

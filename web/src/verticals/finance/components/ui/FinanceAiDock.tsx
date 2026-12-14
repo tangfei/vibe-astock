@@ -4,9 +4,9 @@
  *
  * 🔴 Core 那边一个行业词都不许有（前端边界棘轮会红），所以文案在这儿而不是那儿。
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Settings, Sparkles, Trash2 } from "lucide-react";
+import { Maximize2, Minimize2, Settings, Sparkles, Trash2 } from "lucide-react";
 
 import { AiConsole } from "../../../../core/ai/AiConsole";
 import { AiDock } from "../../../../core/ai/AiDock";
@@ -20,6 +20,7 @@ import { ReportAnswer } from "../ReportAnswer";
 import { usePrivacyMode } from "@/hooks/usePrivacyMode";
 import { maskPrivateText } from "@/lib/privacy";
 import { sourcesMarkdown } from "@/lib/chatSources";
+import { cn } from "@/lib/utils";
 
 const renderReply = (reply: string) => <ReportAnswer content={reply} />;
 
@@ -76,22 +77,59 @@ const HOME_SUGGESTIONS = [
   "AI 算力产业链最近有哪些新变化？请附来源。",
   "分析一份研报时，哪些结论最需要核对证据？",
 ];
+const HOME_DRAFT_KEY = "vr-home-agent-draft";
+
+function readHomeDraft() {
+  try { return sessionStorage.getItem(HOME_DRAFT_KEY) ?? ""; }
+  catch { return ""; }
+}
 
 /** 首页里的主对话区：打开产品就能聊，不需要先找侧栏或浮动按钮。 */
-export function FinanceHomeAgent() {
+export function FinanceHomeAgent({ dedicated = false }: { dedicated?: boolean } = {}) {
   const runtime = useAiRuntime();
   const configured = runtime.status === "ok";
   const chat = useAiChat("home-agent", sendTurn);
   const displayText = usePrivateDisplay();
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(readHomeDraft);
   const [setupOpen, setSetupOpen] = useState(!configured);
+  const surface = useRef<HTMLElement>(null);
+  const [full, setFull] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   useEffect(() => { setSetupOpen(!configured); }, [configured]);
+  useEffect(() => {
+    try {
+      if (draft) sessionStorage.setItem(HOME_DRAFT_KEY, draft);
+      else sessionStorage.removeItem(HOME_DRAFT_KEY);
+    } catch { /* The composer still works when storage is unavailable. */ }
+  }, [draft]);
+  useEffect(() => {
+    const sync = () => setFull(document.fullscreenElement === surface.current);
+    document.addEventListener("fullscreenchange", sync);
+    return () => document.removeEventListener("fullscreenchange", sync);
+  }, []);
+
+  const toggleSize = async () => {
+    const node = surface.current;
+    if (!node) return;
+    if (document.fullscreenElement === node) {
+      await document.exitFullscreen().catch(() => undefined);
+      return;
+    }
+    if (expanded) { setExpanded(false); return; }
+    if (node.requestFullscreen) {
+      try { await node.requestFullscreen(); return; } catch { /* Embedded and mobile browsers can deny fullscreen. */ }
+    }
+    setExpanded(true);
+    node.scrollIntoView({ block: "start" });
+  };
 
   return (
     <section
       id="home-agent"
       data-home-agent
-      className="ai-surface flex h-[540px] max-h-[calc(100dvh-7rem)] min-h-[390px] flex-col overflow-hidden sm:h-[480px]"
+      ref={surface}
+      className={cn("ai-surface flex min-h-[390px] flex-col overflow-hidden",
+        full ? "h-dvh max-h-none rounded-none bg-background" : dedicated || expanded ? "h-[calc(100dvh-9rem)]" : "h-[540px] max-h-[calc(100dvh-7rem)] sm:h-[480px]")}
     >
       <div className="ai-surface-header flex items-center justify-between gap-3 border-b border-border/60 px-4 py-3 sm:px-5">
         <div className="flex min-w-0 items-center gap-2.5">
@@ -103,6 +141,12 @@ export function FinanceHomeAgent() {
             <p className="text-[11px] leading-5 text-muted-foreground">查数据、找证据、梳理思路</p>
           </div>
         </div>
+        <div className="flex shrink-0 items-center gap-1">
+        <button type="button" title={full || expanded ? "还原研究面板" : "放大研究面板"} aria-label={full || expanded ? "还原研究面板" : "放大研究面板"}
+          onClick={() => void toggleSize()} className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs text-muted-foreground hover:bg-muted/50 hover:text-foreground">
+          {full || expanded ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+          <span className="hidden sm:inline">{full || expanded ? "还原" : "放大"}</span>
+        </button>
         {chat.msgs.length > 0 && (
           <button
             onClick={chat.clear}
@@ -113,6 +157,7 @@ export function FinanceHomeAgent() {
             <Trash2 className="h-3.5 w-3.5" /> 清空
           </button>
         )}
+        </div>
       </div>
 
       <p className="shrink-0 px-5 pt-4 text-xs leading-5 text-muted-foreground">直接说要研究什么。AI 会按需要联网搜索、取数、计算，并跟进研究任务。</p>
@@ -125,7 +170,7 @@ export function FinanceHomeAgent() {
         renderReply={renderReply}
         suggestions={HOME_SUGGESTIONS}
         suggestionStyle="tasks"
-        onPick={(text) => { setDraft(text); document.querySelector<HTMLTextAreaElement>("#home-agent textarea")?.focus(); }}
+        onPick={(text) => { setDraft(text); surface.current?.querySelector("textarea")?.focus(); }}
         renderReplyActions={replyActions}
         displayText={displayText}
         className="px-5 py-4"

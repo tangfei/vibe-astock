@@ -63,12 +63,14 @@ test("代理映射:省级名直接映射三大区域;只有大区名时按宽口
   assert.equal(regionClusterOf("境外"), null);
   assert.equal(regionClusterOf("东北"), null);
   assert.equal(regionClusterOf(""), null);
-  assert.equal(controllerStateOf("国有法人"), true);
-  assert.equal(controllerStateOf("国资委"), true);
-  assert.equal(controllerStateOf("自然人"), false);
-  assert.equal(controllerStateOf("外资股东"), false);
-  assert.equal(controllerStateOf("投资公司"), null, "解析不出国有 / 自然人 → 缺数据");
-  assert.equal(controllerStateOf(null), null);
+  assert.equal(controllerStateOf(["安徽省人民政府国有资产监督管理委员会"]).state, true);
+  assert.equal(controllerStateOf(["河北省政府国有资产监督管理委员会"]).state, true);
+  assert.equal(controllerStateOf(["东莞市人民政府国有资产监督管理委员会"]).state, true);
+  assert.equal(controllerStateOf(["俞锋"], "000672").state, false);
+  assert.equal(controllerStateOf(["叶华能"], "000690").state, false);
+  assert.equal(controllerStateOf(["新任主体"], "000690").state, null);
+  assert.equal(controllerStateOf(["某国有投资公司"]).state, null);
+  assert.equal(controllerStateOf([]).state, null);
 });
 
 const mkInd = (over: Partial<StockIndicators> = {}): StockIndicators => ({
@@ -99,11 +101,33 @@ test("硬门槛:三态纪律 —— 不满足才排除,缺数据单独一组;成
   assert.equal(gatesOf(mkInd({ spread_pp: null, div_yield_ttm: null }), rules).find((g) => g.id === "spread")!.shown, "股息率没算出来");
   assert.equal(gatesOf(mkInd({ region_hit: false }), rules).find((g) => g.id === "region")!.state, "unmet");
   assert.equal(gatesOf(mkInd({ controller_state: null, controller_nature: "投资公司" }), rules).find((g) => g.id === "controller")!.state, "missing");
+  assert.equal(gatesOf(mkInd({ cfo_np: 2, np_latest: -15 }), rules).find((g) => g.id === "cfo_np")!.state, "unmet");
+  const unrestricted = parseStrategyRules(JSON.stringify({ gates: { regions: [] } }));
+  assert.deepEqual(unrestricted.gates.regions, []);
+  assert.equal(gatesOf(mkInd({ region_hit: null }), unrestricted).some((g) => g.id === "region"), false);
+  assert.equal(scoresOf(mkInd({ region_hit: null, amount_yi: 2 }), unrestricted).find((s) => s.id === "region_liquidity")?.score, 10);
   // 关掉的门不出现
   const off = gatesOf(mkInd(), { ...DEFAULT_RULES, gates: { ...DEFAULT_RULES.gates, pe_max: null, controller_state: false, exclude_st: false } });
   assert.deepEqual(off.map((g) => g.id).sort(), ["amount", "cfo_np", "cfo_years", "div_years", "div_yield", "payout", "region", "spread"]);
   // 每条门槛都写来源
   assert.ok(all.every((g) => g.source.length > 1));
+});
+
+test("本年度中期分红进入 TTM，年度分红率配对最近完整年报", () => {
+  const envs = {
+    em_dividend_history: { status: "ok", evidence: [
+      { field: "dividend_pretax_per_10_shares", value: 2, period: "2026-09-01", note: "报告期=2026-06-30" },
+      { field: "dividend_pretax_per_10_shares", value: 3, period: "2026-05-01", note: "报告期=2025-12-31" },
+    ] },
+    sina_income_statement: { status: "ok", evidence: [
+      { field: "eps_basic", value: 1, unit: "元/股", period: "2025-12-31" },
+      { field: "eps_basic", value: 0.5, unit: "元/股", period: "2026-06-30" },
+    ] },
+  };
+  const result = deepIndicatorsOf({ envs, fails: [] }, DEFAULT_RULES, new Date("2026-12-14T09:00:00Z"));
+  assert.equal(result.div_fy, "2025");
+  assert.equal(result.payout, 0.3);
+  assert.equal(result.div_dps_ttm, 0.5);
 });
 
 test("打分:利差按 2pp 封顶;估值 PB≤1 与 PE≤15 各半分;改革催化恒缺;缺分维度归一到 100", () => {
@@ -161,7 +185,7 @@ const divEnv = (rows: { dps10: number; ex: string; fy: string }[]) => ({
 });
 const sinaEnv = (field: string, periods: Record<string, number>) => ({ status: "ok", evidence: Object.entries(periods).map(([p, v]) => ({ field, value: v, unit: "元", period: p, note: `科目「${field}」原值` })) });
 const mainEnv = (regions: { name: string; share: number }[]) => ({ status: "ok", evidence: regions.map((r) => ({ field: "main_business_sales_share", value: r.share, unit: "小数", record_key: `2025-12-31|按地区|${r.name}`, period: "2025-12-31", note: `2025年报 按地区:${r.name}` })) });
-const holderEnv = (nature: string | null) => ({ status: nature === null ? "failed" : "ok", reason: nature === null ? "十大流通股东为空" : undefined, evidence: nature === null ? [] : [{ field: "top10_free_holder_name", value: nature, unit: "text", record_key: "2026-06-30|01", period: "2026-06-30", note: `十大流通股东第 1 名;股东性质=${nature};源更新日=2026-06-30` }] });
+const holderEnv = (nature: string | null) => ({ status: nature === null ? "failed" : "ok", reason: nature === null ? "实控人名单为空" : undefined, evidence: nature === null ? [] : [{ field: "actual_controller_name", value: nature, unit: "text", record_key: "controller|1" }] });
 
 test("深筛解析:股息 TTM 按除息日窗口;连续年数断年即停;分红率按最近分红年度;现金流 / 负债 / 地区 / 性质各就各位", () => {
   const bundle: DeepBundle = {
@@ -185,7 +209,7 @@ test("深筛解析:股息 TTM 按除息日窗口;连续年数断年即停;分红
         { field: "total_assets", value: 1e11, unit: "元", period: "2026-06-30", note: "fzb" },
       ] },
       em_main_business: mainEnv([{ name: "华东", share: 0.6 }, { name: "境外", share: 0.3 }]),
-      em_top10_free_holders: holderEnv("国有法人"),
+      em_actual_controllers: holderEnv("安徽省国资委"),
     },
     fails: [],
   };
@@ -198,7 +222,7 @@ test("深筛解析:股息 TTM 按除息日窗口;连续年数断年即停;分红
   assert.equal(ind.debt_ratio, 0.6);
   assert.equal(ind.top_region, "华东");
   assert.equal(ind.region_hit, true);
-  assert.equal(ind.controller_nature, "国有法人");
+  assert.equal(ind.controller_nature, "安徽省国资委");
   assert.equal(ind.controller_state, true);
 
   // 断年即停;窗口外的分红不计入 TTM(全在窗口外 → 0,不是缺)
@@ -209,7 +233,7 @@ test("深筛解析:股息 TTM 按除息日窗口;连续年数断年即停;分红
   assert.equal(never.div_years, 0);
   assert.equal(never.div_dps_ttm, 0);
   // 端点失败 → 对应指标缺数据
-  const failed = deepIndicatorsOf({ envs: { em_dividend_history: { status: "failed", reason: "x" }, em_main_business: { status: "failed", reason: "y" }, em_top10_free_holders: holderEnv(null) }, fails: [] }, DEFAULT_RULES, NOW);
+  const failed = deepIndicatorsOf({ envs: { em_dividend_history: { status: "failed", reason: "x" }, em_main_business: { status: "failed", reason: "y" }, em_actual_controllers: holderEnv(null) }, fails: [] }, DEFAULT_RULES, NOW);
   assert.equal(failed.div_years, null);
   assert.equal(failed.region_hit, null, "没有地区行 → 缺数据");
   assert.equal(failed.controller_state, null);
@@ -217,7 +241,7 @@ test("深筛解析:股息 TTM 按除息日窗口;连续年数断年即停;分红
   const abroad = deepIndicatorsOf({ envs: { em_main_business: mainEnv([{ name: "境外", share: 0.5 }, { name: "华东", share: 0.4 }]) }, fails: [] }, DEFAULT_RULES, NOW);
   assert.equal(abroad.region_hit, false);
   // 股东性质解析不出 → 缺数据
-  assert.equal(deepIndicatorsOf({ envs: { em_top10_free_holders: holderEnv("投资公司") }, fails: [] }, DEFAULT_RULES, NOW).controller_state, null);
+  assert.equal(deepIndicatorsOf({ envs: { em_top10_free_holders: holderEnv("安徽省国资委") }, fails: [] }, DEFAULT_RULES, NOW).controller_state, null);
 });
 
 // ────────────────────────── 整条链路(假取数器) ──────────────────────────
@@ -284,10 +308,10 @@ if ep=='em_main_business':
   if rows is None: failed('主营构成为空(源里没有这只股票的主营构成)')
   ev=[{'field':'main_business_sales_share','value':r['share'],'unit':'小数','record_key':'2025-12-31|按地区|'+r['name'],'period':'2025-12-31','note':'2025年报 按地区:'+r['name']} for r in rows]
   done({'status':'ok' if ev else 'failed','reason':None if ev else '主营构成没有地区行','evidence':ev})
-if ep=='em_top10_free_holders':
+if ep=='em_actual_controllers':
   nat=cfg.get('holders',{}).get(sym)
-  if nat is None: failed('十大流通股东为空(源里没有这只股票的记录)')
-  done({'status':'ok','evidence':[{'field':'top10_free_holder_name','value':nat,'unit':'text','record_key':'2026-06-30|01','period':'2026-06-30','note':'十大流通股东第 1 名;股东性质='+nat+';源更新日=2026-06-30'}]})
+  if nat is None: failed('实际控制人名单为空')
+  done({'status':'ok','evidence':[{'field':'actual_controller_name','value':nat,'unit':'text','record_key':'controller|1'}]})
 failed('unknown endpoint')
 `;
 
@@ -340,7 +364,7 @@ function baseCfg(): Cfg {
     lrb: { "600001": { "2025-12-31": { np: 8e9, eps: 6 }, "2024-12-31": { np: 7e9, eps: 5.5 }, "2023-12-31": { np: 6e9, eps: 5 } }, "600003": { "2025-12-31": { np: 9e9, eps: 7 } } },
     fzb: { "600001": { "2026-06-30": { liab: 6e10, assets: 1e11 } }, "600003": { "2026-06-30": { liab: 3e10, assets: 1e11 } } },
     mainop: { "600001": [{ name: "华东", share: 0.6 }, { name: "境外", share: 0.3 }], "600003": [{ name: "广东", share: 0.7 }] },
-    holders: { "600001": "国有法人", "600003": "自然人" },
+    holders: { "600001": "安徽省国资委", "600003": "待核实主体" },
   };
 }
 
@@ -382,13 +406,13 @@ test("整条链路:全过的排前并给满分口径;PE 不过的不深筛;前 N
     assert.equal(c.verdict, "unmet");
     assert.equal(c.deep, true);
     assert.equal(c.gates.find((g) => g.id === "div_years")!.state, "unmet");
-    assert.equal(c.gates.find((g) => g.id === "controller")!.state, "unmet");
+    assert.equal(c.gates.find((g) => g.id === "controller")!.state, "missing");
     assert.deepEqual(r.top, ["600001"], "全过的按总分取前 15(这里只有甲全过)");
     assert.equal(r.counts.met, 1);
     assert.equal(r.counts.unmet, 2);
     assert.equal(r.counts.missing, 0);
     assert.equal(r.deep.attempted, 2, "行情层过的两只都深筛");
-    const deepCalls = ctx.calls().filter((c2) => ["em_dividend_history", "sina_cashflow", "sina_income_statement", "sina_balance_sheet", "em_main_business", "em_top10_free_holders"].includes(c2.ep));
+    const deepCalls = ctx.calls().filter((c2) => ["em_dividend_history", "sina_cashflow", "sina_income_statement", "sina_balance_sheet", "em_main_business", "em_actual_controllers"].includes(c2.ep));
     assert.equal(deepCalls.length, 12, "甲、丙各 6 个端点,乙一次都不调");
     assert.ok(deepCalls.every((c2) => c2.sym === "600001" || c2.sym === "600003"));
     // 口径、清单、风险、ETF 说明、措辞都在
@@ -425,7 +449,7 @@ test("深筛上限:行情层过的多于 deep_cap → 截断写缺口,被截住�
   const ctx = fakeCtx();
   try {
     const cfg = baseCfg();
-    cfg.holders = { "600001": "国有法人", "600003": "国有法人" };
+    cfg.holders = { "600001": "安徽省国资委", "600003": "东莞市国资委" };
     cfg.mainop = { "600001": [{ name: "华东", share: 0.6 }], "600003": [{ name: "广东", share: 0.7 }] };
     ctx.setCfg(cfg);
     withWatch(ctx, [["600001", "样本甲"], ["600003", "样本丙"], ["600002", "样本乙"]]);
@@ -446,7 +470,7 @@ test("从没分红是不满足不是缺数据;规则覆盖生效(pe_max 放宽�
   try {
     const cfg = baseCfg();
     cfg.div = { "600001": [], "600003": [{ dps10: 60, ex: "2026-07-01", fy: "2025" }, { dps10: 55, ex: "2025-07-01", fy: "2024" }, { dps10: 50, ex: "2024-07-01", fy: "2023" }] };
-    cfg.holders = { "600001": "国有法人", "600003": "国有法人" };
+    cfg.holders = { "600001": "安徽省国资委", "600003": "东莞市国资委" };
     ctx.setCfg(cfg);
     withWatch(ctx, [["600001", "样本甲"], ["600003", "样本丙"], ["600002", "样本乙"]]);
     const r = await run(ctx, { rules: JSON.stringify({ gates: { pe_max: 40 }, top_n: 1, scoring: { weights: { spread: 40, valuation: 20, dividend: 20, cashflow: 10, reform: 5, region_liquidity: 5 } } }) });

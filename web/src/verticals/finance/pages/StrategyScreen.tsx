@@ -3,6 +3,8 @@ import { Link } from "react-router-dom";
 import { Check, FileText, Filter, ListChecks, Minus, Plus, RefreshCw, SearchX, X } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { GlassCard } from "@/components/ui/GlassCard";
+import { useWatchWorkspace } from "@/hooks/useWatchWorkspace";
+import { hydrateWatch } from "@/lib/watchlist";
 import { backend, ApiError } from "@/lib/backend";
 import { PAGE_SIZE, UNIVERSES, type UniverseId } from "@/lib/candidates";
 import {
@@ -87,7 +89,7 @@ function RowDetail({ row }: { row: StrategyRow }) {
             <StateChip state={g.state} />
             <span>{g.label}</span>
             <span className="tabular-nums text-muted-foreground">{g.shown}</span>
-            <span className="text-[11px] text-muted-foreground/70">来源:{g.source}</span>
+            <span className="text-[11px] text-muted-foreground/70">来源:{g.source}{g.source_url && <> · <a href={g.source_url} target="_blank" rel="noreferrer" className="underline">查看公告</a></>}</span>
             {g.need ? <span className="basis-full pl-4 text-[11px] text-muted-foreground/80">{g.need}</span> : null}
           </li>)}
         </ul>
@@ -116,7 +118,7 @@ function RowDetail({ row }: { row: StrategyRow }) {
         <span>现金流 / 净利润{num(ind.cfo_np)}</span>
         <span>资产负债率{num(ind.debt_ratio === null ? null : ind.debt_ratio * 100, 1, "%")}</span>
         <span>主营区域{ind.top_region ?? "—"}{ind.top_region_share === null ? "" : `(${num(ind.top_region_share * 100, 0, "%")})`}</span>
-        <span>第一大自然股东{ind.controller_nature ?? "没取到"}</span>
+        <span>实际控制人 {ind.controller_nature ?? "未核实"}</span>
         <span>总市值{num(ind.market_cap_yi, 0, " 亿")}</span>
         <span>换手率{num(ind.turnover_pct, 2, "%")}</span>
       </div>
@@ -126,6 +128,11 @@ function RowDetail({ row }: { row: StrategyRow }) {
 
 /** 结果区(展示组件,夹具直接渲染):措辞、汇总、分组表、口径、复核清单、风险、ETF 说明、缺口 */
 export function StrategyResultsView({ data }: { data: StrategyScreenResult }) {
+  const watch = useWatchWorkspace();
+  const [groupId, setGroupId] = useState("");
+  const groups = watch.data?.groups ?? [];
+  const destination = groups.some((group) => group.id === groupId) ? groupId : "";
+  const watched = new Set(watch.data?.rows.map((row) => row.symbol));
   type ResultTab = CheckState | "unprocessed";
   const resultTab = (row: StrategyRow): ResultTab => row.deep_status === "skipped_limit" ? "unprocessed" : row.verdict;
   const counts = { met: 0, missing: 0, unmet: 0, unprocessed: 0 };
@@ -155,6 +162,15 @@ export function StrategyResultsView({ data }: { data: StrategyScreenResult }) {
       </p>
 
       <p className="mb-3 text-xs text-muted-foreground">本次排名列出 {data.top.length} 只。纳入条件为全部门槛满足、已深筛且得分覆盖全部启用权重。</p>
+      {data.rows.length > 0 && groups.length > 0 && <label className="mb-3 flex items-center gap-2 text-xs text-muted-foreground">
+        加自选到分组
+        <select className="rounded border border-border bg-background px-2 py-1" value={destination} disabled={watch.busy}
+          onChange={(e) => setGroupId(e.target.value)}>
+          <option value="">未分组</option>
+          {groups.map((group) => <option value={group.id} key={group.id}>{group.name}</option>)}
+        </select>
+      </label>}
+      {watch.error && <p role="alert" className="mb-2 text-xs text-destructive">{watch.error} <button type="button" className="underline" onClick={() => void watch.reload()}>重读自选</button></p>}
       {rows.length === 0
         ? <p className="py-6 text-center text-sm text-muted-foreground">
           {data.universe.size > 0 ? "这一组没有。" : `${data.universe.label}里没有可以筛选的 A 股。`}
@@ -193,6 +209,14 @@ export function StrategyResultsView({ data }: { data: StrategyScreenResult }) {
                 <td className="whitespace-nowrap px-3 py-2">
                   <RowDetail row={r} />
                   <Link to={`/research?symbol=${encodeURIComponent(r.symbol)}`} className="text-xs text-primary hover:underline">去研究</Link>
+                  <button type="button" className="ml-3 rounded border border-border px-2 py-1 text-xs text-primary disabled:text-muted-foreground"
+                    aria-label={`${watched.has(r.symbol) ? "已在自选" : "加自选"} ${r.name || r.symbol}`}
+                    disabled={!watch.data || watch.busy || watched.has(r.symbol)}
+                    onClick={() => void watch.act("add", { symbol: r.symbol, name: r.name, groupId: destination || null }).then((ok) => {
+                      if (ok) void hydrateWatch().catch(() => undefined);
+                    })}>
+                    {watched.has(r.symbol) ? "已在自选" : "＋ 加自选"}
+                  </button>
                 </td>
               </tr>)}
             </tbody>
@@ -246,7 +270,7 @@ function RulesSummary({ rules }: { rules: StrategyRules }) {
     `现金流 / 净利润 ≥ ${num(g.cfo_np_min)}`,
     `资产负债率${g.debt_max === null ? " 不设门" : ` ≤ ${num(g.debt_max * 100, 1)}%`}`,
     `当天成交额 ≥ ${num(g.amount_min_yi)} 亿元`,
-    `区域 ${g.regions.join(" / ")}`,
+    g.regions.length ? `区域 ${g.regions.join(" / ")}` : "不限地区",
     `排除 ST ${g.exclude_st ? "是" : "否"}`,
     `实控人国有 ${g.controller_state ? "是" : "否"}`,
   ];
@@ -504,7 +528,7 @@ export function StrategyScreen() {
               {UNIVERSES.map((u) => <option key={u.id} value={u.id}>{u.label}</option>)}
             </select>
           </label>
-          <p className="pb-2 text-[11px] text-muted-foreground">先批量行情做 ST / 成交额 / 市盈率门槛,活下来的再逐只深筛(分红、现金流、负债、主营地区、股东性质)。</p>
+          <p className="pb-2 text-[11px] text-muted-foreground">先核对 ST、成交额和市盈率，再核对分红、现金流、负债及已启用的地区和实控人条件。</p>
         </div>
 
         <fieldset className="min-w-0">
@@ -530,7 +554,7 @@ export function StrategyScreen() {
                 onChange={(e) => setNum(f.key, e.target.value)} className={INPUT} />
             </div>)}
             <div className="min-w-0">
-              <span className="mb-1.5 block text-xs text-muted-foreground">主要收入区域(至少勾一个)</span>
+              <span className="mb-1.5 block text-xs text-muted-foreground">主要收入区域（全不选时不限地区）</span>
               <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs">
                 {REGIONS.map((rg) => <label key={rg} className="inline-flex items-center gap-1.5">
                   <input type="checkbox" checked={form.regions.includes(rg)}
@@ -543,7 +567,7 @@ export function StrategyScreen() {
               <span className="mb-1.5 block text-xs text-muted-foreground">负面排除与实控人</span>
               <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs">
                 <label className="inline-flex items-center gap-1.5"><input type="checkbox" checked={form.exclude_st} onChange={(e) => update({ ...form, exclude_st: e.target.checked })} />排除 ST / *ST / 退市整理</label>
-                <label className="inline-flex items-center gap-1.5"><input type="checkbox" checked={form.controller_state} onChange={(e) => update({ ...form, controller_state: e.target.checked })} />实控人性质须为国有(代理口径)</label>
+                <label className="inline-flex items-center gap-1.5"><input type="checkbox" checked={form.controller_state} onChange={(e) => update({ ...form, controller_state: e.target.checked })} />实控人须为国资</label>
               </div>
             </div>
           </div>

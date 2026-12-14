@@ -76,7 +76,7 @@ test("提取回来的规则 → 表单:与查询串互为反方向;往返一致;
   assert.equal(off.universe, "hs300", "范围是页面自己的选择,规则里不带");
 });
 
-test("提交前核对:范围与后端钳制一致;权重全 0、区域全不勾都拦下", () => {
+test("提交前核对:范围与后端钳制一致，权重全 0 拦下，区域可留空", () => {
   assert.equal(formError(defaultForm()), "");
   const patch = (p: Partial<StrategyForm>) => ({ ...defaultForm(), ...p });
   assert.match(formError(patch({ pe_max: "abc" })), /市盈率上限不是合法数字/);
@@ -86,7 +86,7 @@ test("提交前核对:范围与后端钳制一致;权重全 0、区域全不勾�
   assert.equal(formError(patch({ debt_gate: false, debt_max_pct: "" })), "", "负债门关着,空值不拦");
   assert.match(formError(patch({ weights: { spread: "0", valuation: "0", dividend: "0", cashflow: "0", reform: "0", region_liquidity: "0" } })), /不能全是 0/);
   assert.match(formError(patch({ weights: { ...defaultForm().weights, spread: "101" } })), /股息率与国债利差/);
-  assert.match(formError(patch({ regions: [] })), /区域至少勾一个/);
+  assert.equal(formError(patch({ regions: [] })), "");
   assert.equal(formError(patch({ pe_gate: false, pe_max: "" })), "", "市盈率门关着,空值不拦");
 });
 
@@ -317,7 +317,7 @@ test("结果区:措辞、汇总、分组表、逐条算式、口径、复核清�
     assert.match(t, /区域命中\(华东\)→ 5;当天成交额 6 亿 \/ 2 亿 → 5/);
     assert.match(t, /每股分红\(TTM\)5 元/);
     assert.match(t, /资产负债率60%/);
-    assert.match(t, /第一大自然股东国有法人/);
+    assert.match(t, /实际控制人 国有法人/);
     // 口径、复核清单、风险、ETF、缺口、来源
     assert.match(t, /口径\(每个数怎么来的\)/);
     assert.match(t, /地区是代理口径/);
@@ -385,10 +385,10 @@ test("页面:表单字段、权重、区域、措辞都在;规则只存本机偏
     assert.match(t, /当天成交额下限/);
     assert.match(t, /假定税率\(算税后股息率\)/);
     assert.match(t, /深筛上限/);
-    assert.match(t, /主要收入区域\(至少勾一个\)/);
+    assert.match(t, /主要收入区域（全不选时不限地区）/);
     for (const rg of ["京津冀", "长三角", "珠三角"]) assert.ok(t.includes(rg));
     assert.match(t, /排除 ST \/ \*ST \/ 退市整理/);
-    assert.match(t, /实控人性质须为国有\(代理口径\)/);
+    assert.match(t, /实控人须为国资/);
     assert.match(t, /打分权重/);
     for (const d of DIMS) assert.ok(t.includes(d.label), d.label);
     assert.match(t, /改革与市值管理催化\(没有数据源,恒缺分\)|改革与市值管理催化/);

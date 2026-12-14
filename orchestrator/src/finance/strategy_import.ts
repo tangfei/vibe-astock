@@ -64,9 +64,9 @@ const PROMPT_HEAD = [
   "gates.cfo_np_min — 经营现金流 / 净利润 下限,−10–100",
   "gates.debt_max — 资产负债率上限,0–1 的小数,60% 写 0.6;null = 只展示不设门,0–1",
   "gates.amount_min_yi — 当天成交额下限,亿元,0–1000",
-  `gates.regions — 允许的主要收入区域,只认 ${KNOWN_REGIONS.join(" / ")};文档只给大区名时按 华北≈京津冀、华东≈长三角、华南≈珠三角 映射`,
+  `gates.regions — 允许的主要收入区域,只认 ${KNOWN_REGIONS.join(" / ")};明确不限地区时给 [];文档只给大区名时按 华北≈京津冀、华东≈长三角、华南≈珠三角 映射`,
   "gates.exclude_st — 是否排除 ST / *ST / 退市整理,true 或 false",
-  "gates.controller_state — 是否要求实控人性质(第一大自然股东性质代理)为国有,true 或 false",
+  "gates.controller_state — 若文档把央国企、地方国资或实际控制人为国资写作必须条件，填 true；明确不限所有制时填 false。国资参股与十大股东名单不等于国资实际控制。",
   "scoring.weights — 六个打分维度各自的权重,各 0–100,合计不必是 100,不能全是 0:",
   WEIGHT_IDS.map((d) => `  ${d.id} ${d.label}`).join("\n"),
   "scoring.dividend_tax_pct — 算税后股息率的假定税率,%,0–50",
@@ -220,20 +220,17 @@ function clampRules(v: unknown): { rules: StrategyRules; warnings: string[] } {
   if (!given(s.dividend_tax_pct)) missing.push("假定税率");
   d.scoring.dividend_tax_pct = clampNum(s, TAX_SPEC, d.scoring.dividend_tax_pct, warnings) ?? d.scoring.dividend_tax_pct;
 
-  // 区域与数字字段同口径:没写进「按默认填了」的说明;空数组、不是数组、一个都对不上 —— 各给一条说明。
-  // parseStrategyRules 把 [] 当「没给」直接落回默认三个区域,这里不说明就成了静默回退。
+  // 未提供时保留默认。显式空数组表示不限地区。
   if (!given(g.regions)) missing.push("允许的主要收入区域");
   else if (!Array.isArray(g.regions)) warnings.push(`允许的主要收入区域要是一个字符串数组;这次给的是 ${show(g.regions)},按默认 ${DEFAULT_RULES.gates.regions.join(" / ")} 用`);
   else {
     const kept = g.regions.filter((r): r is string => typeof r === "string" && KNOWN_REGIONS.includes(r));
     if (kept.length && kept.length < g.regions.length) {
       warnings.push(`区域只认 ${KNOWN_REGIONS.join(" / ")};文档里对不上的区域丢掉了(${g.regions.length - kept.length} 个)`);
-    } else if (!kept.length) {
-      warnings.push(g.regions.length
-        ? `区域只认 ${KNOWN_REGIONS.join(" / ")};文档里的区域一个都对不上,按默认三个区域用`
-        : `区域只认 ${KNOWN_REGIONS.join(" / ")};这次一个区域都没给,按默认三个区域用`);
+    } else if (!kept.length && g.regions.length) {
+      warnings.push(`区域只认 ${KNOWN_REGIONS.join(" / ")};文档里的区域一个都对不上,按默认三个区域用`);
     }
-    d.gates.regions = [...new Set(kept)];
+    if (kept.length || !g.regions.length) d.gates.regions = [...new Set(kept)];
   }
   for (const [key, label] of [["exclude_st", "排除 ST / *ST / 退市整理"], ["controller_state", "实控人性质须为国有"]] as const) {
     const raw = g[key];

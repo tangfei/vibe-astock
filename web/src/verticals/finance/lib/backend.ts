@@ -402,6 +402,9 @@ export const backend = {
     call<LedgerRecord>(`/ledger/${encodeURIComponent(kind)}`, { method: "POST", body: JSON.stringify(record) }),
   ledgerDelete: (kind: string, id: string) =>
     call<{ removed: boolean }>(`/ledger/${encodeURIComponent(kind)}/delete`, { method: "POST", body: JSON.stringify({ id }) }),
+  watchWorkspace: () => call<WatchWorkspace>("/view/watch_workspace"),
+  watchWorkspaceAction: (body: Record<string, unknown>) =>
+    call<WatchWorkspace>("/view/watch_workspace", { method: "POST", body: JSON.stringify(body) }),
 
   /** 研究对比:同一家公司几次研究的过程指标并排(只读,最多 8 次) */
   runCompare: (runId: string) => call<RunCompareResult>(`/runs/${encodeURIComponent(runId)}/compare`),
@@ -719,6 +722,11 @@ export const backend = {
   report: (id: string) =>
     call<{ run_id: string; report: string | null; appendix: string | null; availability: "ready" | "unvalidated" | "missing"; run_status: string | null }>(`/runs/${encodeURIComponent(id)}/report`),
 };
+
+export interface WatchWorkspace {
+  groups: { id: string; name: string; legacy: boolean }[];
+  rows: { symbol: string; groupId: string | null }[];
+}
 
 export interface LedgerRecord {
   id: string;

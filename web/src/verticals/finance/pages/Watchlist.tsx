@@ -4,7 +4,8 @@ import { ArrowRight, Loader2, Plus, X, RefreshCw, Star } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { useAiPage } from "../../../core/ai/pageContext";
 import { GlassCard } from "@/components/ui/GlassCard";
-import { loadWatch, saveWatch, watchDisplayName, watchNameOf } from "@/lib/watchlist";
+import { addWatch, hydrateWatch, loadWatch, watchDisplayName, watchNameOf } from "@/lib/watchlist";
+import { useWatchWorkspace } from "@/hooks/useWatchWorkspace";
 import { currencyOfSymbol, normalizeMarketSymbol } from "@/lib/marketSymbol";
 import { backend } from "@/lib/backend";
 import {
@@ -62,6 +63,15 @@ const saveLive = (on: boolean) => {
 /** `tabs`：放在页头下面的「自选 / 持仓」切换（这一页挂在「自选与持仓」里）。 */
 export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
   const [codes, setCodes] = useState<string[]>(loadWatch);
+  const watch = useWatchWorkspace();
+  const [groupFilter, setGroupFilter] = useState("all");
+  const [groupEditor, setGroupEditor] = useState<"create" | "rename" | "delete" | null>(null);
+  const [groupName, setGroupName] = useState("");
+  const groups = watch.data?.groups ?? [];
+  const activeGroup = groups.find((g) => g.id === groupFilter);
+  const assignments = new Map(watch.data?.rows.map((row) => [row.symbol, row.groupId]));
+  const visibleCodes = groupFilter === "all" ? codes : codes.filter((code) => (assignments.get(code) ?? "") === groupFilter);
+  const visibleOrder = visibleCodes.join(",");
   // 自选里哪些也在持仓里：只是个标记，取不到不影响自选本身
   const [held, setHeld] = useState<ReadonlySet<string> | null>(null);
   const [heldErr, setHeldErr] = useState(false);
@@ -88,21 +98,21 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
   /** 下面 K 线卡算出的一排指标读数：只对正在看的这只进「问 Agent」的上下文 */
   const [klineReadings, setKlineReadings] = useState<IndicatorReadings | null>(null);
 
-  const { quotes, loading, updatedAt, polling, error, settled, refresh } = useLiveQuotes(codes, live);
+  const { quotes, loading, updatedAt, polling, error, settled, refresh } = useLiveQuotes(visibleCodes, live);
 
   // 点表头排序（只改显示的先后，不动自选本身）
   const { sort, onSort } = useTableSort("vr-sort-watchlist", WATCH_KEYS);
   const shown = useMemo(() => {
     const col = (k: string) => WATCH_COLS.find((x) => x.key === k);
-    return sortRows(codes, sort, (c, k) => col(k)?.value(c, quotes[c]),
+    return sortRows(visibleOrder ? visibleOrder.split(",") : [], sort, (c, k) => col(k)?.value(c, quotes[c]),
       (c, k) => (col(k)?.byCurrency ? currencyRank(quotes[c]?.currency ?? currencyOfSymbol(c)) : null));
-  }, [codes, sort, quotes]);
+  }, [visibleOrder, sort, quotes]);
   // 点哪行，下面的 K 线就画哪只；没点过默认第一行。
   // 行情完整取过一次（成功失败都算）以后定住，免得按涨跌排着时每次刷新都换图；
   // 按行情排着时，行情回来之前先不画（不然先画原顺序第一只、行情一到又换一只）
   const [picked, setPicked] = useState<string | null>(null);
   const quotesSettled = settled !== null;
-  const current = picked && codes.includes(picked) ? picked : quotesSettled || !sort ? shown[0] ?? null : null;
+  const current = picked && visibleCodes.includes(picked) ? picked : quotesSettled || !sort ? shown[0] ?? null : null;
   useEffect(() => { if (quotesSettled && current && current !== picked) setPicked(current); }, [quotesSettled, current, picked]);
 
   const toggleLive = () => {
@@ -114,6 +124,13 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
   };
 
   const put = (next: string[]) => { codesRef.current = next; setCodes(next); };
+  useEffect(() => {
+    if (watch.data) {
+      const next = watch.data.rows.map((r) => r.symbol);
+      codesRef.current = next;
+      setCodes(next);
+    }
+  }, [watch.data]);
 
   /** 并入自选并保存，返回实际新增几只。写失败就把列表退回台账里的真实状态，别让界面停在"看着加上了"。
    *  `knownNames`：这批代码里已经认出来的名称（搜索命中的），新记录带上，别等行情补。 */
@@ -123,7 +140,14 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
     if (!fresh.length) return 0;
     const next = [...cur, ...fresh];
     put(next);
-    void saveWatch(next, knownNames).catch((e) => { put(loadWatch()); setHint(`没保存上：${e instanceof Error ? e.message : String(e)}`); });
+    void Promise.allSettled(fresh.map((c) => addWatch(c, knownNames?.[c]))).then(async (settledAdds) => {
+      const failure = settledAdds.find((result) => result.status === "rejected");
+      if (failure?.status === "rejected") setHint(`部分自选没保存上：${failure.reason instanceof Error ? failure.reason.message : String(failure.reason)}`);
+      await watch.reload();
+      put(loadWatch());
+    });
+    // Batch entry adds to the ungrouped list. Show it immediately from a filtered view.
+    if (groupFilter !== "all") setGroupFilter("");
     return fresh.length;
   };
 
@@ -181,11 +205,9 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
   };
   const dismiss = (query: string) => setPending((old) => old.filter((o) => o.query !== query));
 
-  const remove = (c: string) => {
-    const next = codesRef.current.filter((x) => x !== c);
-    put(next);
-    void saveWatch(next).catch(() => put(loadWatch()));
-  };
+  const remove = (symbol: string) => void watch.act("remove", { symbol }).then(async (ok) => {
+    if (ok) await hydrateWatch().catch(() => undefined);
+  });
 
   const aiContext = useMemo(() => {
     const base = codes.length
@@ -343,9 +365,38 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
             </button>
           </div>
         </div>
-        {codes.length === 0 ? (
+        <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
+          <label className="flex items-center gap-2">自选分组
+            <select value={groupFilter} disabled={!watch.data || watch.busy} className="rounded border border-border bg-background px-2 py-1"
+              onChange={(e) => { setGroupFilter(e.target.value); setGroupEditor(null); }}>
+              <option value="all">全部</option><option value="">未分组</option>
+              {groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
+            </select>
+          </label>
+          <button type="button" className={BTN_GHOST} disabled={!watch.data || watch.busy} onClick={() => { setGroupEditor("create"); setGroupName(""); }}>新建分组</button>
+          {activeGroup && !activeGroup.legacy && <>
+            <button type="button" className={BTN_GHOST} disabled={watch.busy} onClick={() => { setGroupEditor("rename"); setGroupName(activeGroup.name); }}>重命名</button>
+            <button type="button" className={BTN_GHOST} disabled={watch.busy} onClick={() => setGroupEditor("delete")}>删除分组</button>
+          </>}
+          {groupEditor && <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => {
+            e.preventDefault();
+            const action = groupEditor === "create" ? "create_group" : groupEditor === "rename" ? "rename_group" : "delete_group";
+            void watch.act(action, { groupId: activeGroup?.id, name: groupName }).then((ok) => {
+              if (!ok) return;
+              if (groupEditor === "delete") setGroupFilter("");
+              setGroupEditor(null);
+            });
+          }}>
+            {groupEditor === "delete" ? <span>删除后，组内股票归入「未分组」。</span> :
+              <input autoFocus aria-label="分组名称" required maxLength={40} className="rounded border border-border bg-background px-2 py-1" value={groupName} onChange={(e) => setGroupName(e.target.value)} />}
+            <button type="submit" className={BTN_GHOST} disabled={watch.busy}>{groupEditor === "delete" ? "确认删除" : "保存分组"}</button>
+            <button type="button" className={BTN_GHOST} disabled={watch.busy} onClick={() => setGroupEditor(null)}>取消</button>
+          </form>}
+        </div>
+        {watch.error && <p role="alert" className="mb-2 text-xs text-destructive">{watch.error} <button type="button" className="underline" onClick={() => void watch.reload()}>重读自选</button></p>}
+        {shown.length === 0 ? (
           <p className="py-8 text-center text-sm text-muted-foreground/60">
-            还没有自选股，用上面的框粘贴一串代码批量添加。
+            {groupFilter === "all" ? "还没有自选股，用上面的框粘贴一串代码批量添加。" : "这个分组暂时没有股票。"}
           </p>
         ) : (
           <div className="overflow-x-auto">
@@ -356,6 +407,7 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
                     <SortTh key={x.key} label={x.label} k={x.key} firstDir={x.firstDir} right={x.right} sort={sort} onSort={onSort}
                       title={x.byCurrency ? `按${x.label}排序，不同币种分开排` : undefined} className="px-2 py-2 font-medium" />
                   ))}
+                  <th scope="col" className="px-2 py-2 font-medium">分组</th>
                   <th className="px-2 py-2"><span className="sr-only">移除</span></th>
                 </tr>
               </thead>
@@ -384,12 +436,21 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
                       <td className={cn(NUM, "text-muted-foreground")}>{q?.pe_ttm ?? "—"}</td>
                       <td className={cn(NUM, "text-muted-foreground")}>{q?.pb ?? "—"}</td>
                       <td className={cn(NUM, "text-muted-foreground")}>{q?.turnover_pct ?? "—"}</td>
+                      <td className="px-2 py-2">
+                        <select aria-label={`${watchDisplayName(c, q?.name)} 的分组`} className="max-w-36 rounded border border-border bg-background px-1 py-1 text-xs"
+                          disabled={!watch.data || watch.busy} value={assignments.get(c) ?? ""} onClick={(e) => e.stopPropagation()}
+                          onChange={(e) => void watch.act("move", { symbol: c, groupId: e.target.value || null })}>
+                          <option value="">未分组</option>
+                          {groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
+                        </select>
+                      </td>
                       <td className="px-2 py-2.5 text-right">
                         <button
                           onClick={(e) => { e.stopPropagation(); remove(c); }}
                           className={ICON_BTN_DESTRUCTIVE}
                           title="移除"
                           aria-label={`从自选移除 ${watchDisplayName(c, q?.name)}`}
+                          disabled={!watch.data || watch.busy}
                         >
                           <X className="h-3.5 w-3.5" />
                         </button>

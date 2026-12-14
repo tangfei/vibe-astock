@@ -128,10 +128,10 @@ async function fillMissingNames(missing: string[], records: Map<string, LedgerRe
   }
   names = merged;
   if (!toPersist.length) return;
-  // 整条替换会连 tag / note 一起留下（upsert 不按字段合并）;带 id 更新,失败只算这条没补上
+  // 服务端只填名称，保留期间可能已改动的分组和备注。
   try {
     await bounded(Promise.all(toPersist.map(({ rec, name }) =>
-      backend.ledgerSave("watch", { ...rec, name }).catch(() => undefined))), timeoutMs);
+      backend.watchWorkspaceAction({ action: "fill_name", id: rec.id, name }).catch(() => undefined))), timeoutMs);
   } catch { /* 写回失败:这轮没补上而已,台账里还是没名称,下轮再补;不许把 hydrate 拖成失败 */ }
 }
 

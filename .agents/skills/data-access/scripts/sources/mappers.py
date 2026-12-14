@@ -811,6 +811,15 @@ def _untrusted(text, limit: int = 120) -> str:
     return sanitize_untrusted(text, limit)
 
 
+def em_actual_controllers_map(result: list, ctx: dict) -> dict:
+    names = [_untrusted(row.get("name")) for row in result]
+    if not names or not all(names):
+        return empty("东财 F10 暂无可用的实际控制人名单")
+    return out([ev(ctx, "actual_controller_name", name, "text", "最新披露", currency="n/a",
+                   record_key=f"controller|{i}", note="东财 F10 实际控制人名单，接口无报告期")
+                for i, name in enumerate(names, start=1)])
+
+
 def em_top10_holders_map(result: list, ctx: dict) -> dict:
     """十大股东 / 十大流通股东:每位股东一组证据(record_key = 报告期|名次);名字是源文本,经净化后放 value。"""
     free = bool(ctx["args"].get("free"))

@@ -18,6 +18,12 @@ function fakeLedger(initial: WRow[] = []) {
   const rows: WRow[] = initial.map((r) => ({ ...r }));
   let n = 0;
   const original = { ledger: backend.ledger, save: backend.ledgerSave, del: backend.ledgerDelete, fetch: backend.fetch };
+  const originalWatchAction = backend.watchWorkspaceAction;
+  backend.watchWorkspaceAction = async (body) => {
+    const row = rows.find((r) => r.id === body.id);
+    if (body.action === "fill_name" && row && !row.name && typeof body.name === "string") row.name = body.name;
+    return { groups: [], rows: [] };
+  };
   const asRecord = (r: WRow) => ({
     id: r.id, kind: "watch", created_at: AT, updated_at: AT, symbol: r.symbol,
     ...(r.name !== undefined ? { name: r.name } : {}), ...(r.tag !== undefined ? { tag: r.tag } : {}), ...(r.note !== undefined ? { note: r.note } : {}),
@@ -45,7 +51,7 @@ function fakeLedger(initial: WRow[] = []) {
     if (i >= 0) rows.splice(i, 1);
     return { removed: true } as never;
   };
-  return { rows, restore: () => Object.assign(backend, original) };
+  return { rows, restore: () => Object.assign(backend, { ledger: original.ledger, ledgerSave: original.save, ledgerDelete: original.del, fetch: original.fetch, watchWorkspaceAction: originalWatchAction }) };
 }
 
 /** tx_quotes_batch 的信封:record_key + security_name(与编排器 abnormal.test.ts 的假端点同一形状) */

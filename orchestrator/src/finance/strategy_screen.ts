@@ -10,7 +10,7 @@
  * 口径(写进结果的 calibers,逐行显示):
  * - 地区是代理口径:主营构成「按地区」的收入占比最高区域映射三大区域(注册地没有 A 股端点);
  *   只给大区名时按 华北≈京津冀、华东≈长三角、华南≈珠三角 的宽口径映射。
- * - 实控人性质是代理口径:十大流通股东第一名的股东性质(东财原文),解析不出国有 / 自然人就记缺数据。
+ * - 实控人门槛读取披露的实际控制人名单，仅对有证据的主体判定性质。
  * - 流动性用当天成交额(盘中会变);日均成交额没有现成的批量端点。
  * - 非标审计、资金占用、违规担保、妖股高位放量没有数据源:进季度复核清单人工核对,不进硬门槛。
  * - 改革 / 市值管理催化缺少数据源，默认权重为零，原策略配置保留。
@@ -48,7 +48,7 @@ export interface StrategyGates {
   regions: string[];
   /** 排除 ST / *ST / 退市整理 */
   exclude_st: boolean;
-  /** 实控人性质(第一大自然股东性质代理):国有 → 满足,自然人 → 不满足,解析不出 → 缺数据 */
+  /** 是否要求已核验的实际控制人为国资。 */
   controller_state: boolean;
 }
 
@@ -126,7 +126,7 @@ export function parseStrategyRules(raw: string | undefined): StrategyRules {
   d.gates.amount_min_yi = num(g, "amount_min_yi", "成交额下限", 0, 1000, d.gates.amount_min_yi)!;
   if (Array.isArray(g.regions)) {
     const kept = g.regions.filter((r): r is string => typeof r === "string" && (REGION_IDS as readonly string[]).includes(r));
-    if (kept.length) d.gates.regions = [...new Set(kept)];
+    if (kept.length || !g.regions.length) d.gates.regions = [...new Set(kept)];
     else if (g.regions.length) throw new ServiceError("bad_query", `区域只认:${REGION_IDS.join(" / ")}`);
   }
   d.gates.exclude_st = bool(g, "exclude_st", d.gates.exclude_st);
@@ -143,7 +143,7 @@ export function parseStrategyRules(raw: string | undefined): StrategyRules {
 
 export const CALIBERS = [
   "地区是代理口径:主营构成「按地区」的收入占比最高区域映射三大区域(注册地没有 A 股端点);只给大区名时按 华北≈京津冀、华东≈长三角、华南≈珠三角 的宽口径映射。",
-  "实控人性质是代理口径:十大流通股东第一名的股东性质(东财原文),解析不出国有 / 自然人就记缺数据,不当成不满足。",
+  "实控人依据东财 F10 的实际控制人名单和可核验的主体性质判断。名单缺失或主体性质待核实时，保留为缺数据。",
   "流动性用当天成交额(盘中会变);日均成交额没有现成的批量端点。",
   "股息率(TTM,税前)= 近 12 个月除权除息的每股现金分红 ÷ 现价;税后 = 税前 ×(1 − 假定税率);利差 = 税后股息率 − 10 年期国债收益率。",
   "分红率 = 最近分红年度的每股现金分红 ÷ 该年度基本每股收益;连续分红年数按报告期年度数,从最近一个有分红的年度往前数。",
@@ -227,8 +227,9 @@ export interface StockIndicators {
   top_region_share: number | null;
   /** 收入占比最高的区域映射到允许区域 */
   region_hit: boolean | null;
-  /** 第一大自然股东的股东性质(东财原文) */
+  /** 实际控制人名称。 */
   controller_nature: string | null;
+  controller_reference?: string;
   /** 国有 → true;自然人 / 外资 → false;解析不出 → null */
   controller_state: boolean | null;
 }
@@ -236,7 +237,7 @@ export interface StockIndicators {
 export type CheckState = "met" | "unmet" | "missing";
 
 /** need = 「要满足还差什么」的确定性反推(价格上限 / 所需每股分红 / 所需现金流等,由已取到的数算);只在有不满足时给;不是预测 */
-export interface StrategyGate { id: string; label: string; state: CheckState; shown: string; value: number | null; source: string; need?: string }
+export interface StrategyGate { id: string; label: string; state: CheckState; shown: string; value: number | null; source: string; need?: string; source_url?: string }
 export interface StrategyScore { id: ScoreDimId; label: string; weight: number; score: number | null; formula: string; shown: string }
 
 export interface StrategyRow {
@@ -293,12 +294,17 @@ export function regionClusterOf(name: string): string | null {
   return null;
 }
 
-/** 股东性质原文 → 国有 / 非国有代理判定;解析不出 = null(记缺数据,不当成不满足) */
-export function controllerStateOf(nature: string | null): boolean | null {
-  if (!nature) return null;
-  if (/国有|国资/.test(nature)) return true;
-  if (/自然人|个人|外资/.test(nature)) return false;
-  return null;
+// These filing references are usable only while the current feed still gives the same controller.
+const VERIFIED_NATURAL_CONTROLLERS: Readonly<Record<string, { name: string; url: string }>> = {
+  "000672": { name: "俞锋", url: "https://disc.static.szse.cn/disc/disk03/finalpage/2026-08-24/a12ae83b-2f18-47b0-8c79-a434aec51701.PDF#page=51" },
+  "000690": { name: "叶华能", url: "https://static.cninfo.com.cn/finalpage/2026-01-08/1224923068.PDF#page=1" },
+};
+
+export function controllerStateOf(names: readonly string[], symbol?: string): { state: boolean | null; reference?: string } {
+  const verified = symbol ? VERIFIED_NATURAL_CONTROLLERS[symbol] : undefined;
+  if (names.length === 1 && verified && names[0] === verified.name) return { state: false, reference: verified.url };
+  const government = /^(?:(?:国务院|[一-龥]{2,24}(?:省|市|区|县|自治区))(?:(?:人民)?政府)?(?:国有资产监督管理委员会|国资委)|国务院)$/;
+  return { state: names.length && names.every((name) => government.test(name)) ? true : null };
 }
 
 export const verdictOfGates = (gates: StrategyGate[]): CheckState =>
@@ -358,10 +364,10 @@ export function gatesOf(ind: StockIndicators, rules: StrategyRules): StrategyGat
         shown: ind.div_years === 0 ? "从没分过现金红利" : `连续 ${ind.div_years} 年`, value: ind.div_years, source: DIV_SRC,
         need: ind.div_years < g.div_years_min ? `还要连续分红 ${g.div_years_min - ind.div_years} 年` : undefined });
   const PAYOUT_SRC = "东财分红送转 + 新浪利润表";
-  const payoutLabel = `分红可持续:分红率 ≥ ${pct(g.payout_min * 100)}`;
+  const payoutLabel = `分红可持续:年度分红率 ≥ ${pct(g.payout_min * 100)}`;
   out.push(ind.payout === null
     ? { id: "payout", label: payoutLabel, state: "missing", shown: payoutMissShown(ind), value: null, source: PAYOUT_SRC }
-    : { id: "payout", label: payoutLabel, state: ind.payout >= g.payout_min ? "met" : "unmet", shown: pct(ind.payout * 100), value: ind.payout, source: PAYOUT_SRC,
+    : { id: "payout", label: payoutLabel, state: ind.payout >= g.payout_min ? "met" : "unmet", shown: `${pct(ind.payout * 100)}${ind.div_fy ? `（${ind.div_fy} 年度）` : ""}`, value: ind.payout, source: PAYOUT_SRC,
         need: ind.payout < g.payout_min && ind.eps_fy !== null && ind.eps_fy > 0
           ? `反推:按每股收益 ${fmt(ind.eps_fy)} 元,每股分红要到 ≥ ${fmt(g.payout_min * ind.eps_fy)} 元` : undefined });
   const CFO_SRC = "新浪财报三表(现金流 / 利润)";
@@ -371,7 +377,9 @@ export function gatesOf(ind: StockIndicators, rules: StrategyRules): StrategyGat
     : { id: "cfo_years", label: cfoYearsLabel, state: ind.cfo_years >= g.cfo_years_min ? "met" : "unmet", shown: `${ind.cfo_years} / ${g.cfo_years_min} 年为正`, value: ind.cfo_years, source: CFO_SRC,
         need: ind.cfo_years < g.cfo_years_min ? `还要 ${g.cfo_years_min - ind.cfo_years} 个年报期经营现金流为正` : undefined });
   const cfoNpLabel = `现金流:经营现金流 / 净利润 ≥ ${fmt(g.cfo_np_min)}`;
-  out.push(ind.cfo_np === null
+  out.push(ind.np_latest !== null && ind.np_latest <= 0
+    ? { id: "cfo_np", label: cfoNpLabel, state: "unmet", shown: "最近年度归母净利润非正，现金流与盈利的比值不适用", value: null, source: CFO_SRC }
+    : ind.cfo_np === null
     ? { id: "cfo_np", label: cfoNpLabel, state: "missing", shown: "最近年度净利润或经营现金流没取到", value: null, source: CFO_SRC }
     : { id: "cfo_np", label: cfoNpLabel, state: ind.cfo_np >= g.cfo_np_min ? "met" : "unmet", shown: `${fmt(ind.cfo_np)}(最近年度)`, value: ind.cfo_np, source: CFO_SRC,
         need: ind.cfo_np < g.cfo_np_min && ind.np_latest !== null && ind.np_latest > 0
@@ -390,10 +398,11 @@ export function gatesOf(ind: StockIndicators, rules: StrategyRules): StrategyGat
           need: !ind.region_hit && ind.top_region ? `收入占比最高的是 ${ind.top_region};门槛要收入集中在 ${g.regions.join(" / ")}` : undefined });
   }
   if (g.controller_state) {
-    const label = "实控人性质(代理):第一大自然股东是国有";
-    out.push(ind.controller_state === null
-      ? { id: "controller", label, state: "missing", shown: ind.controller_nature ? `股东性质「${ind.controller_nature}」解析不出国有 / 自然人` : "十大流通股东没取到", value: null, source: "东财十大流通股东(股东性质)" }
-      : { id: "controller", label, state: ind.controller_state ? "met" : "unmet", shown: ind.controller_nature ? `第一大自然股东性质:${ind.controller_nature}` : "股东性质没给", value: ind.controller_state ? 1 : 0, source: "东财十大流通股东(股东性质)" });
+    const label = "实控人为国资";
+    const source = ind.controller_reference ? "东财 F10 实控人名单与公司公告" : "东财 F10 实际控制人名单";
+    out.unshift(ind.controller_state === null
+      ? { id: "controller", label, state: "missing", shown: ind.controller_nature ? `实际控制人 ${ind.controller_nature}，主体性质待核实` : "未取到可核对的实控人名单", value: null, source }
+      : { id: "controller", label, state: ind.controller_state ? "met" : "unmet", shown: `${ind.controller_nature ?? ""}（${ind.controller_state ? "国资机构" : "自然人"}）`, value: ind.controller_state ? 1 : 0, source, source_url: ind.controller_reference });
   }
   return out;
 }
@@ -496,7 +505,11 @@ export function scoresOf(ind: StockIndicators, rules: StrategyRules): StrategySc
 
   out.push(mkScore("reform", w.reform, null, `${w.reform} 分(国企改革成分 / 回购增持 / 整合预期)`, `缺:没有数据源,这一轮不计分`));
 
-  if (ind.region_hit === null || ind.amount_yi === null) out.push(mkScore("region_liquidity", w.region_liquidity, null, `区域命中 ${w.region_liquidity / 2} 分 + 成交额半分`, "缺:主营构成(按地区)或行情没取到"));
+  if (!g.regions.length) {
+    const score = ind.amount_yi === null ? null : w.region_liquidity * clamp01(ind.amount_yi / 2);
+    out.push({ ...mkScore("region_liquidity", w.region_liquidity, score, `${w.region_liquidity} × min(成交额亿元 / 2, 1)`,
+      score === null ? "缺:成交额没取到" : `${fmt(score, 1)} 分`), label: "流动性" });
+  } else if (ind.region_hit === null || ind.amount_yi === null) out.push(mkScore("region_liquidity", w.region_liquidity, null, `区域命中 ${w.region_liquidity / 2} 分 + 成交额半分`, "缺:主营构成(按地区)或行情没取到"));
   else {
     const half = w.region_liquidity / 2;
     const rPart = ind.region_hit ? half : 0;
@@ -563,7 +576,7 @@ function sinaSeries(env: unknown, field: string): Map<string, number> {
 /** 年报期(报告期以 -12-31 收尾)按新到旧 */
 const annualPeriods = (series: Map<string, number>) => [...series.keys()].filter((p) => p.endsWith("-12-31")).sort().reverse();
 
-interface DivRow { dps10: number; exdate: string; fy: string }
+interface DivRow { dps10: number; exdate: string; fy: string | null }
 
 /** 东财分红送转:每 10 股派现(元)→ 行;报告期年度从 note 的「报告期=」取;dividend_record_count=0 = 真没分过红 */
 function dividendRowsOf(env: unknown): DivRow[] | null {
@@ -574,7 +587,7 @@ function dividendRowsOf(env: unknown): DivRow[] | null {
     const v = numOf(e.value);
     const ex = String(e.period ?? "");
     if (v === null || !ex) continue;
-    const fy = /报告期=(\d{4})/.exec(String(e.note ?? ""))?.[1] ?? ex.slice(0, 4);
+    const fy = /报告期=(\d{4})/.exec(String(e.note ?? ""))?.[1] ?? null;
     rows.push({ dps10: v, exdate: ex.slice(0, 10), fy });
   }
   return rows;
@@ -592,6 +605,7 @@ function dpsTtmOf(rows: DivRow[] | null, now: Date): number | null {
 /** 连续分红年数:从最近一个有现金分红的报告期年度往前数;没取到 = null;从没分红 = 0 */
 function divYearsOf(rows: DivRow[] | null): number | null {
   if (rows === null) return null;
+  if (rows.some((row) => !row.fy)) return null;
   const years = new Set(rows.map((r) => Number(r.fy)).filter((y) => Number.isFinite(y) && y > 1990));
   if (!years.size) return 0;
   const max = Math.max(...years);
@@ -615,16 +629,9 @@ function regionRowsOf(env: unknown): { name: string; share: number }[] | null {
   return out.length ? out.sort((a, b) => b.share - a.share) : [];
 }
 
-/** 十大流通股东第一名(最新期)的股东性质:写在证据 note 的「股东性质=…」里 */
-function holderNatureOf(env: unknown): string | null {
-  if (envFailed(env)) return null;
-  let best: { period: string; note: string } | null = null;
-  for (const r of rowsOf(env)) {
-    if (!/\|01$/.test(r.key) || !r.f.top10_free_holder_name) continue;
-    const period = r.key.slice(0, r.key.lastIndexOf("|"));
-    if (!best || period > best.period) best = { period, note: r.note };
-  }
-  return /股东性质=([^;]+)/.exec(best?.note ?? "")?.[1]?.trim() ?? null;
+function controllerNamesOf(env: unknown): string[] {
+  if (envFailed(env)) return [];
+  return [...new Set(evidencesOf(env).flatMap((ev) => ev.field === "actual_controller_name" && typeof ev.value === "string" && ev.value.trim() ? [ev.value.trim()] : []))];
 }
 
 function bond10yOf(env: unknown): { bond_10y: number | null; as_of: string | null } {
@@ -637,12 +644,12 @@ function bond10yOf(env: unknown): { bond_10y: number | null; as_of: string | nul
 // ────────────────────────── 深筛(每只 6 个端点) ──────────────────────────
 
 const DEEP_ENDPOINTS = [
+  { ep: "em_actual_controllers", label: "实际控制人", args: {} },
   { ep: "em_dividend_history", label: "分红送转", args: { page_size: 60 } },
   { ep: "sina_cashflow", label: "现金流量表", args: { num: 12 } },
   { ep: "sina_income_statement", label: "利润表", args: { num: 12 } },
   { ep: "sina_balance_sheet", label: "资产负债表", args: { num: 4 } },
   { ep: "em_main_business", label: "主营构成", args: { periods: 1 } },
-  { ep: "em_top10_free_holders", label: "十大流通股东", args: { free: true, periods: 1 } },
 ] as const;
 
 export interface DeepBundle { envs: Record<string, unknown>; fails: string[] }
@@ -667,12 +674,13 @@ async function deepFetchOnce(ctx: ServiceContext, ep: string, args: Record<strin
 }
 
 /** 失败(抛错或信封 failed)的端点重试一次;两次都失败才记进 fails,信封本身保留给下游按缺数据处理 */
-async function deepDiveOne(ctx: ServiceContext, sym: string, signal: AbortSignal, consistency: { mode: "fresh" } | undefined): Promise<DeepBundle> {
+async function deepDiveOne(ctx: ServiceContext, sym: string, signal: AbortSignal, consistency: { mode: "fresh" } | undefined, gates: StrategyGates): Promise<DeepBundle> {
   const envs: Record<string, unknown> = {};
   const fails: string[] = [];
   const why = (p: { env?: unknown; err?: string }): string | null =>
     p.err ?? (p.env !== undefined && envFailed(p.env) ? failedNote(p.env) || "没取到" : null);
   for (const d of DEEP_ENDPOINTS) {
+    if ((!gates.regions.length && d.ep === "em_main_business") || (!gates.controller_state && d.ep === "em_actual_controllers")) continue;
     let pick = await deepFetchOnce(ctx, d.ep, { ...d.args }, sym, consistency, signal);
     if (why(pick)) {
       await sleepMs(DEEP_RETRY_DELAY_MS, signal);
@@ -687,7 +695,7 @@ async function deepDiveOne(ctx: ServiceContext, sym: string, signal: AbortSignal
 }
 
 /** 深筛信封 → 指标(缺的端点 → 对应指标 null) */
-export function deepIndicatorsOf(bundle: DeepBundle, rules: StrategyRules, now: Date): Partial<StockIndicators> & { regions: { name: string; share: number }[] | null } {
+export function deepIndicatorsOf(bundle: DeepBundle, rules: StrategyRules, now: Date, symbol?: string): Partial<StockIndicators> & { regions: { name: string; share: number }[] | null } {
   const g = rules.gates;
   const divRows = dividendRowsOf(bundle.envs.em_dividend_history);
   const dps = dpsTtmOf(divRows, now);
@@ -697,24 +705,31 @@ export function deepIndicatorsOf(bundle: DeepBundle, rules: StrategyRules, now: 
   const epsSeries = sinaSeries(bundle.envs.sina_income_statement, "eps_basic");
   const cfoAnnual = annualPeriods(cfoSeries);
   const npAnnual = annualPeriods(npSeries);
-  // 分红率:最近分红年度(或最近年报期)的每股分红 ÷ 该年度基本每股收益
-  const divFy = divRows?.length ? String(Math.max(...divRows.map((r) => Number(r.fy) || 0))) : null;
-  const fyPeriod = divFy ? `${divFy}-12-31` : npAnnual[0] ?? null;
+  // Use the latest annual statement. Interim dividends still enter TTM by ex-date.
+  const fyPeriod = annualPeriods(new Map([...npSeries, ...epsSeries]))[0] ?? null;
+  const divFy = fyPeriod?.slice(0, 4) ?? null;
   const eps = fyPeriod ? epsSeries.get(fyPeriod) ?? null : null;
-  const dpsFy = divRows && divFy ? divRows.filter((r) => r.fy === divFy).reduce((acc, r) => acc + r.dps10, 0) / 10 : divRows ? 0 : null;
+  const ambiguousFy = divRows?.some((r) => !r.fy && divFy !== null && r.exdate >= `${divFy}-01-01`);
+  const dpsFy = divRows && divFy && !ambiguousFy
+    ? divRows.filter((r) => r.fy === divFy && r.exdate <= dayOf(now)).reduce((acc, r) => acc + r.dps10, 0) / 10
+    : null;
   const payout = dpsFy !== null && eps !== null && eps > 0 ? dpsFy / eps : null;
   // 现金流:近 N 个年报期为正的年数;现金流 / 净利润用最近年报期
   const needYears = Math.max(1, g.cfo_years_min);
-  const cfoYears = cfoAnnual.length >= needYears ? cfoAnnual.slice(0, needYears).filter((p) => (cfoSeries.get(p) ?? 0) > 0).length : null;
-  const latestCfoPeriod = npAnnual[0] ?? cfoAnnual[0] ?? null;
+  const latestCfoPeriod = [npAnnual[0], cfoAnnual[0]].filter((p): p is string => !!p).sort().at(-1);
+  const expectedCfoPeriods = latestCfoPeriod
+    ? Array.from({ length: needYears }, (_, i) => `${Number(latestCfoPeriod.slice(0, 4)) - i}-12-31`)
+    : [];
+  const cfoYears = expectedCfoPeriods.length && expectedCfoPeriods.every((p) => cfoSeries.has(p))
+    ? expectedCfoPeriods.filter((p) => cfoSeries.get(p)! > 0).length : null;
   const latestCfo = latestCfoPeriod ? cfoSeries.get(latestCfoPeriod) ?? null : null;
   const latestNp = latestCfoPeriod ? npSeries.get(latestCfoPeriod) ?? null : null;
-  const cfoNp = latestCfo !== null && latestNp !== null && latestNp !== 0 ? latestCfo / latestNp : null;
+  const cfoNp = latestCfo !== null && latestNp !== null && latestNp > 0 ? latestCfo / latestNp : null;
   // 季度累计口径(最近一个报告期,含中报 / 季报):只作行级参考,不进门槛
   const qPeriod = [...new Set([...cfoSeries.keys(), ...npSeries.keys()])].sort().reverse()[0] ?? null;
   const qCfo = qPeriod ? cfoSeries.get(qPeriod) ?? null : null;
   const qNp = qPeriod ? npSeries.get(qPeriod) ?? null : null;
-  const cfoNpQ = qCfo !== null && qNp !== null && qNp !== 0 ? qCfo / qNp : null;
+  const cfoNpQ = qCfo !== null && qNp !== null && qNp > 0 ? qCfo / qNp : null;
   // 负债:最近一期 总负债 ÷ 总资产
   const liab = sinaSeries(bundle.envs.sina_balance_sheet, "total_liabilities");
   const assets = sinaSeries(bundle.envs.sina_balance_sheet, "total_assets");
@@ -726,21 +741,23 @@ export function deepIndicatorsOf(bundle: DeepBundle, rules: StrategyRules, now: 
   }
   const regions = regionRowsOf(bundle.envs.em_main_business);
   const top = regions && regions.length ? regions[0]! : null;
-  const nature = holderNatureOf(bundle.envs.em_top10_free_holders);
+  const controllers = controllerNamesOf(bundle.envs.em_actual_controllers);
+  const controller = controllerStateOf(controllers, symbol);
   return {
     div_dps_ttm: dps, div_years: years, payout, cfo_years: cfoYears, cfo_np: cfoNp, debt_ratio: debtRatio,
     div_dps_fy: dpsFy, div_fy: divFy, eps_fy: eps, np_latest: latestNp, cfo_latest: latestCfo,
-    annual_periods: cfoAnnual.length, cfo_np_q: cfoNpQ, cfo_np_q_period: qPeriod,
+    annual_periods: cfoYears === null ? expectedCfoPeriods.filter((p) => cfoSeries.has(p)).length : cfoAnnual.length,
+    cfo_np_q: cfoNpQ, cfo_np_q_period: qPeriod,
     top_region: top?.name ?? null, top_region_share: top?.share ?? null,
     region_hit: top ? g.regions.includes(regionClusterOf(top.name) ?? "") : null,
-    controller_nature: nature, controller_state: controllerStateOf(nature),
+    controller_nature: controllers.join("、") || null, controller_state: controller.state, controller_reference: controller.reference,
     regions,
   };
 }
 
 // ────────────────────────── 主流程 ──────────────────────────
 
-const SOURCES_BASE = ["腾讯批量行情(价格 / 市盈率 / 市净率 / 成交额 / 简称)", "东财分红送转历史", "新浪财报三表(现金流量表 / 利润表 / 资产负债表)", "东财主营构成(按地区)", "东财十大流通股东(股东性质代理)", "中债国债收益率曲线(10 年)"];
+const SOURCES_BASE = ["腾讯批量行情(价格 / 市盈率 / 市净率 / 成交额 / 简称)", "东财分红送转历史", "新浪财报三表(现金流量表 / 利润表 / 资产负债表)", "中债国债收益率曲线(10 年)"];
 
 /** 行情层 + 深筛层 + 基准 → 一只的完整读数 */
 function indicatorsOf(m: { symbol: string; name: string }, q: QuoteRow | undefined, deep: (Partial<StockIndicators> & { regions: { name: string; share: number }[] | null }) | undefined, bond: { bond_10y: number | null }, rules: StrategyRules, now: Date): StockIndicators {
@@ -785,6 +802,7 @@ function indicatorsOf(m: { symbol: string; name: string }, q: QuoteRow | undefin
     region_hit: deep?.region_hit ?? null,
     controller_nature: deep?.controller_nature ?? null,
     controller_state: deep?.controller_state ?? null,
+    controller_reference: deep?.controller_reference,
   };
 }
 
@@ -831,7 +849,7 @@ export async function strategyScreen(ctx: ServiceContext, query: Record<string, 
   const bundles = new Map<string, DeepBundle>();
   const failTally = new Map<string, { n: number; sample: string }>();
   await pool(deepList, DEEP_CONCURRENCY, async (sym) => {
-    const b = await deepDiveOne(ctx, sym, signal, consistency);
+    const b = await deepDiveOne(ctx, sym, signal, consistency, rules.gates);
     bundles.set(sym, b);
     for (const f of b.fails) {
       const label = f.slice(0, f.indexOf(":"));
@@ -847,7 +865,7 @@ export async function strategyScreen(ctx: ServiceContext, query: Record<string, 
   // ── 逐只:门槛 + 打分 + 排序 ──
   const rows: StrategyRow[] = tier1.map(({ m, q }) => {
     const deep = bundles.get(m.symbol);
-    const ind = indicatorsOf(m, q, deep ? deepIndicatorsOf(deep, rules, now) : undefined, bond, rules, now);
+    const ind = indicatorsOf(m, q, deep ? deepIndicatorsOf(deep, rules, now, m.symbol) : undefined, bond, rules, now);
     const gates = gatesOf(ind, rules);
     const scores = scoresOf(ind, rules);
     const t = totalsOf(scores);
@@ -873,6 +891,6 @@ export async function strategyScreen(ctx: ServiceContext, query: Record<string, 
     calibers: CALIBERS, checklist: REVIEW_CHECKLIST, risks: RISKS, etf_note: ETF_NOTE, framing: FRAMING,
     generated_at: now.toISOString(),
     gaps,
-    sources: [...SOURCES_BASE, info.source],
+    sources: [...SOURCES_BASE, ...(rules.gates.regions.length ? ["东财主营构成(按地区)"] : []), ...(rules.gates.controller_state ? ["东财 F10 实际控制人名单"] : []), info.source],
   };
 }

@@ -4714,6 +4714,25 @@
       "sample": "600519"
     },
     {
+      "id": "em_actual_controllers",
+      "title": "A 股披露的实际控制人名单",
+      "layer": "6 基础数据",
+      "market": ["CN"],
+      "source": "eastmoney",
+      "compliance": "cn-public",
+      "stages": {},
+      "enabled": true,
+      "module": "eastmoney",
+      "function": "actual_controllers",
+      "symbol_kind": "cn6",
+      "symbol_param": "code",
+      "mapper": "em_actual_controllers_map",
+      "endpoint_label": "东财 F10 ShareholderResearch/PageAjax sjkzr",
+      "cache_max_age_sec": 86400,
+      "sample": "000543",
+      "notes": "只取实际控制人名单并核验证券代码，不从股东排名推断控制权。数据无报告期，仅用于当前筛选与复核。"
+    },
+    {
       "id": "em_main_business",
       "title": "主营构成(按行业 / 产品 / 地区;收入 / 占比 / 毛利率)",
       "layer": "6 基础数据",

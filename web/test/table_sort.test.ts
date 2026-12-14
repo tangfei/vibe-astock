@@ -180,7 +180,7 @@ test("页面接线：首页持仓合计是对齐的表格；首页和持仓页�
   assert.doesNotMatch(wl, /<tr[^>]*tabIndex/, "行本身不再进 Tab 顺序（里面的按钮会被读屏念两遍）");
   assert.match(wl, /onClick=\{\(e\) => \{ e\.stopPropagation\(\); remove\(c\); \}\}/, "点移除不顺带换 K 线");
   assert.match(wl, /const quotesSettled = settled !== null;/, "完整取过一次行情（成功失败都算）才定住");
-  assert.match(wl, /const current = picked && codes\.includes\(picked\) \? picked : quotesSettled \|\| !sort \? shown\[0\] \?\? null : null;/,
+  assert.match(wl, /const current = picked && visibleCodes\.includes\(picked\) \? picked : quotesSettled \|\| !sort \? shown\[0\] \?\? null : null;/,
     "默认第一行；选中的被移除了回到第一行；按行情排着时行情回来之前先不画");
   assert.ok(wl.indexOf("<KlineCard") > wl.indexOf("自选总览") && wl.indexOf("<KlineCard") < wl.indexOf("<AbnormalCard"), "K 线在自选总览下面");
   assert.match(wl, /<KlineCard symbol=\{normalizeMarketSymbol\(current\) \?\? current\}/);

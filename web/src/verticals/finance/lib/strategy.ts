@@ -31,7 +31,7 @@ export interface StrategyScoring { weights: Record<ScoreDimId, number>; dividend
 export interface StrategyRules { gates: StrategyGates; scoring: StrategyScoring; top_n: number; deep_cap: number }
 
 /** need = 门槛「要满足还差什么」的确定性反推(后端 strategy_screen.ts 同构);可选 —— 旧结果里没有 */
-export interface StrategyGate { id: string; label: string; state: CheckState; shown: string; value: number | null; source: string; need?: string }
+export interface StrategyGate { id: string; label: string; state: CheckState; shown: string; value: number | null; source: string; need?: string; source_url?: string }
 export interface StrategyScore { id: ScoreDimId; label: string; weight: number; score: number | null; formula: string; shown: string }
 
 export interface StockIndicators {
@@ -190,7 +190,6 @@ export function formError(f: StrategyForm): string {
     if (f.weights[d.id]?.trim() === "" || !Number.isFinite(v) || v < 0 || v > 100) return `${d.label}的权重要在 0–100 之间`;
   }
   if (DIMS.every((d) => Number(f.weights[d.id]) === 0)) return "打分权重不能全是 0";
-  if (!f.regions.length) return "区域至少勾一个";
   return "";
 }
 
@@ -209,7 +208,7 @@ export function parseStoredForm(raw: string | null): StrategyForm {
     if (typeof v.controller_state === "boolean") out.controller_state = v.controller_state;
     if (Array.isArray(v.regions)) {
       const kept = v.regions.filter((x): x is string => typeof x === "string" && (REGIONS as readonly string[]).includes(x));
-      if (kept.length) out.regions = [...new Set(kept)];
+      if (kept.length || !v.regions.length) out.regions = [...new Set(kept)];
     }
     if (v.weights && typeof v.weights === "object") {
       for (const d of DIMS) {
@@ -287,7 +286,7 @@ export function rulesToForm(rules: StrategyRules, base: StrategyForm = defaultFo
     cfo_years_min: numText(rules.gates.cfo_years_min),
     cfo_np_min: numText(rules.gates.cfo_np_min),
     amount_min_yi: numText(rules.gates.amount_min_yi),
-    regions: rules.gates.regions.length ? [...rules.gates.regions] : [...d.regions],
+    regions: [...rules.gates.regions],
     exclude_st: rules.gates.exclude_st,
     controller_state: rules.gates.controller_state,
     weights: Object.fromEntries(DIMS.map((x) => [x.id, numText(rules.scoring.weights[x.id])])) as Record<ScoreDimId, string>,

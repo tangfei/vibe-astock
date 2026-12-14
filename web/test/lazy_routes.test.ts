@@ -5,7 +5,7 @@ import test from "node:test";
 test("保留全部路由，但非首屏业务按需加载并保留加载/错误反馈", () => {
   const source = readFileSync(new URL("../src/verticals/finance/router.tsx", import.meta.url), "utf8");
   const paths = [...source.matchAll(/path: "([^"]+)"/g)].map(m => m[1]);
-  assert.deepEqual(paths, ["/", "/watch", "/watch/intraday", "/watch/map", "/watch/:tab", "/shortline", "/shortline/:tab", "/journal", "/journal/:tab", "/daily-review", "/intel", "/intel/:tab", "/signals", "/signals/:tab", "/sectors", "/sectors/:key", "/candidates", "/strategy-screen", "/quant", "/quant/:tab", "/tpo", "/my-stocks", "/calendar", "/backtest", "/research", "/debate", "/my-reports", "/notes", "/shared", "/users", "/inbox", "/settings",
+  assert.deepEqual(paths, ["/", "/watch", "/watch/intraday", "/watch/map", "/watch/ai-research", "/watch/:tab", "/shortline", "/shortline/:tab", "/journal", "/journal/:tab", "/daily-review", "/intel", "/intel/:tab", "/signals", "/signals/:tab", "/sectors", "/sectors/:key", "/candidates", "/strategy-screen", "/quant", "/quant/:tab", "/tpo", "/my-stocks", "/calendar", "/backtest", "/research", "/debate", "/my-reports", "/notes", "/shared", "/users", "/inbox", "/settings",
     "/stock-data", "/watchlist", "/portfolio"]);
   // 23 → 24:盯盘的分页条多了资金流向 / 市场云图,走一条 /watch/:tab(和 /shortline/:tab 同款)。
   // 24 → 26:量化研究(2026-12-11)进研究工具组,两个分页(拥挤与趋同 / 资金与杠杆动向)走 /quant + /quant/:tab,同款分页约定。
@@ -15,7 +15,7 @@ test("保留全部路由，但非首屏业务按需加载并保留加载/错误�
   // lazyRoute(core/lib/lazy-route)只是给动态 import 包了「摔一次自动重载」的恢复层,懒加载本身没变。
   // 🔴 不写成 /quant/crowding、/quant/flows 两条静态地址:静态路由要么在侧栏里、要么是明示的旧地址跳转,
   // 否则 orchestrator/test/ui_boundary.test.ts 判它「有路由没导航(永远点不到)」;进侧栏就要连 README 栏目表和首页目录一起改。
-  assert.equal((source.match(/lazy: \(\) => lazyRoute\(/g) ?? []).length, 30);
+  assert.equal((source.match(/lazy: \(\) => lazyRoute\(/g) ?? []).length, 31);
   // 盯盘三条地址(实时动态 / 竞价与盘中 / 分页 :tab 里的 flow)共用 Watch 一个页组件,分页由 pathname 推导;
   // 市场云图 2026-12-12 起单独一页(MarketMapPage),不再挂 Watch 下
   assert.equal((source.match(/Component: \(await import\("@\/pages\/Watch"\)\)\.Watch/g) ?? []).length, 3);

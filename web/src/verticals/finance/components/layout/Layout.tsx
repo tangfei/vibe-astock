@@ -384,7 +384,7 @@ export function Layout() {
             </div>
           </main>
         </div>
-        <div inert={mobile && mobileOpen}>{pathname !== "/" && <FinanceAiDock />}</div>
+        <div inert={mobile && mobileOpen}>{pathname !== "/" && pathname !== "/watch/ai-research" && <FinanceAiDock />}</div>
       </div>
     </AiPageProvider>
   );

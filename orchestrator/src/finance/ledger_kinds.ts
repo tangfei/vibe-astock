@@ -233,9 +233,16 @@ export const FINANCE_LEDGER_KINDS: Record<string, LedgerKindDef> = {
       name: TEXT(40),
       /** 用户自己的分组名(想按什么分就按什么分,产品不给固定选项) */
       tag: TEXT(40),
+      group_id: TEXT(80),
       note: TEXT(1000),
     },
     required: ["symbol"],
+  },
+
+  watch_group: {
+    label: "自选分组",
+    properties: { name: NONEMPTY(40) },
+    required: ["name"],
   },
 
   /**

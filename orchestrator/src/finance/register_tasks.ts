@@ -12,6 +12,7 @@ import { FinanceDeepTargetResolver } from "./deep_target.ts";
 import { registerSchedule } from "../notify.ts";
 import { FINANCE_SCHEDULE } from "./schedule.ts";
 import { registerView } from "../views.ts";
+import { watchWorkspace, watchWorkspaceAct } from "./watch_workspace.ts";
 import { eventCalendar } from "./events.ts";
 import { verdictReview } from "./verdicts.ts";
 import { candidatePool } from "./candidates.ts";
@@ -34,6 +35,7 @@ registerSchedule(FINANCE_SCHEDULE);
 registerView({ id: "calendar", label: "事件日历", run: eventCalendar });
 registerView({ id: "verdicts", label: "判据回看", run: verdictReview });
 registerView({ id: "candidates", label: "候选池", run: candidatePool });
+registerView({ id: "watch_workspace", label: "自选分组", run: watchWorkspace, act: watchWorkspaceAct, bodyMax: 4096 });
 // 策略筛选多一个写动作:把粘进来的策略文档交给当前接入的 AI 提取成规则 JSON(body 上限按 20 万字符的文档放宽)
 registerView({ id: "strategy_screen", label: "策略筛选", run: strategyScreen, act: extractRulesAct, bodyMax: STRATEGY_IMPORT_BODY_MAX });
 registerView({ id: "index_contrib", label: "指数贡献与失真", run: indexContrib });

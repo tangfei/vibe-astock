@@ -27,6 +27,7 @@ export const router = createBrowserRouter([
       // 市场云图进侧栏(2026-12-12 Simon:盯盘模块下单独一条菜单链接)⇒ 静态路由,
       // 不再走 /watch/:tab 的分页;README 栏目表与首页目录跟着登记。
       { path: "/watch/map", lazy: () => lazyRoute(async () => ({ Component: (await import("@/pages/MarketMap")).MarketMapPage })), },
+      { path: "/watch/ai-research", lazy: () => lazyRoute(async () => ({ Component: (await import("@/pages/AiResearch")).AiResearch })), },
       { path: "/watch/:tab", lazy: () => lazyRoute(async () => ({ Component: (await import("@/pages/Watch")).Watch })), },
       { path: "/shortline", lazy: () => lazyRoute(async () => ({ Component: (await import("@/pages/Shortline")).Shortline })), },
       { path: "/shortline/:tab", lazy: () => lazyRoute(async () => ({ Component: (await import("@/pages/Shortline")).Shortline })), },

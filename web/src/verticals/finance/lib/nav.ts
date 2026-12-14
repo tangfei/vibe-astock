@@ -45,6 +45,7 @@ export const NAV_SECTIONS: NavSection[] = [
     { to: "/watch", label: "实时动态", icon: "Zap" },
     { to: "/watch/intraday", label: "竞价与盘中", icon: "Gavel" },
     { to: "/watch/map", label: "市场云图", icon: "LayoutGrid" },
+    { to: "/watch/ai-research", label: "AI 研究", icon: "Bot" },
   ] },
   { label: "复盘", icon: "Flame", pages: [
     { to: "/shortline", label: "情绪复盘", icon: "Flame" },
