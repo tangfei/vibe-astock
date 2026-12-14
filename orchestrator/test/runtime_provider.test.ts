@@ -160,6 +160,12 @@ test("远程访问模式:页面填的模型地址只收 https 公网域名;IP(�
   // 页面不传地址时用模板自己的地址(部署者放的模板可以指向本机):不归这条管
   const tplOwn = resolveRuntimeProvider(REPO, DATA, { provider: "local-gw", apiKey: "k" }, REMOTE);
   assert.equal(tplOwn.runtime === "api" && tplOwn.api.baseURL, "http://127.0.0.1:11434/v1");
+  // 页面把模板自己声明的地址原样带回来(存下来的配置常这样) = 地址没换:按模板地址走,不当页面填的拒
+  const tplOwnSent = resolveRuntimeProvider(REPO, DATA, { provider: "local-gw", apiKey: "k", baseURL: "http://127.0.0.1:11434/v1/" }, REMOTE);
+  assert.equal(tplOwnSent.runtime === "api" && tplOwnSent.api.baseURL, "http://127.0.0.1:11434/v1", "模板自己的地址带斜杠差异也算同一处");
+  // 但换了一个回环地址就是页面填的:照旧过闸
+  assert.equal(code(() => resolveRuntimeProvider(REPO, DATA, { provider: "local-gw", apiKey: "k", baseURL: "http://127.0.0.1:9999/v1" }, REMOTE)),
+    "remote_base_url_forbidden", "与模板自己不同的回环地址仍是页面填的地址");
   assert.equal(resolveRuntimeProvider(REPO, DATA, { provider: "cli-codex" }, REMOTE).runtime, "local-agent");
   // 后台默认不带页面地址,也不受限
   const DEF = dataRoot({ "local-gw": tpl("local-gw", { base_url: "http://127.0.0.1:11434/v1" }) }, { provider: { profile: "local-gw" } });

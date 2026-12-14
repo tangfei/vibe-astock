@@ -101,6 +101,18 @@ export function remotePageBaseUrlError(value: string): string | null {
   return "远程访问模式下，页面里填的模型地址只能是 https 公网域名（不能是 IP 地址、localhost 或内网名字）";
 }
 
+/** 地址比较忽略结尾斜杠:模板写 /v1,页面粘成 /v1/ 是同一处 */
+const sameBaseUrl = (a: string, b: string): boolean => a.replace(/\/+$/, "") === b.replace(/\/+$/, "");
+
+/** 模板 `id` 自己声明的 base_url(null = 没有这份模板 / 读不动 / 模板不给地址) */
+function templateOwnBaseUrl(repoRoot: string, dataRoot: string, id: string): string | null {
+  if (!id || isCliProvider(id) || renamedProviderHint(id) || !PROVIDER_ID_RE.test(id)) return null;
+  if (!templateIds(repoRoot, dataRoot).includes(id)) return null;
+  try {
+    return loadProviderProfile(repoRoot, dataRoot, id).profile.base_url ?? null;
+  } catch { return null; }
+}
+
 /** 自填端点用的固定 env 变量名 —— 只存在于内存里的这一份 env */
 export const RUNTIME_KEY_VAR = "VRA_RUNTIME_API_KEY";
 
@@ -140,7 +152,12 @@ export function resolveRuntimeProvider(
   const model = String(llm.model ?? "").trim();
   // 远程访问模式:页面里填的地址由拿到分享链接的人决定 —— 不许借后台去连这台机器自己或任何 IP 上的服务
   // (内网、云元数据)。只管页面传来的 baseURL;后台默认与模板自带的地址不经过这里。
-  if (base && baseEnv.VRA_REMOTE === "1") {
+  // 例外:页面给的地址与模板自己声明的 base_url **相同** = 地址没换 —— 那个地址是服务器写在自己
+  // 模板里的,不是页面操作者选的,按模板地址走、不过闸。少了这条例外,带着模板地址存下来的配置
+  // (本机网关一类)在远程模式里会被当成页面填的地址拒掉,对话和研究全断。
+  const ownBase = templateOwnBaseUrl(repoRoot, dataRoot, id);
+  const baseIsTemplateOwn = ownBase !== null && base !== "" && sameBaseUrl(base, ownBase);
+  if (base && !baseIsTemplateOwn && baseEnv.VRA_REMOTE === "1") {
     const why = remotePageBaseUrlError(base);
     if (why) throw new RuntimeProviderError("remote_base_url_forbidden", why);
   }
@@ -154,8 +171,9 @@ export function resolveRuntimeProvider(
     if (!key) throw new RuntimeProviderError("missing_key", `${id} 需要 API key`);
     let profile;
     try {
-      // baseURL 允许覆盖(私有网关 / 填占位符),交给 loadProviderProfile 在**校验之前**替换
-      profile = loadProviderProfile(repoRoot, dataRoot, id, base ? assertHttp(base) : undefined).profile;
+      // baseURL 允许覆盖(私有网关 / 填占位符),交给 loadProviderProfile 在**校验之前**替换;
+      // 与模板自己声明相同的地址不算覆盖,走模板那份
+      profile = loadProviderProfile(repoRoot, dataRoot, id, base && !baseIsTemplateOwn ? assertHttp(base) : undefined).profile;
     } catch (e) {
       if (e instanceof RuntimeProviderError) throw e;
       const raw = e instanceof Error ? e.message : String(e);
