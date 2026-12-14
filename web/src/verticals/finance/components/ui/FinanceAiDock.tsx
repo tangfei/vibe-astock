@@ -84,8 +84,8 @@ function readHomeDraft() {
   catch { return ""; }
 }
 
-/** 首页里的主对话区：打开产品就能聊，不需要先找侧栏或浮动按钮。 */
-export function FinanceHomeAgent({ dedicated = false }: { dedicated?: boolean } = {}) {
+/** 独立研究页接续此前主对话的会话历史。 */
+export function FinanceResearchAgent() {
   const runtime = useAiRuntime();
   const configured = runtime.status === "ok";
   const chat = useAiChat("home-agent", sendTurn);
@@ -129,7 +129,7 @@ export function FinanceHomeAgent({ dedicated = false }: { dedicated?: boolean } 
       data-home-agent
       ref={surface}
       className={cn("ai-surface flex min-h-[390px] flex-col overflow-hidden",
-        full ? "h-dvh max-h-none rounded-none bg-background" : dedicated || expanded ? "h-[calc(100dvh-9rem)]" : "h-[540px] max-h-[calc(100dvh-7rem)] sm:h-[480px]")}
+        full ? "h-dvh max-h-none rounded-none bg-background" : expanded ? "h-[calc(100dvh-2rem)]" : "h-[calc(100dvh-9rem)]")}
     >
       <div className="ai-surface-header flex items-center justify-between gap-3 border-b border-border/60 px-4 py-3 sm:px-5">
         <div className="flex min-w-0 items-center gap-2.5">

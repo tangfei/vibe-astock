@@ -38,7 +38,7 @@ test("首页保留工作流入口，聊天已开放实际联网与取数能力",
     assert.ok(navPageOf(path), `${feature.to} 在侧栏里找不到所属栏目`);
   }
   const home = readFileSync(new URL("../src/verticals/finance/pages/Home.tsx", import.meta.url), "utf8");
-  assert.ok(home.indexOf("<FinanceHomeAgent") < home.indexOf("<section"));
+  assert.doesNotMatch(home, /<Finance(?:Home|Research)Agent/);
   assert.match(home, /HOME_FEATURE_GROUPS\.map/);
   assert.match(home, /data-feature-grid[^>]*sm:grid-cols-2[^>]*lg:grid-cols-3[^>]*xl:grid-cols-6/, "分类大框须横向并排，不能一类占整行");
   assert.match(home, /data-feature-category[^>]*border-primary\/20/, "每个分类与其入口共用独立大框");

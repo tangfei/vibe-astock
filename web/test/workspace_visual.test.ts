@@ -109,8 +109,8 @@ test("左上角使用官网凤凰原始矢量图，不增加外部请求或品�
   assert.match(logo, /fill="currentColor"/);
   assert.doesNotMatch(logo, /<image|<script|<foreignObject|href=|fetch\(/);
 });
-test("首页以 Agent 为首屏，不自动取数或启动任务", () => {
+test("首页通过快捷入口打开研究页", () => {
   const home = read("verticals/finance/pages/Home.tsx");
   assert.doesNotMatch(home, /backend\.fetch|backend\.research/);
-  assert.match(home, /<FinanceHomeAgent/);
+  assert.doesNotMatch(home, /<Finance(?:Home|Research)Agent/);
 });

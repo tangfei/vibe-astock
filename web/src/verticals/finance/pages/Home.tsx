@@ -1,20 +1,17 @@
 import { Link } from "react-router-dom";
 import { ArrowUpRight } from "lucide-react";
-import { FinanceHomeAgent } from "@/components/ui/FinanceAiDock";
 import { HomeDashboard } from "@/components/HomeDashboard";
 import { HOME_FEATURE_GROUPS } from "@/lib/homeFeatures";
 import { PRODUCT_NAME } from "@/lib/brand";
 
 /**
- * 首页：指数 → 我的自选 / 我的持仓 → 对话 → 各栏目入口。
- * 先看自己的股票怎么样，再问问题（Simon 2026-10-09 定）。首页自己就是对话，不显示「问 Agent」浮窗，也不登记页面上下文。
+ * 首页保留市场概览、个人自选与持仓和各栏目快捷入口。
  */
 export function Home() {
   return (
     <div>
       <h1 className="sr-only">{PRODUCT_NAME} 研究工作台</h1>
       <HomeDashboard />
-      <FinanceHomeAgent />
       <section id="home-features" className="mt-5" aria-labelledby="feature-heading">
         <div className="mb-3 flex items-end justify-between gap-4">
           <div><p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-primary">Workbench</p><h2 id="feature-heading" className="mt-1 text-lg font-bold">研究工具，一站直达</h2></div>

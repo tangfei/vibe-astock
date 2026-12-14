@@ -132,7 +132,7 @@ test("根路径是极简功能首页,首屏可直接与 Agent 交流", () => {
   const ai = NAV_SECTIONS.find((s) => s.pages.some((p) => p.to === "/settings"));
   assert.equal(ai?.label, "系统配置");
   assert.equal(ai?.pinned, true);
-  assert.match(homeSrc, /<FinanceHomeAgent\s*\/>/);
+  assert.doesNotMatch(homeSrc, /<Finance(?:Home|Research)Agent/);
   // M23 首屏改为聊天与快捷接入，状态在侧栏显示；不强制跳离首页。
   const featuresSrc = fs.readFileSync(path.join(FINANCE, "lib", "homeFeatures.ts"), "utf8");
   assert.match(homeSrc, /<h1\b[^>]*>\{PRODUCT_NAME\} 研究工作台<\/h1>/);
@@ -191,13 +191,13 @@ test("首页 Agent 是可发送的真实对话区,不是装饰输入框", () => 
   const layoutSrc = fs.readFileSync(path.join(FINANCE, "components", "layout", "Layout.tsx"), "utf8");
   const llmSrc = fs.readFileSync(path.join(FINANCE, "lib", "llm.ts"), "utf8");
 
-  assert.match(homeSrc, /<FinanceHomeAgent\s*\/>/,
+  assert.match(fs.readFileSync(path.join(FINANCE, "pages", "AiResearch.tsx"), "utf8"), /<FinanceResearchAgent\s*\/>/,
     "首页对话可用性必须读取全局 AI 运行状态，不能另开一套后端回落判定");
   const homeAgent = dockSrc.slice(
-    dockSrc.indexOf("export function FinanceHomeAgent"),
+    dockSrc.indexOf("export function FinanceResearchAgent"),
     dockSrc.indexOf("export function FinanceAiConsole"),
   );
-  assert.match(homeAgent, /FinanceHomeAgent\(/);
+  assert.match(homeAgent, /FinanceResearchAgent\(/);
   assert.match(homeAgent, /const configured = runtime\.status === "ok"/);
   assert.match(homeAgent, /useAiChat\("home-agent",\s*sendTurn\)/);
   assert.match(homeAgent, /!configured[\s\S]*<AiMessages[\s\S]*<AiComposer/);
