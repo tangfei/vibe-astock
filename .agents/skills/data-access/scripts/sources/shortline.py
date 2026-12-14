@@ -69,7 +69,10 @@ _FUYAO_CAL_DOWN = False                              # 进程级负缓存:扶摇
 
 
 def _fuyao_days() -> Optional[list[str]]:
-    """同花顺金融数据 API 交易日历(固定窗口 [今日−1 年, 今日],升序 yyyyMMdd)。
+    """同花顺金融数据 API 交易日历(固定窗口 [今日−1 年, 今日],升序 YYYY-MM-DD)。
+    🔴 API 回的是 yyyyMMdd,进 `_MONTHS` 前必须归一成 ISO 带横杠——回落的深交所日历也是带横杠
+    (`_official_date` → isoformat),而 `open_days_between` 的边界是带横杠的;混格式时字符串比较
+    会把整月滤光("-" 排在数字前),spark 上实测 prev_trade_date 因此返回 None。
     没配 key / 取失败 / 窗口为空 → None,由调用方回落深交所官方日历。"""
     global _FUYAO_CAL, _FUYAO_CAL_DOWN
     if _FUYAO_CAL_DOWN or not os.environ.get("HITHINK_FINANCE_API_KEY"):
@@ -79,7 +82,8 @@ def _fuyao_days() -> Optional[list[str]]:
         return _FUYAO_CAL[1]
     try:
         from sources import hithink_fuyao as FY
-        days = sorted(str(x["date"]) for x in FY.trading_days() if str(x.get("date") or "").isdigit())
+        raw = sorted(str(x["date"]) for x in FY.trading_days() if str(x.get("date") or "").isdigit())
+        days = sorted(f"{s[:4]}-{s[4:6]}-{s[6:]}" for s in raw if len(s) == 8)
     except Exception:
         _FUYAO_CAL_DOWN = True   # 取数层是一次一用的子进程:失败在本进程内不再拖慢每次月份查询
         return None
@@ -96,7 +100,7 @@ def _fuyao_month(year: int, month: int) -> Optional[list[str]]:
     days = _fuyao_days()
     if days is None:
         return None
-    lo, hi = f"{year:04d}{month:02d}01", f"{year:04d}{month:02d}31"   # yyyyMMdd 定长,字符串比较即可
+    lo, hi = f"{year:04d}-{month:02d}-01", f"{year:04d}-{month:02d}-31"   # ISO 定长,字符串比较即可
     if hi < days[0] or lo > days[-1]:
         return None
     return [d for d in days if lo <= d <= hi]

@@ -369,11 +369,23 @@ class TestCalendarFuyao:
         monkeypatch.setenv("HITHINK_FINANCE_API_KEY", "k")
         monkeypatch.setattr(FY, "trading_days", lambda: [{"date_ms": 0, "date": d} for d in _CAL])
         monkeypatch.setattr(S, "today_sh", lambda: "2026-12-11")
-        assert S._fuyao_month(2026, 12) == ["20261210", "20261211"]
-        assert S._fuyao_month(2026, 11) == ["20261130"]
-        assert S._fuyao_month(2026, 10) == ["20261009"]
+        # API 回 yyyyMMdd,进 _MONTHS 前归一成 ISO 带横杠(与深交所回落同格式)
+        assert S._fuyao_month(2026, 12) == ["2026-12-10", "2026-12-11"]
+        assert S._fuyao_month(2026, 11) == ["2026-11-30"]
+        assert S._fuyao_month(2026, 10) == ["2026-10-09"]
         assert S._fuyao_month(2026, 1) is None   # 窗口外的月份 → 回落深交所
-        assert S._open_days_month(2026, 12) == ["20261210", "20261211"]
+        assert S._open_days_month(2026, 12) == ["2026-12-10", "2026-12-11"]
+
+    def test_prev_trade_date_and_is_trade_day_flow(self, monkeypatch):
+        # spark 实测回归:扶摇日历若不归一格式,open_days_between 的带横杠边界会把整月滤光
+        # ("-" 排在数字前),prev_trade_date → None → review_day 报「找不到最近的已收盘交易日」
+        monkeypatch.setenv("HITHINK_FINANCE_API_KEY", "k")
+        monkeypatch.setattr(FY, "trading_days", lambda: [{"date_ms": 0, "date": d} for d in _CAL])
+        monkeypatch.setattr(S, "today_sh", lambda: "2026-12-14")
+        assert S.open_days_between("2026-11-24", "2026-12-14") == ["2026-11-30", "2026-12-10", "2026-12-11"]
+        assert S.prev_trade_date("2026-12-14") == "2026-12-11"
+        assert S.is_trade_day("2026-12-11") is True
+        assert S.is_trade_day("2026-12-13") is False   # 周末不在名单里
 
     def test_no_key_uses_szse(self, monkeypatch):
         monkeypatch.delenv("HITHINK_FINANCE_API_KEY", raising=False)
@@ -381,10 +393,10 @@ class TestCalendarFuyao:
 
         def fake_cal(y: int, m: int) -> dict:
             calls.append((y, m))
-            return {"date": [f"{y}{m:02d}09"], "is_open": [True]}
+            return {"date": [f"{y}-{m:02d}-09"], "is_open": [True]}   # 深交所 _official_date → isoformat,带横杠
 
         monkeypatch.setattr(S.P, "trading_calendar", fake_cal)
-        assert S._open_days_month(2026, 12) == ["20261209"] and calls == [(2026, 12)]
+        assert S._open_days_month(2026, 12) == ["2026-12-09"] and calls == [(2026, 12)]
 
     def test_fuyao_failure_falls_back_and_is_negative_cached(self, monkeypatch):
         monkeypatch.setenv("HITHINK_FINANCE_API_KEY", "k")
@@ -393,8 +405,8 @@ class TestCalendarFuyao:
             raise RuntimeError("HTTP 502")
 
         monkeypatch.setattr(FY, "trading_days", boom)
-        monkeypatch.setattr(S.P, "trading_calendar", lambda y, m: {"date": [f"{y}{m:02d}09"], "is_open": [True]})
-        assert S._open_days_month(2026, 12) == ["20261209"]
+        monkeypatch.setattr(S.P, "trading_calendar", lambda y, m: {"date": [f"{y}-{m:02d}-09"], "is_open": [True]})
+        assert S._open_days_month(2026, 12) == ["2026-12-09"]
         assert S._FUYAO_CAL_DOWN is True
         assert S._fuyao_month(2026, 11) is None   # 负缓存:本进程不再拖慢每次月份查询
 
@@ -402,8 +414,8 @@ class TestCalendarFuyao:
         monkeypatch.setenv("HITHINK_FINANCE_API_KEY", "k")
         monkeypatch.setattr(FY, "trading_days", lambda: [])
         monkeypatch.setattr(S, "today_sh", lambda: "2026-12-11")
-        monkeypatch.setattr(S.P, "trading_calendar", lambda y, m: {"date": [f"{y}{m:02d}09"], "is_open": [True]})
-        assert S._open_days_month(2026, 12) == ["20261209"]
+        monkeypatch.setattr(S.P, "trading_calendar", lambda y, m: {"date": [f"{y}-{m:02d}-09"], "is_open": [True]})
+        assert S._open_days_month(2026, 12) == ["2026-12-09"]
 
 
 # ---------------------------------------------------------------- 注册表登记
