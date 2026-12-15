@@ -24,6 +24,7 @@ import { SymbolSearch } from "../components/SymbolSearch";
 import { marketOfSymbol, normalizeMarketSymbol, type MarketCode } from "@/lib/marketSymbol";
 import { ResearchRunItem, ResearchFailureNotice } from "../components/ResearchRunItem";
 import { ReportCompare } from "../components/ReportCompare";
+import { canCompareRun, comparableRuns } from "../lib/reportDiff";
 import { RunCompareCard } from "../components/RunCompareCard";
 import { WeeklyCompareButton } from "../components/WeeklyCompareButton";
 import { subscriptionConfig } from "@/lib/aiConnection";
@@ -65,6 +66,8 @@ const STATUS_CN: Record<string, string> = {
   cancelling: "正在取消",
   finalizing: "正在归档收尾（已不能取消）",
   cancelled: "已取消",
+  interrupted: "已中断",
+  stale: "资料过期",
   failed: "失败",
   pending: "待跑",
   incomplete: "资料不完整",
@@ -164,6 +167,8 @@ export function Research() {
   /** 只认最后一次点击的运行：慢请求回来时不许覆盖已经切走的那一个 */
   const wantRun = useRef<string | null>(null);
   const watchGeneration = useRef(0);
+  const runsGeneration = useRef(0);
+  const [archiveRevision, setArchiveRevision] = useState(0);
   const [report, setReport] = useState<Awaited<ReturnType<typeof backend.report>> | null>(null);
   const timer = useRef<number | null>(null);
   // 换了另一只股票：上一只的报告收起来（它的归档还在下面，点开会把股票一起切回去）；
@@ -177,11 +182,13 @@ export function Research() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chartSymbol]);
 
-  const loadRuns = () =>
-    backend.runs(30)
-      .then((r) => { setRuns(r); setRunsErr(null); })
+  const loadRuns = () => {
+    const generation = ++runsGeneration.current;
+    return backend.runs(30)
+      .then((r) => { if (generation === runsGeneration.current) { setRuns(r); setRunsErr(null); } })
       // 🔴 不写成空数组 —— 空数组会被读成"确实一次都没跑过"
-      .catch((e) => setRunsErr(e instanceof ApiError ? e.message : String(e)));
+      .catch((e) => { if (generation === runsGeneration.current) setRunsErr(e instanceof ApiError ? e.message : String(e)); });
+  };
   useEffect(() => {
     void loadRuns();
     // 组件卸载要停掉轮询，否则它会在后台一直打接口
@@ -198,6 +205,15 @@ export function Research() {
     setDeleting(id); setDelErr("");
     try {
       await backend.deleteRun(id);
+      setRuns((rows) => rows.filter((row) => row.run_id !== id));
+      setArchiveRevision((version) => version + 1);
+      setReport((current) => current?.run_id === id ? null : current);
+      if (wantRun.current === id) {
+        wantRun.current = null;
+        watchGeneration.current += 1;
+        if (timer.current) window.clearInterval(timer.current);
+      }
+      setActive((current) => current?.run_id === id ? null : current);
       await loadRuns();
     } catch (e) {
       setDelErr(e instanceof ApiError ? e.message : String(e));
@@ -210,6 +226,7 @@ export function Research() {
   const watch = (id: string) => {
     wantRun.current = id;
     const generation = ++watchGeneration.current;
+    const selection = pickSeq.current;
     if (timer.current) window.clearInterval(timer.current);
     setWatchErr(null);
     // 🔴 一次网络抖动不该让整块永久停住(页面会一直显示"进行中"、开始按钮一直禁用)。
@@ -217,7 +234,7 @@ export function Research() {
     let fails = 0;
     let pending = false;
     const MAX_FAILS = 3;
-    timer.current = window.setInterval(() => {
+    const poll = () => {
       if (pending || generation !== watchGeneration.current) return;
       pending = true;
       backend
@@ -225,11 +242,13 @@ export function Research() {
         .then((st) => {
           if (wantRun.current !== id || generation !== watchGeneration.current) return;
           fails = 0; setWatchErr(null);
-          setActive(st);
-          if (st.finished_at !== null) {
-            watchGeneration.current += 1;
+          setActive(st.exists ? st : null);
+          if (!st.exists || st.finished_at != null || !RUNNING.includes(st.status)) {
             if (timer.current) window.clearInterval(timer.current);
             void loadRuns();
+            if (st.report) void backend.report(id).then((r) => {
+              if (generation === watchGeneration.current && wantRun.current === id && selection === pickSeq.current && r.availability === "ready") setReport(r);
+            }).catch(() => {}); // 报告仍可从归档打开
           }
         })
         .catch((e) => {
@@ -239,12 +258,14 @@ export function Research() {
           if (fails >= MAX_FAILS) {
             watchGeneration.current += 1;
             if (timer.current) window.clearInterval(timer.current);
-            setWatchErr(`连着 ${MAX_FAILS} 次没问到进度，已停止跟踪：${msg}。研究**可能仍在后台跑**，稍后回到这一页从下面的归档里打开它。`);
+            setWatchErr(`连续 ${MAX_FAILS} 次没问到进度，已暂停跟踪。后台任务可能仍在运行。${msg}`);
           } else {
             setWatchErr(`第 ${fails} 次没问到进度（还在重试）：${msg}`);
           }
         }).finally(() => { pending = false; });
-    }, 4000);
+    };
+    timer.current = window.setInterval(poll, 4000);
+    poll();
   };
 
   const start = async () => {
@@ -361,7 +382,7 @@ export function Research() {
     setCancelling(true); setErr("");
     try {
       const st = await backend.cancelResearch(id);
-      if (wantRun.current === id && generation === watchGeneration.current) { setActive(st); if (!st.finished_at) watch(id); }
+      if (wantRun.current === id && generation === watchGeneration.current) { setActive(st); if (RUNNING.includes(st.status)) watch(id); else void loadRuns(); }
     } catch (e) {
       if (wantRun.current === id && generation === watchGeneration.current) {
         setErr(e instanceof ApiError ? e.message : String(e)); watch(id);
@@ -387,7 +408,7 @@ export function Research() {
       if (stale()) return;
       const c = normalizeMarketSymbol(runs.find((x) => x.run_id === id)?.symbol);
       setReport(r);
-      if (st) { setActive(st); setActiveCode(c); if (!st.finished_at) watch(id); }
+      if (st) { setActive(st); setActiveCode(c); if (RUNNING.includes(st.status)) watch(id); }
       if (c && c !== chartSymbol) setQuery({ symbol: c }, false);
     } catch (e) {
       if (wantRun.current !== id) return;
@@ -424,7 +445,8 @@ export function Research() {
   const researchBusy = RUNNING.includes(active?.status ?? "");
   const stagesToShow = active
     ? (researchBusy || !active.stages.length
-      ? Object.keys(STAGE_CN).map((stage) => active.stages.find((s) => s.stage === stage) ?? { stage, status: "pending" })
+      ? Object.keys(STAGE_CN).map((stage) => active.stages.find((s) => s.stage === stage)
+        ?? { stage, status: active.progress?.stage === stage ? "running" : "pending" })
       : active.stages)
     : [];
 
@@ -590,7 +612,8 @@ export function Research() {
         {confirm && confirm.code === chartSymbol && <p role="status" className="mt-2 text-xs text-primary">{confirm.text}</p>}
         {/* 🔴 轮询断了要说话:停掉却不说,页面会一直显示"进行中"、开始按钮一直禁用,
             而研究其实可能已经跑完了 —— 用户只会以为它卡住了。 */}
-        {watchErr && <p className="mt-2 text-xs text-warning">{watchErr}</p>}
+        {watchErr && <p className="mt-2 text-xs text-warning">{watchErr} {active && researchBusy &&
+          <button type="button" className="underline" onClick={() => watch(active.run_id)}>重新查询</button>}</p>}
       </GlassCard>
 
       {active && (
@@ -598,8 +621,8 @@ export function Research() {
           <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
             <h3 className="font-semibold">{active.run_id}</h3>
             <span className="rounded-full bg-muted/50 px-2 py-0.5 text-[11px]">{STATUS_CN[active.status] ?? active.status}</span>
-            {active.evidence_count !== null && <span className="text-xs text-muted-foreground">证据 {active.evidence_count} 条</span>}
-            {active.calculation_count !== null && <span className="text-xs text-muted-foreground">计算 {active.calculation_count} 项</span>}
+            {!researchBusy && active.evidence_count !== null && <span className="text-xs text-muted-foreground">证据 {active.evidence_count} 条</span>}
+            {!researchBusy && active.calculation_count !== null && <span className="text-xs text-muted-foreground">计算 {active.calculation_count} 项</span>}
             {/* 跑完了就在这里给入口(#30):以前要到下面「研究归档」里点这次运行才看得到报告。
                 资料不完整、失败的也给：点开等于从归档打开，报告能不能看由报告卡自己说明 */}
             {active.finished_at !== null && report?.run_id !== active.run_id && (
@@ -620,6 +643,7 @@ export function Research() {
                 <span className="mb-2 block font-mono text-[10px] text-primary">{String(index + 1).padStart(2, "0")}</span>
                 <span className="block font-medium">{STAGE_CN[s.stage] ?? s.stage}</span>
                 <span className="mt-1 block text-[10px] text-muted-foreground">{STATUS_CN[s.status] ?? s.status}</span>
+                {s.status === "running" && !!active.progress?.attempt && <span className="block text-[10px] text-muted-foreground">第 {active.progress.attempt} 次尝试</span>}
               </span>
             ))}
           </div>
@@ -629,12 +653,12 @@ export function Research() {
       )}
 
       {/* 「和上次比变了什么」:同一家公司任选两次研究,关键数据逐条对齐、报告逐节比 */}
-      {report && currentRun && <ReportCompare key={report.run_id} current={currentRun} runs={runs} report={report} />}
+      {report && currentRun && canCompareRun(currentRun) && <ReportCompare key={`${report.run_id}-${archiveRevision}`} current={currentRun} runs={runs} report={report} />}
       {/* 「各次研究过程对比」:换一家 Agent 再研究同一只,并排看取数、引用、数字核对、缺口(不比结论和收益) */}
-      {report && currentRun && <RunCompareCard key={`cmp-${report.run_id}`} current={currentRun} researchBusy={researchBusy || starting}
+      {report && currentRun && comparableRuns(currentRun, runs).length > 0 && <RunCompareCard key={`cmp-${report.run_id}-${archiveRevision}`} current={currentRun} researchBusy={researchBusy || starting}
         onRunWith={(provider, endpoints) => runWith(currentRun, provider, endpoints)} />}
 
-      {report && (
+      {report && !(researchBusy && active?.run_id === report.run_id) && (
         <GlassCard className="mb-4">
           <div className="mb-2 flex flex-wrap items-center gap-2">
             <FileText className="h-4 w-4 text-primary" />

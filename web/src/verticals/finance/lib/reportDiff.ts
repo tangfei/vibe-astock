@@ -155,9 +155,14 @@ const before = (a: RunLite, b: RunLite) => { const t = bothKnown(a, b); return t
  *    整张卡只剩报错。后端没给这个字段(老版本)时不剔,维持旧行为。
  */
 export function comparableRuns<T extends RunLite>(cur: T, runs: T[]): T[] {
+  if (!canCompareRun(cur)) return [];
   return runs.filter((r) => r.run_id !== cur.run_id && !!r.symbol && r.symbol === cur.symbol && (r.market ?? "") === (cur.market ?? "")
-    && r.test_scenario === cur.test_scenario && r.status !== "failed" && !!r.finished_at && r.evidence_ready !== false)
+    && r.test_scenario === cur.test_scenario && canCompareRun(r))
     .sort((a, b) => { const t = bothKnown(a, b); return t ? t.y - t.x : when(b).localeCompare(when(a)); });
+}
+
+export function canCompareRun(run: RunLite): boolean {
+  return !!run.finished_at && ["complete", "incomplete", "stale"].includes(run.status ?? "") && run.evidence_ready !== false;
 }
 
 /** 默认和「这次之前最近的一次」比;这次已经是最早的,就和最新的一次比 */

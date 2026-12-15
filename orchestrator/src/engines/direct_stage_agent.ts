@@ -115,6 +115,14 @@ export class DirectStageAgent implements AgentRunner {
   async runTurn(stage: Stage, attempt: number, prompt: string, outputSchema?: unknown, signal?: AbortSignal): Promise<TurnOutcome> {
     signal = signal && this.opts.signal ? AbortSignal.any([signal, this.opts.signal]) : signal ?? this.opts.signal;
     signal?.throwIfAborted();
+    const parentSignal = signal;
+    const turnTimeoutMs = this.opts.requestTimeoutMs;
+    const budget = Math.max(1, Math.min(2_147_483_647, Math.trunc(turnTimeoutMs)));
+    const deadlineAt = Date.now() + budget;
+    const deadline = AbortSignal.timeout(budget);
+    signal = parentSignal ? AbortSignal.any([parentSignal, deadline]) : deadline;
+    const turnTimedOut = () => !parentSignal?.aborted && (deadline.aborted || Date.now() >= deadlineAt);
+    const toolCtx = { ...this.opts.toolCtx, deadlineAt };
     const t0 = Date.now();
     const { api, apiKey } = this.opts;
     const model = api.model;
@@ -145,6 +153,10 @@ export class DirectStageAgent implements AgentRunner {
     let finalResponse = "";
     let failed: string | null = null;
     let failureCode: ResearchFailureCode | undefined;
+    const markTurnTimeout = () => {
+      failed = `研究本轮超时(${turnTimeoutMs} 毫秒)`;
+      failureCode = "timeout";
+    };
 
     this.log(stage, "direct.turn_start", { attempt, model, structured_output: api.structuredOutput, max_tool_rounds: maxRounds });
 
@@ -162,7 +174,8 @@ export class DirectStageAgent implements AgentRunner {
     //    ⇒ 干活的时候只给工具;要格式化的汇报,等干完再单独要一轮(见下面的 finalize)。
     while (toolRounds < maxRounds) {
       round += 1;
-      signal?.throwIfAborted();
+      parentSignal?.throwIfAborted();
+      if (turnTimedOut()) { markTurnTimeout(); break; }
       let reply;
       try {
         reply = await chatCompletion({
@@ -173,9 +186,13 @@ export class DirectStageAgent implements AgentRunner {
         });
       } catch (e) {
         const err = e instanceof DirectTransportError ? e : null;
-        failed = err ? `${err.code}: ${err.message}` : (e instanceof Error ? e.message : String(e));
-        failureCode = researchFailureOf(err);
-        this.log(stage, "direct.request_failed", { attempt, round, code: err?.code ?? "unknown", status: err?.status ?? null, retryable: err?.retryable ?? false, message: failed });
+        if (turnTimedOut()) markTurnTimeout();
+        else {
+          failed = err ? `${err.code}: ${err.message}` : (e instanceof Error ? e.message : String(e));
+          failureCode = researchFailureOf(err);
+        }
+        this.log(stage, "direct.request_failed", { attempt, round, code: failureCode === "timeout" ? "timeout" : err?.code ?? "unknown",
+          status: err?.status ?? null, retryable: failureCode === "timeout" || (err?.retryable ?? false), message: failed });
         break;
       }
 
@@ -206,6 +223,8 @@ export class DirectStageAgent implements AgentRunner {
       toolRounds += 1;
 
       for (const call of calls) {
+        parentSignal?.throwIfAborted();
+        if (turnTimedOut()) break;
         const name = call.function?.name ?? "";
         let args: unknown;
         try {
@@ -217,7 +236,7 @@ export class DirectStageAgent implements AgentRunner {
           continue;
         }
         try {
-          const value = callRunTool(this.opts.toolCtx, name, args);
+          const value = callRunTool(toolCtx, name, args);
           // fileChanges 只收**agent 产物**(calcs / stages / report.md)。
           // ⚠️ 不要把工具内部簿记(.vibe/calc-owners.json)算进来 —— validator 会把它判成
           //    "改写了受保护的编排产物",于是每次计算都变成违规。
@@ -240,6 +259,7 @@ export class DirectStageAgent implements AgentRunner {
     //  ② 撞了轮数上限 —— 模型还想继续调工具,得叫停并让它用现有材料收尾,否则整个 turn 颗粒无收。
     // (提示词模式下若模型已自然收尾,它的回复本身就该是那个 JSON,不必多花一次调用。)
     // 收工检查已终止本轮 ⇒ 这一轮按失败补跑,不再要汇报。
+    if (turnTimedOut()) markTurnTimeout();
     const needFinalize = !failed && !stopTerminated && (responseFormat ? true : !settled);
     if (needFinalize) {
       if (!settled) this.log(stage, "direct.tool_rounds_exhausted", { attempt, rounds: maxRounds });
@@ -262,11 +282,15 @@ export class DirectStageAgent implements AgentRunner {
         this.log(stage, "direct.finalized", { attempt, finish_reason: reply.finishReason, duration_ms: reply.durationMs, after_tool_rounds: settled ? "settled" : "exhausted" });
       } catch (e) {
         const err = e instanceof DirectTransportError ? e : null;
-        failed = err ? `${err.code}: ${err.message}` : (e instanceof Error ? e.message : String(e));
-        failureCode = researchFailureOf(err);
-        this.log(stage, "direct.finalize_failed", { attempt, code: err?.code ?? "unknown", message: failed });
+        if (turnTimedOut()) markTurnTimeout();
+        else {
+          failed = err ? `${err.code}: ${err.message}` : (e instanceof Error ? e.message : String(e));
+          failureCode = researchFailureOf(err);
+        }
+        this.log(stage, "direct.finalize_failed", { attempt, code: failureCode === "timeout" ? "timeout" : err?.code ?? "unknown", message: failed });
       }
     }
+    if (turnTimedOut()) markTurnTimeout();
     if (!failed && !stopTerminated && !finalResponse.trim()) failed = "模型给出了空回复";
 
     const durationMs = Date.now() - t0;

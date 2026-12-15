@@ -941,6 +941,7 @@ export interface ResearchStatus {
   calculation_count: number | null;
   finished_at: string | null;
   last_events?: unknown[];
+  progress?: { stage: string; attempt?: number };
   failure?: { code: string; message: string; action: string; retryable: boolean } | null;
   checkpoint_error?: string;
   report?: boolean;

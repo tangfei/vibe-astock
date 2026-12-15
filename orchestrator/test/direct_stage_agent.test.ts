@@ -79,6 +79,24 @@ const toolCallReply = (name: string, args: string, id = "call_1") => ({
 });
 const textReply = (content: string) => ({ choices: [{ message: { role: "assistant", content }, finish_reason: "stop" }], usage: { total_tokens: 5 } });
 
+test("Direct 工具循环共享整轮超时预算", async (t) => {
+  const runDir = makeRunDir();
+  t.after(() => fs.rmSync(runDir, { recursive: true, force: true }));
+  let requests = 0;
+  const server = http.createServer((_req, res) => {
+    requests += 1;
+    const timer = setTimeout(() => res.end(JSON.stringify(toolCallReply("list_run_files", "{}"))), 150);
+    res.on("close", () => clearTimeout(timer));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const port = (server.address() as { port: number }).port;
+  const out = await makeAgent(runDir, `http://127.0.0.1:${port}/v1`, { requestTimeoutMs: 800 }).runTurn(STAGE, 1, "p");
+  assert.equal(out.failureCode, "timeout");
+  assert.match(out.failed ?? "", /研究本轮超时/);
+  assert.ok(requests >= 2 && requests < 24);
+});
+
 function makeAgent(runDir: string, baseURL: string, extra: Record<string, unknown> = {}) {
   return new DirectStageAgent({
     runId: "t1",

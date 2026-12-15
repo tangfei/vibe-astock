@@ -604,7 +604,7 @@ export function startResearch(ctx: ServiceContext, req: { symbol: string; compan
   }
 }
 
-export interface RunStatus { run_id: string; exists: boolean; status: string | null; exit_code: number | null; stages: { stage: string; status: string; attempts: number }[]; evidence_count: number | null; calculation_count: number | null; finished_at: string | null; last_events: Record<string, unknown>[]; report: boolean; viewer: string | null; failure?: ReturnType<typeof researchFailure>; checkpoint_error?: string }
+export interface RunStatus { run_id: string; exists: boolean; status: string | null; exit_code: number | null; stages: { stage: string; status: string; attempts: number }[]; evidence_count: number | null; calculation_count: number | null; finished_at: string | null; last_events: Record<string, unknown>[]; report: boolean; viewer: string | null; failure?: ReturnType<typeof researchFailure>; checkpoint_error?: string; progress?: { stage: string; attempt?: number } }
 
 function runDirOf(ctx: ServiceContext, runId: unknown): { id: string; dir: string } {
   const id = assertRunId(runId);
@@ -660,8 +660,11 @@ export function researchStatus(ctx: ServiceContext, runId: string, lastEvents = 
   const stages = ((m?.stages as { stage: string; status: string; attempts: number }[] | undefined) ?? []).map((s) => ({ stage: s.stage, status: s.status, attempts: s.attempts }));
   const viewer = fs.existsSync(safePath(ctx, "runs", id, "viewer.html")) ? `runs/${id}/viewer.html` : null;
   const status = m?.finished_at ? manifestCompletion(m).status : controlStatus ?? manifestCompletion(m).status;
+  const progressEvent = status === "running" ? [...events].reverse().find((event) => typeof event.stage === "string" &&
+    packStages().includes(event.stage) && !stages.some((stage) => stage.stage === event.stage)) : undefined;
   return { run_id: id, exists: true, status, exit_code: m?.finished_at ? (m.exit_code as number) : control?.finished_at ? 3 : null, stages, evidence_count: (m?.evidence_count as number) ?? null, calculation_count: (m?.calculation_count as number) ?? null,
     finished_at: (m?.finished_at as string) ?? control?.finished_at ?? null, last_events: events, report: fs.existsSync(safePath(ctx, "runs", id, "report.md")), viewer,
+    ...(progressEvent ? { progress: { stage: progressEvent.stage as string, ...(typeof progressEvent.attempt === "number" ? { attempt: progressEvent.attempt } : {}) } } : {}),
     failure: status === "failed" ? researchFailure(m?.failure_code) : null,
     ...(typeof m?.checkpoint_error === "string" ? { checkpoint_error: m.checkpoint_error } : {}) };
 }

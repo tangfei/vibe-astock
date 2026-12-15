@@ -40,6 +40,7 @@ export interface RunToolsContext {
   runDir: string;
   repoRoot: string;
   python: string;
+  deadlineAt?: number;
 }
 
 export class RunToolsError extends Error {
@@ -139,6 +140,7 @@ export function runCalculation(ctx: RunToolsContext, input: {
   function: string; args: Record<string, unknown>; evidence_ids?: string[]; calculation_ids?: string[]; output_file: string;
 }): Record<string, unknown> {
   const stage = currentStage(ctx);
+  const timeout = (limit: number) => Math.max(1, Math.min(limit, (ctx.deadlineAt ?? Infinity) - Date.now()));
   if (!CALC_FUNCTION_RE.test(input.function)) throw new RunToolsError("bad_function", "计算函数名格式非法");
   // 🔴 `list` 是计算器的**元命令**,不是计算函数:它打印函数清单(合法 JSON、退出码 0),
   //    照写进 calcs/ 就是一份没有 output 字段的假记录,validator 读到它会当场崩。
@@ -148,7 +150,7 @@ export function runCalculation(ctx: RunToolsContext, input: {
     let available = "(清单获取失败)";
     try {
       const probe = spawnSync(ctx.python, [path.join(ctx.repoRoot, "calc", "cli.py"), "list"],
-        { cwd: ctx.runDir, encoding: "utf8", timeout: 30_000, maxBuffer: 2 * 1024 * 1024, windowsHide: true });
+        { cwd: ctx.runDir, encoding: "utf8", timeout: timeout(30_000), maxBuffer: 2 * 1024 * 1024, windowsHide: true });
       const fns = (JSON.parse(probe.stdout || "{}") as { functions?: Record<string, string> }).functions;
       if (fns) available = Object.keys(fns).join(", ");
     } catch { /* 拿不到就如实说拿不到,不编 */ }
@@ -173,7 +175,7 @@ export function runCalculation(ctx: RunToolsContext, input: {
   if (input.calculation_ids?.length) argv.push("--calc", ...input.calculation_ids);
   let proc;
   try {
-    proc = spawnSync(ctx.python, argv, { cwd: ctx.runDir, encoding: "utf8", timeout: 120_000, maxBuffer: 8 * 1024 * 1024, windowsHide: true });
+    proc = spawnSync(ctx.python, argv, { cwd: ctx.runDir, encoding: "utf8", timeout: timeout(120_000), maxBuffer: 8 * 1024 * 1024, windowsHide: true });
   } finally {
     try { fs.unlinkSync(argsFile); } catch { /* best effort */ }
   }

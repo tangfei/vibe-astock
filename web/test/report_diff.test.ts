@@ -127,6 +127,8 @@ test("证据档案不在的运行不进 peers;后端没给字段(老版本)时�
   const peers = comparableRuns(cur, [cur, run("a", "2026-10-07T20:00", { evidence_ready: true }),
     run("gone", "2026-10-07T21:00", { evidence_ready: false }), run("u", "2026-10-07T21:30")]);
   assert.deepEqual(peers.map((p) => p.run_id), ["u", "a"], "evidence_ready:false 剔掉;undefined 不知道,照旧保留");
+  assert.deepEqual(comparableRuns({ ...cur, status: "running", finished_at: null }, peers), []);
+  assert.deepEqual(comparableRuns({ ...cur, evidence_ready: false }, peers), []);
 });
 
 test("showValue: big numbers get 亿/万, units already in 万/亿 are left alone, non-numbers pass through", async () => {

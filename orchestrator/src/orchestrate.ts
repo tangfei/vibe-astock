@@ -386,6 +386,7 @@ async function runResearchInner(cfg: RunConfig, deps: Deps, onlyStages?: Stage[]
   for (const stage of stagesToRun) {
     deps.checkpoint?.();
     deps.signal?.throwIfAborted();
+    runner.log(stage, "stage.started", {});
     const scripts = cfg.stagePlan[stage];
     let toFetch = [...scripts.required, ...scripts.optional];
     // 取数前的垂类门控:Core 无条件调用一次,由插件决定实际跑哪些端点(原本这段直接 import 垂类模块)。

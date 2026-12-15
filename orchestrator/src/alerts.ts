@@ -22,6 +22,9 @@ export interface EvidenceLite { id: string; field: string; value: unknown; unit:
 export class InsufficientRunsError extends Error {
   readonly code = "need_two_runs";
 }
+class RunEvidenceUnavailable extends InsufficientRunsError {}
+const isTerminalComparison = (manifest: { status?: string; finished_at?: string }) =>
+  ["complete", "incomplete", "stale"].includes(manifest.status ?? "") && Number.isFinite(Date.parse(manifest.finished_at ?? ""));
 /**
  * 对齐键含 source:只比较同一来源前后两次的值(跨源差异属"数据源冲突",由各运行 conflicts.json 显式报告,这里不做静默取舍)。
  * 也含币种:同一来源两次给了不同币种,是两个事实(一个消失、一个新增),不是"数值变化"(审计 A8)。
@@ -45,7 +48,7 @@ export function loadRunEvidence(runDir: string): EvidenceLite[] {
   try {
     merged = readJson(file);
   } catch {
-    throw new Error(`运行 ${id} 的 evidence.json ${fs.existsSync(file) ? "读不出来(文件可能写坏了)" : "不存在"},没法比较`);
+    throw new RunEvidenceUnavailable(`运行 ${id} 的 evidence.json ${fs.existsSync(file) ? "读不出来(文件可能写坏了)" : "不存在"},没法比较`);
   }
   const items = Array.isArray(merged) ? merged
     : merged && typeof merged === "object" && Array.isArray((merged as { evidence?: unknown }).evidence) ? (merged as { evidence: unknown[] }).evidence
@@ -58,7 +61,7 @@ export function loadRunEvidence(runDir: string): EvidenceLite[] {
     return ["id", "field", "unit", "period", "source"].every((k) => typeof o[k] === "string") && Object.prototype.hasOwnProperty.call(o, "value");
   };
   if (!items || !items.every(wellFormed)) {
-    throw new Error(`运行 ${id} 的 evidence.json 结构不对(应是证据数组),没法比较`);
+    throw new RunEvidenceUnavailable(`运行 ${id} 的 evidence.json 结构不对(应是证据数组),没法比较`);
   }
   return items as EvidenceLite[];
 }
@@ -121,17 +124,22 @@ export function alertsMarkdown(symbol: string, baseId: string, newId: string, di
 export function pickRuns(runsRoot: string, symbol: string, market?: string): string[] {
   if (!fs.existsSync(runsRoot)) return [];
   return fs.readdirSync(runsRoot).filter((d) => RUN_ID_RE.test(d) && !fs.lstatSync(path.join(runsRoot, d)).isSymbolicLink()).map((d) => ({ d, m: readJsonIfExists<{ symbol?: string; market?: string; status?: string; finished_at?: string }>(safePath({ dataRoot: runsRoot }, d, "manifest.json")) }))
-    .filter((x) => x.m?.symbol === symbol && (!market || (x.m?.market ?? "") === market) && x.m?.status && x.m.status !== "failed" && x.m.finished_at).sort((a, b) => String(a.m!.finished_at).localeCompare(String(b.m!.finished_at))).map((x) => x.d);
+    .filter((x) => x.m?.symbol === symbol && (!market || (x.m.market ?? "") === market) && isTerminalComparison(x.m))
+    .filter(({ d }) => {
+      try { return fs.lstatSync(safePath({ dataRoot: runsRoot }, d, "evidence.json")).isFile(); }
+      catch { return false; }
+    })
+    .sort((a, b) => Date.parse(a.m!.finished_at!) - Date.parse(b.m!.finished_at!)).map((x) => x.d);
 }
 
 /** 显式指定的 run 必须存在、同主体、同市场(给了 market 时)、非 failed */
 function assertComparable(runsRoot: string, id: string, symbol: string, market?: string): void {
   if (!RUN_ID_RE.test(id)) throw new Error(`非法 run-id ${id}`);
-  const m = readJsonIfExists<{ symbol?: string; market?: string; status?: string }>(path.join(runsRoot, id, "manifest.json"));
-  if (!m) throw new Error(`运行 ${id} 不存在或无 manifest`);
+  const m = readJsonIfExists<{ symbol?: string; market?: string; status?: string; finished_at?: string }>(path.join(runsRoot, id, "manifest.json"));
+  if (!m) throw new InsufficientRunsError(`运行 ${id} 不存在或无 manifest`);
   if (m.symbol !== symbol) throw new Error(`运行 ${id} 的主体是 ${m.symbol},与请求 ${symbol} 不符`);
   if (market !== undefined && (m.market ?? "") !== market) throw new Error(`运行 ${id} 的市场是 ${m.market || "(空)"},与 ${market || "(空)"} 不符`);
-  if (m.status === "failed") throw new Error(`运行 ${id} 状态 failed,不可比较`);
+  if (!isTerminalComparison(m)) throw new InsufficientRunsError(`运行 ${id} 尚无可比较的归档数据`);
 }
 
 export function runAlerts(opts: { symbol: string; market?: string; base?: string; next?: string; fields?: string[]; repoRoot?: string; dataRoot?: string; persist?: boolean }): { file: string; diffs: AlertDiff[]; base: string; next: string } {
@@ -141,7 +149,7 @@ export function runAlerts(opts: { symbol: string; market?: string; base?: string
   // 合法市场取值由契约给(Plugin.evidence.markets),Core 不写死垂类代码(全审 r4)
   if (market && !currentPlugin().evidence.markets.includes(market)) throw new Error(`非法市场 ${opts.market}`);
   const runsRoot = safePath(ctx, "runs");
-  const cand = pickRuns(runsRoot, opts.symbol, market);
+  const cand = opts.base && opts.next ? [] : pickRuns(runsRoot, opts.symbol, market);
   const next = opts.next ?? cand[cand.length - 1];
   const base = opts.base ?? cand[cand.length - 2];
   if (!next || !base) throw new InsufficientRunsError(`该主体可比较的运行不足两个(找到 ${cand.length} 个):${cand.join(", ")}`);

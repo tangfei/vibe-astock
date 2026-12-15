@@ -86,10 +86,12 @@ export function ReportCompare({ current, runs, report }: { current: RunListItem;
   const skipped = (all ?? runs).filter((r) => r.run_id !== current.run_id && !!r.symbol && r.symbol === current.symbol
     && (r.market ?? "") === (current.market ?? "") && r.evidence_ready === false && !(r.status && ACTIVE_STATUSES.has(r.status)));
   const [peerId, setPeerId] = useState<string | null>(() => defaultPeer(current, peers));
+  const [unavailable, setUnavailable] = useState<string[]>([]);
   const [result, setResult] = useState<Result | null>(null);
   const seq = useRef(0);
   // 归档列表晚到或刷新后,选中的那次不在了就退回默认那次
-  const peer = peers.find((p) => p.run_id === peerId) ?? peers.find((p) => p.run_id === defaultPeer(current, peers)) ?? null;
+  const candidates = unavailable.includes(current.run_id) ? [] : peers.filter((p) => !unavailable.includes(p.run_id));
+  const peer = candidates.find((p) => p.run_id === peerId) ?? candidates.find((p) => p.run_id === defaultPeer(current, candidates)) ?? null;
   const peerKey = peer?.run_id ?? "";
 
   useEffect(() => {
@@ -99,6 +101,10 @@ export function ReportCompare({ current, runs, report }: { current: RunListItem;
     const [older, newer] = ordered(current, peer);
     void Promise.allSettled([backend.alerts(current.symbol, current.market ?? undefined, older.run_id, newer.run_id), backend.report(peer.run_id)]).then(([a, p]) => {
       if (my !== seq.current) return;
+      if (a.status === "rejected" && a.reason instanceof ApiError && a.reason.code === "need_two_runs") {
+        setUnavailable((ids) => [...ids, peer.run_id]);
+        return;
+      }
       const text = (r: ReportResult | null) => (r?.availability === "ready" && r.report ? r.report : null);
       const byId = new Map<string, string | null>([[current.run_id, text(report)], [peer.run_id, p.status === "fulfilled" ? text(p.value) : null]]);
       const missing = [older, newer].filter((r) => !byId.get(r.run_id)).map((r) => `${when(r)} 那次`);
@@ -112,15 +118,15 @@ export function ReportCompare({ current, runs, report }: { current: RunListItem;
           : missing.length ? `${missing.join("、")}没有通过校验的报告,报告部分没法比;关键数据照常比较。` : "",
       });
     });
-    // report 换了(重新打开同一次)也要重比
+    return () => { seq.current += 1; };
   }, [current.run_id, peerKey, report.report]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!peers.length) {
+  if (!candidates.length) {
     return <GlassCard className="mb-4">
       <div className="mb-1 flex items-center gap-2"><GitCompare className="h-4 w-4 text-primary" /><h3 className="font-semibold">和另一次研究比较</h3></div>
       <p className="text-sm text-muted-foreground">{allErr ? `以前的研究列表没取到(${allErr}),没法确定有没有可以比较的那一次。`
         : !all ? "正在找这家公司以前的研究…"
-        : skipped.length ? `这家公司以前的 ${skipped.length} 次运行没留下可比的数据(中断或过期清理),这次不比了 —— 再跑一次就能比较「变了什么」。`
+        : skipped.length || unavailable.length ? "当前没有可比的历史归档。"
         : all.length >= ALL_MAX ? `最近 ${ALL_MAX} 次研究里,这家公司只有这一次 —— 再跑一次才能比较「变了什么」。`
         : "这家公司还只有这一次研究 —— 再跑一次才能比较「变了什么」。"}</p>
     </GlassCard>;
@@ -133,7 +139,7 @@ export function ReportCompare({ current, runs, report }: { current: RunListItem;
       <label className="flex min-w-0 max-w-full items-center gap-2 text-xs text-muted-foreground">
         <span className="shrink-0">对比</span>
         <select value={peer?.run_id ?? ""} onChange={(e) => setPeerId(e.target.value)} className="min-w-0 max-w-full truncate rounded-lg border border-border bg-background/60 px-2 py-1 text-xs text-foreground">
-          {peers.map((p) => <option key={p.run_id} value={p.run_id}>{when(p)}{p.status === "complete" ? "" : `(${(p.status && RUN_STATUS[p.status]) || p.status || "状态未知"})`} · {p.run_id}</option>)}
+          {candidates.map((p) => <option key={p.run_id} value={p.run_id}>{when(p)}{p.status === "complete" ? "" : `(${(p.status && RUN_STATUS[p.status]) || p.status || "状态未知"})`} · {p.run_id}</option>)}
         </select>
       </label>
     </div>
