@@ -104,7 +104,7 @@ TSP 的主轴是策略定义、回测、监控与模拟执行；我们的主轴�
 
 首批两项约 7–12 人日；前四项约 12–21 人日，未含付费数据采购、跨平台环境修复和生产验收等待。估算基于静态审阅，实施前以最小样本验证修正。
 
-**实施状态(2026-12-18)**：工作包 1「数据状态接口和系统配置展示」已交付 —— orchestrator 只读 `data_status` view(`9c5749e`,定向 6/6、typecheck 通过,零探针、凭据只出布尔、脱敏分类不含环境值/stderr/绝对路径)＋系统配置「数据源」分页(`1439c45`,web 定向 18/18、全量 548/548、build 通过;重读只重拉本机已存健康报告,不重新探测)。窄屏与空报告的人工浏览器核查待页面服务重启后补;orchestrator 完整套件对照 Windows 环境基线在后台跑。工作包 2–4 未启动。逐任务清单与门禁记录见[实施计划](superpowers/plans/2026-12-18-tick-stock-panel-integration.md)。
+**实施状态(2026-12-18)**：工作包 1「数据状态接口和系统配置展示」已交付 —— orchestrator 只读 `data_status` view(`9c5749e`,定向 6/6、typecheck 通过,零探针、凭据只出布尔、脱敏分类不含环境值/stderr/绝对路径)＋系统配置「数据源」分页(`1439c45`,web 定向 18/18、全量 548/548、build 通过;重读只重拉本机已存健康报告,不重新探测)。窄屏与空报告的人工浏览器核查待页面服务重启后补;orchestrator 完整套件对照 Windows 环境基线在后台跑。工作包 2「日线回测冻结输入及重放」已交付(`e182ee8`)—— `backtest/input_snapshot.py` 确定性快照(内容寻址、无时间戳/绝对路径、原子发布、读侧路径/摘要/版本校验、离线 SnapshotLoader)+ `_Guarded` 冻结点(富化后、策略消费前,含涨跌停辅助列与基准帧)+ `replay_run`(引擎/策略指纹漂移、在线富化、闸口拒绝都拦)+ CLI `{"action":"replay","run_id":…}`(只接受 run_id,`VRA_DATA_ROOT` 账户内解析)+ service.ts runTool 注入 `VRA_DATA_ROOT`;backtest 632/632、mypy 干净、orchestrator typecheck 通过;快照体积实测 ≈283 KiB(2 只 A 股+基准 ×1215 根 ×7 列)。工作包 3–4 未启动。逐任务清单与门禁记录见[实施计划](superpowers/plans/2026-12-18-tick-stock-panel-integration.md)。
 
 代码实施前按 AGENTS.md §5 跑基线门禁，使用 `.venv` Python；已知 Windows 环境失败逐项对照维护文档，不能直接忽略所有失败。改完跑定向测试及相关完整门禁；UI 用 `web/test/helpers/render.ts` 验证可见行为，数据库迁移同时考虑 SQLite/PG。生产验证与公开推送不属于这份调研的已完成事项。
 
