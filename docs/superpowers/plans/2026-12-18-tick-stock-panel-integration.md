@@ -97,13 +97,26 @@
 - `run_card.reproducibility.input_snapshot` 为可选 `SnapshotRef`；旧运行缺该字段保持可读。
 - CLI 增加维护者离线重放入口，沿当前命令结构接 `--replay-run <run_id>`；由当前账户上下文解析运行目录，不能接受任意绝对路径。重放写新运行并保留 parent_run_id，冻结参数不能被模型或额外 flags 覆盖；未知策略/版本不匹配拒绝重放。首版不必把重放入口暴露给 AI。
 
-- [ ] 写失败测试：相同输入重复冻结指纹相同；更改一根 bar 指纹变化；缺文件/篡改拒绝；manifest 含 `../`、绝对路径、符号链接或其他账户引用拒绝；未发布临时目录不被识别；旧 run_card 正常读取。
-- [ ] 用 `.venv/Scripts/python.exe -m pytest backtest/tests/test_input_snapshot.py -q` 验证缺实现失败。
-- [ ] 实现规范化序列化、哈希、临时目录写入、原子发布、只读验证和版本校验。数据源条款允许的范围才开启持久冻结；写失败在运行结果标明“未保存快照”，不得生成有效重放引用。
-- [ ] 集成 loader/run，在真实引擎输入准备完成后冻结；实现离线 loader 读取与 CLI 重放。不要在普通回测的失败分支静默切到历史快照。
-- [ ] 添加集成测试：小型 A 股样本含停牌、涨跌停、基准；禁用所有 fetch 后重放，逐笔成交、费用、每日权益和关键指标与原运行一致；跨账户拒绝；历史缺快照提示不能重放；原数据缓存改动不影响已冻结输入。
-- [ ] 运行 snapshot、run、loader、engine_rules、constraints、report_data 相关 pytest 和 mypy；预期通过。确认产物无凭据与绝对路径，统计小样本快照体积并写入文档；未测试全市场规模不得声称支持大规模。
-- [ ] 更新 `backtest/README.md` 的冻结/追溯区别和 CLI 用法，本地提交 `feat: freeze daily backtest inputs for replay`。
+- [x] 写失败测试：相同输入重复冻结指纹相同；更改一根 bar 指纹变化；缺文件/篡改拒绝；manifest 含 `../`、绝对路径、符号链接或其他账户引用拒绝；未发布临时目录不被识别；旧 run_card 正常读取。
+- [x] 用 `.venv/Scripts/python.exe -m pytest backtest/tests/test_input_snapshot.py -q` 验证缺实现失败。
+- [x] 实现规范化序列化、哈希、临时目录写入、原子发布、只读验证和版本校验。数据源条款允许的范围才开启持久冻结；写失败在运行结果标明“未保存快照”，不得生成有效重放引用。
+- [x] 集成 loader/run，在真实引擎输入准备完成后冻结；实现离线 loader 读取与 CLI 重放。不要在普通回测的失败分支静默切到历史快照。
+- [x] 添加集成测试：小型 A 股样本含停牌、涨跌停、基准；禁用所有 fetch 后重放，逐笔成交、费用、每日权益和关键指标与原运行一致；跨账户拒绝；历史缺快照提示不能重放；原数据缓存改动不影响已冻结输入。
+- [x] 运行 snapshot、run、loader、engine_rules、constraints、report_data 相关 pytest 和 mypy；预期通过。确认产物无凭据与绝对路径，统计小样本快照体积并写入文档；未测试全市场规模不得声称支持大规模。
+- [x] 更新 `backtest/README.md` 的冻结/追溯区别和 CLI 用法，本地提交 `feat: freeze daily backtest inputs for replay`。
+
+**状态（2026-12-18）**：全部落地。新增 `backtest/input_snapshot.py`（SnapshotRef / freeze_inputs /
+read_manifest / read_inputs / SnapshotLoader / engine_fingerprint / strategy_fingerprint），
+`loader.cached_frame`、`run.py`（`_Guarded` 冻结点、`run(freeze=…, freeze_meta=…, parent_run_id=…)`、
+`Result.input_snapshot`、`replay_run`）、`run_card.patch_reproducibility`、`cli.py`
+（`VRA_DATA_ROOT` 落盘 + `{"action":"replay","run_id":…}`，只接受 run_id）与
+`orchestrator/src/service.ts` runTool 注入 `VRA_DATA_ROOT`。测试：`test_input_snapshot.py`
+（21 项）+ `test_run.py` 追加 11 项（含停牌/涨停封板/基准的小样本离线重放逐字节比对）+
+新文件 `test_cli_replay.py`（13 项，真实子进程持久化与离线重放）；backtest 全量 643 通过、
+mypy 干净、orchestrator typecheck 通过。约束数据在 config 层 → 进 manifest 元数据，
+开在线富化的运行重放拒绝（README 已写明，不宣称冻结了帧外约束）。快照体积实测：
+2 只 A 股 + 基准 × 1215 根 × 7 列 ≈ 283 KiB。计划里 `--replay-run <run_id>` 的旗标写法按
+「沿当前命令结构」落为 JSON stdin 的 `action: "replay"`（cli 本来就是 JSON 入口，没有旗标）。
 
 ### Task 4：内置日线策略时间诊断（3–5 人日，依赖 Task 3）
 

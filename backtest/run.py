@@ -15,16 +15,28 @@ from __future__ import annotations
 import json
 import logging
 import tempfile
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Protocol
+from typing import Any, Dict, List, Optional, Protocol, cast
 
 import pandas as pd
 
 from backtest.engines.china_a import ChinaAEngine
 from backtest.engines.global_equity import GlobalEquityEngine
-from backtest.gate import Plan, Refusal
+from backtest.gate import Plan, Refusal, plan_backtest
+from backtest.input_snapshot import (
+    SnapshotError,
+    SnapshotLoader,
+    SnapshotRef,
+    engine_fingerprint,
+    freeze_inputs,
+    read_inputs,
+    read_manifest,
+    strategy_fingerprint,
+)
 from backtest.loader import SymbolProvenance, VibeLoader, index_spec
+from backtest.run_card import patch_reproducibility
+from backtest.strategies import BUILTIN
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +65,8 @@ class Result:
     benchmark: Optional[SymbolProvenance] = None
     #: 月度 / 年度表、最深几段回撤、画图序列 —— 全部读自引擎写出的 equity.csv
     report: Optional[Dict[str, Any]] = None
+    #: 冻结输入快照引用（freeze=True 且保存成功时）；None = 这次运行只可追溯、不可重放
+    input_snapshot: Optional[SnapshotRef] = None
 
     def summary(self) -> str:
         m = self.metrics
@@ -107,10 +121,13 @@ class _Guarded:
     喂给策略的那一刻两样都有。检查不过就抛，让回测**在出报告之前**死掉。
     """
 
-    def __init__(self, inner: Strategy, plan: Plan) -> None:
+    def __init__(self, inner: Strategy, plan: Plan, capture_frames: bool = False) -> None:
         self.inner, self.plan = inner, plan
         self.name = getattr(inner, "name", type(inner).__name__)
         self.note: str = ""
+        #: 要冻结的帧：策略**实际看到**的那份（富化之后、模拟之前）
+        self.frozen: Dict[str, pd.DataFrame] = {}
+        self.capture_frames = capture_frames
 
     def generate(self, data_map: Dict[str, pd.DataFrame]) -> Dict[str, pd.Series]:
         # ① 样本够不够 —— 按**实际 bar 数**，不是按日历估的那个数。
@@ -152,6 +169,10 @@ class _Guarded:
                 "、".join(f"{c} 仅 {n} 根" for c, n in sorted(thin.items()))
             )
 
+        if self.capture_frames:
+            # 冻结点放在检查之后、策略消费之前：策略看到的就是帧里存的
+            self.frozen.update({c: df.copy() for c, df in data_map.items()})
+
         sig = self.inner.generate(data_map)
 
         # ② 策略发了引擎会**静默拒掉**的信号 —— 那样报告描述的是另一个策略
@@ -185,12 +206,74 @@ def make_engine(plan: Plan, config: Dict[str, Any]):
     return cls(config)
 
 
+def _freeze_metadata(plan: Plan, config: Dict[str, Any], engine: Any, strategy: Strategy,
+                     loader: Any, bench_meta: Optional[Dict[str, Any]],
+                     freeze_meta: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """冻结进 manifest 的元数据 —— 重放靠它认出「还是那次运行」:
+    引擎 / 策略类与指纹、计划参数、每只票的来源、以及有没有开在线富化。
+    🔴 里面**没有时间戳、没有本机绝对路径**:相同输入必须冻结出相同指纹。"""
+    fz = dict(freeze_meta or {})
+    asked = set(plan.codes)
+    meta: Dict[str, Any] = {
+        "strategy_key": fz.get("strategy_key"),
+        "strategy_params": fz.get("strategy_params") or {},
+        "strategy_class": fz.get("strategy_class") or type(strategy).__name__,
+        "strategy_fingerprint": strategy_fingerprint(type(strategy)),
+        "engine": {"class": type(engine).__name__, "fingerprint": engine_fingerprint(type(engine))},
+        "config": {
+            "codes": list(plan.codes), "start": plan.start, "end": plan.end,
+            "style": plan.style.key, "market": plan.market.key,
+            "interval": config.get("interval", "1D"), "initial_cash": plan.initial_cash,
+            "allow_short": plan.allow_short, "benchmark": config.get("benchmark"),
+            "online_enrichment": {k: bool(config.get(k))
+                                  for k in ("fundamental_fields", "event_feeds", "optimizer")},
+        },
+        "plan": {"codes": list(plan.codes), "start": plan.start, "end": plan.end,
+                 "style": plan.style.key, "initial_cash": plan.initial_cash,
+                 "allow_short": plan.allow_short},
+        "provenance": {c: asdict(p) for c, p in (getattr(loader, "provenance", None) or {}).items()
+                       if c in asked},
+    }
+    if bench_meta:
+        meta["benchmark_provenance"] = bench_meta
+    return meta
+
+
+def _freeze_run(run_dir: Path, plan: Plan, config: Dict[str, Any], engine: Any, strategy: Strategy,
+                loader: Any, guarded: _Guarded, metrics: Dict[str, Any],
+                freeze_meta: Optional[Dict[str, Any]], parent_run_id: Optional[str]) -> SnapshotRef:
+    """冻结这次运行的最终输入并登记进 run_card。异常交给调用方披露,不在这里吞。"""
+    frozen = dict(guarded.frozen)
+    bench_ticker = metrics.get("benchmark_ticker")
+    bench_meta = None
+    if bench_ticker and hasattr(loader, "cached_frame"):
+        bench_frame = loader.cached_frame(bench_ticker, config.get("start_date", ""), config.get("end_date", ""))
+        if bench_frame is not None:
+            frozen[str(bench_ticker)] = bench_frame
+            bp = (getattr(loader, "benchmark_provenance", None) or {}).get(bench_ticker)
+            if bp is not None:
+                bench_meta = {str(bench_ticker): asdict(bp)}
+    meta = _freeze_metadata(plan, config, engine, strategy, loader, bench_meta, freeze_meta)
+    ref = freeze_inputs(run_dir, frozen, meta)
+    patch_reproducibility(run_dir, input_snapshot=ref.to_dict(), parent_run_id=parent_run_id)
+    return ref
+
+
 def run(plan: Plan | Refusal, strategy: Strategy, run_dir: Optional[Path] = None,
-        python: Optional[str] = None, loader: Optional[VibeLoader] = None,
-        config_overrides: Optional[Dict[str, Any]] = None) -> Result:
+        python: Optional[str] = None,
+        # VibeLoader 或 SnapshotLoader(离线重放)——引擎与冻结只用 fetch / cached_frame /
+        # failures / provenance / benchmark_* 这几个共同接口,所以这里不钉死具体类
+        loader: Optional[Any] = None,
+        config_overrides: Optional[Dict[str, Any]] = None,
+        freeze: bool = False, freeze_meta: Optional[Dict[str, Any]] = None,
+        parent_run_id: Optional[str] = None) -> Result:
     """按闸口给的计划跑一次回测。
 
     传进来的若是 :class:`Refusal`，直接抛 —— 调用方本该先看闸口的结论。
+
+    ``freeze=True`` 时把策略实际看到的最终帧(+基准帧)冻成快照,引用登记进 run_card
+    与 ``Result.input_snapshot``。快照写失败**不炸掉已跑完的回测**,但必须在 notes 里
+    说清「未保存快照,只可追溯、不可重放」。
     """
     if isinstance(plan, Refusal):
         raise ValueError(f"闸口拒绝了这次回测：{plan.reason}（{plan.remedy}）")
@@ -203,7 +286,7 @@ def run(plan: Plan | Refusal, strategy: Strategy, run_dir: Optional[Path] = None
     config = {**plan.to_config(), **(config_overrides or {})}
     engine = make_engine(plan, config)
 
-    guarded = _Guarded(strategy, plan)
+    guarded = _Guarded(strategy, plan, capture_frames=freeze)
     try:
         metrics = engine.run_backtest(
             config=config, loader=loader, signal_engine=guarded,
@@ -256,6 +339,17 @@ def run(plan: Plan | Refusal, strategy: Strategy, run_dir: Optional[Path] = None
             if isinstance(fallback, (int, float)) and fallback == fallback
             else f"指定的基准 {name} 没有取到{reason}，本次**没有任何对照**"
         )
+    input_snapshot: Optional[SnapshotRef] = None
+    if freeze:
+        try:
+            input_snapshot = _freeze_run(run_dir, plan, config, engine, strategy, loader,
+                                         guarded, metrics, freeze_meta, parent_run_id)
+        except Exception as exc:                    # noqa: BLE001
+            # 快照失败不该炸掉一次已经跑完的回测 —— 但必须说出来:
+            # 这次运行从此只可追溯(run_card + artifacts),不可重放。
+            notes.append(f"未保存快照（{type(exc).__name__}: {exc}）；这次运行只可追溯、不可重放")
+            input_snapshot = None
+
     report = None
     equity_csv = run_dir / "artifacts" / "equity.csv"
     if equity_csv.exists():
@@ -271,4 +365,72 @@ def run(plan: Plan | Refusal, strategy: Strategy, run_dir: Optional[Path] = None
         run_dir=run_dir, missing=missing,
         benchmark=(getattr(loader, "benchmark_provenance", None) or {}).get(metrics.get("benchmark_ticker") or ""),
         report=report,
+        input_snapshot=input_snapshot,
     )
+
+
+def replay_run(source_run_dir: Path | str, out_dir: Optional[Path | str] = None,
+               parent_run_id: Optional[str] = None) -> Result:
+    """离线重放一次冻结过的运行 —— 只读源运行目录里的快照,全程不碰网络与取数层。
+
+    拒绝(:class:`SnapshotError`,都带原因):没有 run_card、没有冻结输入(旧运行只可追溯)、
+    快照被篡改 / 缺文件 / 版本不符、引擎或策略代码漂移、策略未知、
+    原运行开了在线富化(冻结行情不足以复现)、闸口在重放时拒绝。
+    重放跑完会**重新冻结**同一份输入:指纹与原运行一致才算数(确定性校验)。
+    """
+    source = Path(source_run_dir)
+    card_path = source / "run_card.json"
+    if not card_path.is_file():
+        raise SnapshotError(f"运行目录里没有 run_card.json,找不到冻结输入:{source.name}")
+    try:
+        card = json.loads(card_path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise SnapshotError(f"run_card.json 不是合法 JSON:{exc}") from exc
+    repro = card.get("reproducibility") or {}
+    snap = repro.get("input_snapshot")
+    if not isinstance(snap, dict):
+        raise SnapshotError("这次运行没有冻结输入 —— 无法重放;旧运行只能通过 run_card 与产物追溯")
+    ref = SnapshotRef.from_dict(snap)
+    manifest = read_manifest(source, ref)
+    meta = manifest.get("metadata") or {}
+
+    engine_info = meta.get("engine") or {}
+    engine_cls = ENGINES.get(str(engine_info.get("class") or ""))
+    if engine_cls is None:
+        raise SnapshotError(f"快照记录的引擎不存在:{engine_info.get('class')!r} —— 无法重放")
+    if engine_fingerprint(engine_cls) != engine_info.get("fingerprint"):
+        raise SnapshotError("引擎代码指纹不一致(漂移)—— 不在另一套引擎规则上重放")
+
+    key = meta.get("strategy_key")
+    if not isinstance(key, str) or key not in BUILTIN:
+        raise SnapshotError(f"快照记录的策略未知:{key!r} —— 无法重放")
+    strategy_cls = cast(type, BUILTIN[key])     # BUILTIN 声明成 Callable;这里拿来构造实例,就是类
+    if str(meta.get("strategy_class") or strategy_cls.__name__) != strategy_cls.__name__:
+        raise SnapshotError("快照记录的策略类名与当前实现不符 —— 策略代码可能漂移了")
+    if strategy_fingerprint(strategy_cls) != meta.get("strategy_fingerprint"):
+        raise SnapshotError("策略源码指纹不一致(漂移)—— 不在另一套策略代码上重放")
+    params = meta.get("strategy_params") or {}
+
+    enrichment = (meta.get("config") or {}).get("online_enrichment") or {}
+    active = sorted(k for k, v in enrichment.items() if v)
+    if active:
+        raise SnapshotError(f"原运行启用了在线富化（{'、'.join(active)}）；冻结行情不足以离线复现")
+
+    pmeta = meta.get("plan") or {}
+    plan = plan_backtest(codes=pmeta.get("codes") or [], start=str(pmeta.get("start") or ""),
+                         end=str(pmeta.get("end") or ""), style=str(pmeta.get("style") or "long"),
+                         initial_cash=pmeta.get("initial_cash") or 1_000_000,
+                         allow_short=bool(pmeta.get("allow_short")))
+    if not isinstance(plan, Plan):
+        raise SnapshotError(f"闸口在重放时拒绝了:{plan.reason}（{plan.remedy}）")
+
+    frames = read_inputs(source, ref)
+    provenance = {c: SymbolProvenance(**d) for c, d in (meta.get("provenance") or {}).items()}
+    benchmark_provenance = {c: SymbolProvenance(**d)
+                            for c, d in (meta.get("benchmark_provenance") or {}).items()}
+    loader = SnapshotLoader(frames, provenance, benchmark_provenance)
+    out = Path(out_dir) if out_dir is not None else source.parent / f"{source.name}--replay"
+    return run(plan, strategy_cls(**params), run_dir=out, loader=loader, freeze=True,
+               freeze_meta={"strategy_key": key, "strategy_params": params,
+                            "strategy_class": strategy_cls.__name__},
+               parent_run_id=parent_run_id)

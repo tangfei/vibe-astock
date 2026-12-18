@@ -95,6 +95,41 @@ def write_run_card(
     return card
 
 
+def patch_reproducibility(
+    run_dir: Path,
+    *,
+    input_snapshot: Mapping[str, Any] | None = None,
+    parent_run_id: str | None = None,
+) -> dict[str, Any] | None:
+    """给已写好的 run_card 补登冻结输入 —— 快照在引擎跑完之后才写出,卡片在这里补。
+
+    Returns:
+        更新后的卡片;目录里没有 ``run_card.json`` 时返回 ``None``(不造一份新卡)。
+    """
+    run_dir = Path(run_dir)
+    json_path = run_dir / "run_card.json"
+    if not json_path.is_file():
+        return None
+    try:
+        card = json.loads(json_path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return None
+    if not isinstance(card, dict):
+        return None
+    reproducibility = card.setdefault("reproducibility", {})
+    if input_snapshot is not None:
+        reproducibility["input_snapshot"] = _json_safe(input_snapshot)
+    if parent_run_id is not None:
+        reproducibility["parent_run_id"] = str(parent_run_id)
+    card = _json_safe(card)
+    json_path.write_text(
+        json.dumps(card, ensure_ascii=False, indent=2, sort_keys=True, default=str, allow_nan=False) + "\n",
+        encoding="utf-8",
+    )
+    (run_dir / "run_card.md").write_text(_render_markdown(card), encoding="utf-8")
+    return card
+
+
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
@@ -199,6 +234,11 @@ def _render_markdown(card: Mapping[str, Any]) -> str:
     lines.append(f"- config_hash: `{reproducibility.get('config_hash', '')}`")
     if "strategy_hash" in reproducibility:
         lines.append(f"- strategy_hash: `{reproducibility['strategy_hash']}`")
+    snapshot = reproducibility.get("input_snapshot")
+    if isinstance(snapshot, Mapping) and snapshot.get("snapshot_id"):
+        lines.append(f"- input_snapshot: `{snapshot['snapshot_id']}`")
+    if reproducibility.get("parent_run_id"):
+        lines.append(f"- parent_run_id: `{reproducibility['parent_run_id']}`")
 
     lines.extend(["", "## Data Sources"])
     data_sources = card.get("data_sources", [])

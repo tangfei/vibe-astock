@@ -538,6 +538,25 @@ class VibeLoader:
             self._cache[key] = df.copy()
         return out
 
+    def cached_frame(self, code: str, start_date: str, end_date: str) -> Optional[pd.DataFrame]:
+        """从缓存里取回之前取过的 (代码, 起, 止) 帧（副本）—— 冻结输入快照用它拿基准帧。
+
+        缓存键按调用方传进来的原样代码记的，这里先按原样找、再按规整后的代码找。
+        没取过就返回 None —— 快照冻结宁缺基准帧，也不重新取一次数。
+        """
+        keys = [(str(code), str(start_date), str(end_date))]
+        try:
+            canonical = canonical_code(code)
+        except LoaderError:
+            canonical = None
+        if canonical is not None:
+            keys.append((canonical, str(start_date), str(end_date)))
+        for key in keys:
+            hit = self._cache.get(key)
+            if hit is not None:
+                return hit.copy()
+        return None
+
     def _fetch_index_into(self, out: Dict[str, pd.DataFrame], ticker: str, start_date: str, end_date: str) -> None:
         spec = index_spec(ticker)
         try:

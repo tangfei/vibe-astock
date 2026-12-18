@@ -20,16 +20,20 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import re
 import sys
 import tempfile
+import uuid
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from backtest.gate import Plan, plan_backtest  # noqa: E402
-from backtest.run import BacktestNotValid, Result, run  # noqa: E402
+from backtest.input_snapshot import SnapshotError  # noqa: E402
+from backtest.run import BacktestNotValid, Result, replay_run, run  # noqa: E402
 from backtest.strategies import BUILTIN, Rsrs  # noqa: E402
 from backtest.stdio_utf8 import force_utf8_stdio  # noqa: E402
 from backtest.loader import INDEX_BASIS, LoaderError, VibeLoader, price_basis  # noqa: E402
@@ -253,6 +257,59 @@ def _result_view(r: Result, charts: bool = False, sensitivity: dict | None = Non
     return view
 
 
+_RUN_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+_RUNS_DIRNAME = "backtest-runs"
+
+
+def _new_run_id() -> str:
+    """落盘运行的 id:UTC 时间戳 + 随机后缀。它不进快照指纹(确定性靠 manifest,不靠 id)。"""
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
+    return f"bt-{stamp}-{uuid.uuid4().hex[:8]}"
+
+
+def _persist_root() -> Optional[Path]:
+    """``VRA_DATA_ROOT``(服务层注入的账户数据目录)存在时才落盘;否则运行留在临时目录。"""
+    root = os.environ.get("VRA_DATA_ROOT")
+    return Path(root) if root else None
+
+
+def handle_replay(req: dict[str, Any]) -> dict[str, Any]:
+    """重放入口 —— **只接受 run_id**,多一个键都拒:冻结参数不能被调用方或模型覆盖。
+
+    结论同样三分:``ok``(重放完成)、``refused``(闸口在重放时拒绝)、``error``(出错 /
+    没有冻结输入 / 指纹漂移 / 找不到运行)。错误消息过 :func:`_public_error`,不带路径与凭据。
+    """
+    allowed = {"action", "run_id", "charts"}
+    extra = sorted(set(req) - allowed)
+    if extra:
+        return {"ok": False, "error": f"重放只接受 action、run_id 与 charts；{('、'.join(extra))} 不能覆盖冻结参数"}
+    run_id = req.get("run_id")
+    if not isinstance(run_id, str) or not _RUN_ID_RE.fullmatch(run_id):
+        return {"ok": False, "error": "run_id 缺失或非法（形如 bt-20260101T120000-ab12cd34）"}
+    root = _persist_root()
+    if root is None:
+        return {"ok": False, "error": "重放需要 VRA_DATA_ROOT（账户数据目录）定位历史运行；没有落盘过的运行找不到"}
+    base = root.resolve() / _RUNS_DIRNAME
+    src = base / run_id
+    if not src.is_dir() or not src.resolve().is_relative_to(base):
+        return {"ok": False, "error": f"找不到运行 {run_id}"}
+    out = base / f"{run_id}--replay-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S')}"
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            result = replay_run(src, out_dir=out, parent_run_id=run_id)
+    except SnapshotError as exc:
+        return {"ok": False, "error": _public_error(exc)}
+    except BacktestNotValid as exc:
+        return {"ok": False, "refused": {"reason": str(exc), "remedy": "冻结输入在重放时不满足闸口；这通常意味着引擎或数据口径变了"}}
+    except (ValueError, TypeError, LoaderError) as exc:
+        return {"ok": False, "error": _public_error(exc)}
+    except Exception:  # noqa: BLE001
+        return {"ok": False, "error": "重放内部执行失败，本次没有生成有效结果。"}
+    return {"ok": True, "result": _result_view(result, charts=req.get("charts") is True),
+            "parent_run_id": run_id}
+
+
 def main() -> None:
     # 🔴 **必须在打任何 JSON 之前**：中文 Windows 的管道默认 GBK，
     #    含 \xa0 会当场崩、其余中文会变成 Node 按 UTF-8 读不懂的字节（上游 issue #27）。
@@ -269,6 +326,9 @@ def main() -> None:
         return
     if req.get("action") == "catalog":
         print(json.dumps({"ok": True, "catalog": _catalog()}, ensure_ascii=False))
+        return
+    if req.get("action") == "replay":
+        print(json.dumps(handle_replay(req), ensure_ascii=False))
         return
 
     try:
@@ -296,16 +356,30 @@ def main() -> None:
         # 🔴 引擎会往 stdout 打整份 metrics JSON —— 不接住的话,
         #    我们这份 JSON 前面会多出一坨,调用方 parse 直接失败。
         buf = io.StringIO()
+        # 有 VRA_DATA_ROOT(账户数据目录)就落盘:产物、run_card、输入快照都在
+        # <root>/backtest-runs/<run_id>/ 下,重放靠 run_id 找回它们;没有就留在临时目录。
+        root = _persist_root()
+        run_id = _new_run_id() if root is not None else None
         with tempfile.TemporaryDirectory(prefix="vra-backtest-") as scratch:
             with contextlib.redirect_stdout(buf):
+                if root is not None and run_id is not None:
+                    run_dir = root.resolve() / _RUNS_DIRNAME / run_id
+                else:
+                    run_dir = Path(scratch) / "main"
                 loader = VibeLoader(out_dir=Path(scratch) / "data")
-                result = run(plan, strategy, run_dir=Path(scratch) / "main", loader=loader)
+                result = run(plan, strategy, run_dir=run_dir, loader=loader, freeze=True,
+                             freeze_meta={"strategy_key": key,
+                                          "strategy_params": req.get("params") or {},
+                                          "strategy_class": type(strategy).__name__})
                 # 扣费前后对照放在网格前面：只多跑一次，不该被网格的时间上限挤掉
                 costs = cost_compare(plan, key, req.get("params") or {}, loader, Path(scratch) / "free", result.metrics)
                 # 同一份已缓存的数据上重跑邻近参数；只对两参数的内置策略做
                 grid = run_grid(plan, key, req.get("params") or {}, loader, Path(scratch) / "grid")
                 view = _result_view(result, charts=req.get("charts") is True, sensitivity=grid, costs=costs)
-        print(json.dumps({"ok": True, "result": view}, ensure_ascii=False))
+        payload: dict[str, Any] = {"ok": True, "result": view}
+        if run_id is not None:
+            payload["run_id"] = run_id
+        print(json.dumps(payload, ensure_ascii=False))
 
     except BacktestNotValid as exc:
         # 运行期守卫拦下的,与闸口同一类结论(数据到手后才知道的那部分)

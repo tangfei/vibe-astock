@@ -344,3 +344,309 @@ def test_tradeless_flat_run_has_undefined_ratios_not_zero():
     assert m2["benchmark_beta"] is None
     assert m["benchmark_beta"] == 0.0, "基准有波动、组合不动：协方差 0，Beta 真的是 0"
     assert calc_metrics(flat, [], 100_000.0)["benchmark_beta"] is None, "没有基准"
+
+
+# ── Task 3:冻结输入与离线重放 ──
+
+FZ = {"strategy_key": "buy_and_hold", "strategy_params": {}, "strategy_class": "BuyAndHold"}
+
+
+class _FreezeLoader:
+    """带 cached_frame 的假 loader,freeze / replay 测试用 —— 全程不碰网络。"""
+
+    name = "vibe"
+
+    def __init__(self, frames, bench):
+        self._frames = dict(frames)
+        self._bench = dict(bench)
+        self.failures: dict = {}
+        self.provenance: dict = {}
+        self.benchmark_failures: dict = {}
+        self.benchmark_provenance: dict = {}
+
+    def fetch(self, codes, start_date, end_date, fields=None, interval="1D"):
+        out = {}
+        for raw in codes:
+            code = str(raw)
+            is_bench = code.startswith("INDEX:")
+            df = self._bench.get(code) if is_bench else self._frames.get(code)
+            if df is None:
+                (self.benchmark_failures if is_bench else self.failures)[code] = "假 loader 没有这份数据"
+                continue
+            out[code] = df.copy()
+            prov = SymbolProvenance(code=code, market="index" if is_bench else "a_share",
+                                    endpoint="synthetic", rows=len(df))
+            (self.benchmark_provenance if is_bench else self.provenance)[code] = prov
+        return out
+
+    def cached_frame(self, code, start_date, end_date):
+        code = str(code)
+        df = self._frames.get(code) or self._bench.get(code)
+        return None if df is None else df.copy()
+
+
+def _frozen_pair(tmp_path):
+    """跑一次带冻结的原始回测,返回 (run_dir, result, frames, bench)。"""
+    from backtest.strategies import BuyAndHold
+    frames = _frames(600, ("600519.SH",))
+    bench = _frames(600, ("INDEX:sh000300",))
+    loader = _FreezeLoader(frames, bench)
+    plan = plan_backtest(codes=["600519.SH"], start="2021-01-01", end="2025-12-31", style="long")
+    result = run(plan, BuyAndHold(), run_dir=tmp_path, loader=loader, freeze=True, freeze_meta=FZ)
+    return tmp_path, result, frames, bench
+
+
+def test_run_freezes_inputs_and_registers_in_run_card(tmp_path):
+    import json as _json
+    from backtest.input_snapshot import read_inputs, read_manifest, SnapshotRef
+    run_dir, result, frames, _bench = _frozen_pair(tmp_path)
+    assert result.input_snapshot is not None
+    card = _json.loads((run_dir / "run_card.json").read_text(encoding="utf-8"))
+    snap = card["reproducibility"]["input_snapshot"]
+    assert snap == result.input_snapshot.to_dict()
+    got = read_inputs(run_dir, SnapshotRef.from_dict(snap))
+    # 策略看到的最终帧 + 基准帧都被冻结
+    assert set(got) == {"600519.SH", "INDEX:sh000300"}
+    pd.testing.assert_frame_equal(got["600519.SH"], frames["600519.SH"], check_dtype=True)
+    manifest = read_manifest(run_dir, result.input_snapshot)
+    roles = {e["code"]: e["role"] for e in manifest["frames"]}
+    assert roles == {"600519.SH": "stock", "INDEX:sh000300": "benchmark"}
+    # 元数据里带着引擎 / 策略指纹与来源,重放靠它们拒绝漂移
+    assert manifest["metadata"]["engine"]["class"] == "ChinaAEngine"
+    assert len(manifest["metadata"]["engine"]["fingerprint"]) == 64
+    assert manifest["metadata"]["strategy_key"] == "buy_and_hold"
+    assert manifest["metadata"]["provenance"]["600519.SH"]["endpoint"] == "synthetic"
+
+
+def test_run_without_freeze_flag_has_no_snapshot(tmp_path):
+    from backtest.strategies import BuyAndHold
+    frames = _frames(600, ("600519.SH",))
+    loader = _FreezeLoader(frames, _frames(600, ("INDEX:sh000300",)))
+    plan = plan_backtest(codes=["600519.SH"], start="2021-01-01", end="2025-12-31", style="long")
+    result = run(plan, BuyAndHold(), run_dir=tmp_path, loader=loader)
+    assert result.input_snapshot is None
+    assert not (tmp_path / "snapshots").exists()
+
+
+def test_freeze_failure_is_disclosed_not_fatal(tmp_path, monkeypatch):
+    """快照写不下去(磁盘满、权限)不该炸掉一次已经跑完的回测 —— 但必须说出来:
+    这次运行只可追溯、不可重放。"""
+    import backtest.run as RUN
+    from backtest.strategies import BuyAndHold
+
+    def _boom(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(RUN, "freeze_inputs", _boom)
+    frames = _frames(600, ("600519.SH",))
+    loader = _FreezeLoader(frames, _frames(600, ("INDEX:sh000300",)))
+    plan = plan_backtest(codes=["600519.SH"], start="2021-01-01", end="2025-12-31", style="long")
+    result = run(plan, BuyAndHold(), run_dir=tmp_path, loader=loader, freeze=True, freeze_meta=FZ)
+    assert result.input_snapshot is None
+    assert any("未保存快照" in n and "disk full" in n for n in result.notes)
+    assert any("未保存快照" in n for n in _result_view(result)["required_disclosures"])
+
+
+def test_replay_reproduces_run_offline(tmp_path, monkeypatch):
+    import json as _json
+    import subprocess
+    from backtest.run import replay_run
+    run_dir, r1, _, _ = _frozen_pair(tmp_path / "orig")
+
+    def _boom(*args, **kwargs):
+        raise AssertionError("重放碰了子进程 / 网络")
+
+    monkeypatch.setattr(subprocess, "run", _boom)
+    out = tmp_path / "replay"
+    r2 = replay_run(run_dir, out, parent_run_id="bt-parent-1")
+    # 重新冻结出的快照与原运行完全一致(确定性:manifest 无时间戳)
+    assert r2.input_snapshot.to_dict() == r1.input_snapshot.to_dict()
+    # 产物逐字节一致
+    for name in ("trades.csv", "equity.csv"):
+        assert (run_dir / "artifacts" / name).read_bytes() == (out / "artifacts" / name).read_bytes(), name
+    # 标量指标一致
+    for key in ("total_return", "trade_count", "max_drawdown", "sharpe", "benchmark_return", "execution_fees"):
+        assert r2.metrics.get(key) == r1.metrics.get(key), key
+    # provenance 从快照恢复
+    assert r2.provenance["600519.SH"].endpoint == "synthetic"
+    # 卡片登记父运行
+    card2 = _json.loads((out / "run_card.json").read_text(encoding="utf-8"))
+    assert card2["reproducibility"]["parent_run_id"] == "bt-parent-1"
+    assert card2["reproducibility"]["input_snapshot"]["snapshot_id"] == r1.input_snapshot.snapshot_id
+    md = (out / "run_card.md").read_text(encoding="utf-8")
+    assert r1.input_snapshot.snapshot_id in md and "bt-parent-1" in md
+
+
+def test_replay_without_frozen_inputs_says_traceable_only(tmp_path):
+    from backtest.input_snapshot import SnapshotError
+    from backtest.run import replay_run
+    from backtest.run_card import write_run_card
+    write_run_card(tmp_path, config={"codes": ["600519.SH"], "interval": "1D"}, metrics={"total_return": 0.1})
+    with pytest.raises(SnapshotError, match="冻结|重放"):
+        replay_run(tmp_path, tmp_path / "out")
+    # 没有 run_card 的目录同样说清楚,不炸成 traceback
+    with pytest.raises(SnapshotError):
+        replay_run(tmp_path / "empty", tmp_path / "out2")
+
+
+def _tamper_manifest(run_dir, ref, mutate):
+    """改 manifest 元数据并同步卡片里的摘要 —— 让语义校验(指纹 / 策略 / 富化)成为拦截点。"""
+    import hashlib
+    import json as _json
+    mp = run_dir / "snapshots" / ref.snapshot_id / "manifest.json"
+    m = _json.loads(mp.read_text(encoding="utf-8"))
+    mutate(m)
+    blob = _json.dumps(m, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    mp.write_bytes(blob)
+    sha = hashlib.sha256(blob).hexdigest()
+    card_path = run_dir / "run_card.json"
+    card = _json.loads(card_path.read_text(encoding="utf-8"))
+    card["reproducibility"]["input_snapshot"]["manifest_sha256"] = sha
+    card_path.write_text(_json.dumps(card, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return sha
+
+
+def test_replay_rejects_engine_fingerprint_drift(tmp_path):
+    from backtest.input_snapshot import SnapshotError
+    from backtest.run import replay_run
+    run_dir, r1, _, _ = _frozen_pair(tmp_path / "orig")
+    _tamper_manifest(run_dir, r1.input_snapshot,
+                     lambda m: m["metadata"]["engine"].__setitem__("fingerprint", "0" * 64))
+    with pytest.raises(SnapshotError, match="漂移|指纹"):
+        replay_run(run_dir, tmp_path / "out")
+
+
+def test_replay_rejects_unknown_strategy(tmp_path):
+    from backtest.input_snapshot import SnapshotError
+    from backtest.run import replay_run
+    run_dir, r1, _, _ = _frozen_pair(tmp_path / "orig")
+    _tamper_manifest(run_dir, r1.input_snapshot,
+                     lambda m: m["metadata"].__setitem__("strategy_key", "nope"))
+    with pytest.raises(SnapshotError, match="策略"):
+        replay_run(run_dir, tmp_path / "out")
+
+
+def test_replay_rejects_strategy_source_drift(tmp_path):
+    from backtest.input_snapshot import SnapshotError
+    from backtest.run import replay_run
+    run_dir, r1, _, _ = _frozen_pair(tmp_path / "orig")
+    _tamper_manifest(run_dir, r1.input_snapshot,
+                     lambda m: m["metadata"].__setitem__("strategy_fingerprint", "f" * 64))
+    with pytest.raises(SnapshotError, match="策略"):
+        replay_run(run_dir, tmp_path / "out")
+
+
+def test_replay_rejects_online_enrichment_config(tmp_path):
+    """原运行开了在线富化(基本面 / 事件 / 优化器)时,冻结的行情不足以离线复现 ——
+    重放必须拒绝,而不是拿纯行情跑出一份看着正常的结果。"""
+    from backtest.input_snapshot import SnapshotError
+    from backtest.run import replay_run
+    run_dir, r1, _, _ = _frozen_pair(tmp_path / "orig")
+
+    def _mutate(m):
+        m["metadata"]["config"]["online_enrichment"]["fundamental_fields"] = True
+
+    _tamper_manifest(run_dir, r1.input_snapshot, _mutate)
+    with pytest.raises(SnapshotError, match="富化"):
+        replay_run(run_dir, tmp_path / "out")
+
+
+def _rich_sample():
+    """小型 A 股样本:两只票、价格有起伏(有成交有费用)、A 中段停 20 个交易日(缺口)、
+    某日开盘封在涨停价(涨跌停判定用得到 raw_open/raw_pre_close)、外加基准指数。"""
+    import numpy as np
+    idx = pd.date_range("2021-01-04", periods=560, freq="B").astype("datetime64[ns]")
+    rng = np.random.default_rng(42)
+
+    def _path(n, seed_close):
+        steps = rng.normal(0.0005, 0.02, n)
+        return seed_close * (1 + steps).cumprod()
+
+    def _frame_for(closes, halt=None, limit_up_bar=None):
+        df = pd.DataFrame({
+            "open": closes, "high": closes * 1.02, "low": closes * 0.98,
+            "close": closes, "volume": rng.integers(1_000, 50_000, len(closes)).astype("float64"),
+        }, index=idx[:len(closes)])
+        prev_close = df["close"].shift(1).fillna(df["close"].iloc[0])
+        df["raw_pre_close"] = prev_close
+        df["raw_open"] = df["close"]
+        if limit_up_bar is not None:
+            # 开盘就封死涨停:raw_pre_close × 1.10 四舍五入到分 —— 引擎按封板拒单
+            df.iloc[limit_up_bar, df.columns.get_loc("raw_open")] = round(float(prev_close.iloc[limit_up_bar]) * 1.10, 2)
+        if halt is not None:
+            # 停牌 = 那 20 个交易日**没有行**,不是补 0
+            df = df.drop(df.index[halt[0]:halt[1]])
+        return df
+
+    closes_a = _path(560, 20.0)
+    closes_b = _path(560, 8.0)
+    bench_closes = _path(560, 3900.0)
+    frames = {
+        "600519.SH": _frame_for(closes_a, halt=(100, 120), limit_up_bar=300),
+        "300308.SZ": _frame_for(closes_b),
+        "INDEX:sh000300": _frame_for(bench_closes),
+    }
+    return frames
+
+
+def test_replay_parity_on_rich_sample_with_halt_limit_and_benchmark(tmp_path, monkeypatch):
+    """计划口径的集成测试:含停牌缺口、涨停封板辅助列与基准的小样本,断网重放后
+    逐笔成交(trades.csv)、费用与每日权益(equity.csv)、关键指标与原运行逐项一致。"""
+    from backtest.run import replay_run
+    from backtest.strategies import MaCross
+    frames = _rich_sample()
+    stock_frames = {c: f for c, f in frames.items() if not c.startswith("INDEX:")}
+    bench_frames = {c: f for c, f in frames.items() if c.startswith("INDEX:")}
+    loader = _FreezeLoader(stock_frames, bench_frames)
+    plan = plan_backtest(codes=list(stock_frames), start="2021-01-04", end="2025-12-31", style="long")
+    fz = {"strategy_key": "ma_cross", "strategy_params": {"fast": 5, "slow": 20}, "strategy_class": "MaCross"}
+    r1 = run(plan, MaCross(5, 20), run_dir=tmp_path / "orig", loader=loader, freeze=True, freeze_meta=fz)
+    assert r1.input_snapshot is not None
+
+    def _boom(*args, **kwargs):
+        raise AssertionError("重放碰了子进程 / 网络")
+
+    import subprocess
+    monkeypatch.setattr(subprocess, "run", _boom)
+    r2 = replay_run(tmp_path / "orig", tmp_path / "replay", parent_run_id=r1.input_snapshot.snapshot_id)
+    assert r2.input_snapshot.to_dict() == r1.input_snapshot.to_dict()
+    for name in ("trades.csv", "equity.csv", "positions.csv"):
+        assert (tmp_path / "orig" / "artifacts" / name).read_bytes() == \
+               (tmp_path / "replay" / "artifacts" / name).read_bytes(), name
+    for key in ("total_return", "trade_count", "fill_count", "execution_fees", "max_drawdown", "sharpe"):
+        assert r2.metrics.get(key) == r1.metrics.get(key), key
+    # 冻结里确实带着停牌缺口与涨跌停辅助列(不是只有 OHLCV 的"简化版")
+    from backtest.input_snapshot import read_inputs, SnapshotRef
+    got = read_inputs(tmp_path / "orig", SnapshotRef.from_dict(r1.input_snapshot.to_dict()))
+    a = got["600519.SH"]
+    assert len(a) == len(frames["600519.SH"])          # 缺口保留:停牌日没有行
+    assert "raw_open" in a.columns and "raw_pre_close" in a.columns
+    assert set(got) == set(frames)                     # 基准也冻了
+
+
+def test_frozen_inputs_are_independent_of_later_frame_changes(tmp_path):
+    """原数据缓存改动不影响已冻结输入:冻结是序列化快照,不是对原帧的引用。"""
+    from backtest.input_snapshot import freeze_inputs, read_inputs
+    df = _frames(30)["600519.SH"]                      # 常量列:close/volume 都是 1.0
+    ref = freeze_inputs(tmp_path, {"600519.SH": df}, {})
+    df.loc[df.index[3], "close"] = 999.0               # 冻结之后原帧被改
+    df.loc[df.index[4], "volume"] = -1.0
+    got = read_inputs(tmp_path, ref)["600519.SH"]
+    assert got.loc[got.index[3], "close"] == 1.0
+    assert got.loc[got.index[4], "volume"] == 1.0
+
+
+def test_patch_reproducibility_updates_card_and_markdown(tmp_path):
+    from backtest.run_card import patch_reproducibility, write_run_card
+    d = tmp_path / "c"
+    write_run_card(d, config={"codes": ["600519.SH"], "interval": "1D"}, metrics={"total_return": 0.1})
+    snap = {"schema_version": 1, "snapshot_id": "snap-" + "a" * 16, "manifest_sha256": "b" * 64}
+    card = patch_reproducibility(d, input_snapshot=snap, parent_run_id="bt-x")
+    assert card is not None
+    assert card["reproducibility"]["input_snapshot"] == snap
+    assert card["reproducibility"]["parent_run_id"] == "bt-x"
+    md = (d / "run_card.md").read_text(encoding="utf-8")
+    assert "snap-" + "a" * 16 in md and "bt-x" in md
+    # 没有卡片的目录:安静返回 None,不造一份
+    assert patch_reproducibility(tmp_path / "none", input_snapshot=snap) is None
+    assert not (tmp_path / "none").exists()
