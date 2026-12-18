@@ -2,6 +2,8 @@
 
 本目录只留在用的文档（历史验收、里程碑与 triage 记录已在本 fork 移除，见 git 历史）：
 
+- [tick-stock-panel-analysis.md](tick-stock-panel-analysis.md) — TSP 项目借鉴分析、功能差异、许可边界与分批实现任务（2026-12-18，待实施）。
+
 - [fork-maintenance.md](fork-maintenance.md) — **本 fork 的状态**：部署与提交去向、上游同步、已移除的内容、后续功能落位、Windows 验证基线。新会话先读这一篇。
 - [model-access.md](model-access.md) — 模型接入指南：三家本机订阅 / 模型 API、执行方式、兼容矩阵、远程访问和 provider 扩展。
 - [docker-deployment.md](docker-deployment.md) — 可选的容器化部署：`Dockerfile` / `docker-compose.yml` 用法、端口与安全姿势、数据持久化与升级。
