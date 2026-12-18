@@ -50,11 +50,13 @@
 - `DataStatusItem = { endpoint: string; source: string; capability: string; declared: boolean; ready: boolean | null; probe_status: 'ok' | 'partial' | 'failed' | 'timeout' | 'crash' | 'unverified'; checked_at: string | null; data_as_of: string | null; latency_ms: number | null; degraded: string | null; reason: string | null }`。
 - capability 首版映射到 `daily/quote/calendar/financial/shortline/other`；映射仅供展示，不控制或重写现有数据路由。读取 registry 元数据及 `.local/health` 最新完整报告，扫描范围与大小应有限制；不从浏览器指定文件路径。
 
-- [ ] 写失败测试：`missing_report_is_unverified`、`malformed_report_is_gap`、`secrets_are_never_serialized`、`single_sample_is_not_global_health`；断言缺报告时 `checked_at === null`、端点为 `unverified`，响应不含环境变量值、命令 stderr 原文或本机绝对路径。
-- [ ] 在 orchestrator 运行 `node --test test/data_status.test.ts`，确认新增接口未实现时失败。
-- [ ] 实现读取与校验。复用既有路径安全工具；报告过期仍保留原时间与状态，页面解释为历史记录。错误只返回脱敏分类；凭据 readiness 从 registry 的 auth_env 存在性判断，不序列化环境对象；无凭据要求可为 true，未知为 null。不发联网探针。
-- [ ] 运行上述测试和 `npm run typecheck`；预期全部通过。验证同一报告多次读取不触发 fetch 或改写报告。
-- [ ] 检查 diff 后本地提交 `feat: expose read-only data status`。
+- [x] 写失败测试：`missing_report_is_unverified`、`malformed_report_is_gap`、`secrets_are_never_serialized`、`single_sample_is_not_global_health`；断言缺报告时 `checked_at === null`、端点为 `unverified`，响应不含环境变量值、命令 stderr 原文或本机绝对路径。
+- [x] 在 orchestrator 运行 `node --test test/data_status.test.ts`，确认新增接口未实现时失败。
+- [x] 实现读取与校验。复用既有路径安全工具；报告过期仍保留原时间与状态，页面解释为历史记录。错误只返回脱敏分类；凭据 readiness 从 registry 的 auth_env 存在性判断，不序列化环境对象；无凭据要求可为 true，未知为 null。不发联网探针。
+- [x] 运行上述测试和 `npm run typecheck`；预期全部通过。验证同一报告多次读取不触发 fetch 或改写报告。
+- [x] 检查 diff 后本地提交 `feat: expose read-only data status`。
+
+**状态(2026-12-18)**:完成,提交 `9c5749e`。定向测试 `orchestrator/test/data_status.test.ts` 6/6;`npm run typecheck` 通过;多次读取同报告不触发 fetch / 不改写(mtime 断言覆盖)。orchestrator 完整套件与 Windows 环境基线(41–51 浮动)的对照在后台跑,结果补记到 `docs/fork-maintenance.md` 基线一节。
 
 ### Task 2：系统配置的数据状态区域（1–2 人日，依赖 Task 1）
 
@@ -69,11 +71,14 @@
 - 消费 Task 1 的 `data_status` view，沿现有 backend view 调用模式。
 - `DataStatusPanel({ view }: { view: DataStatusView })` 只渲染；容器负责请求、错误与手动重读。类型沿现有前后端契约组织，不引入运行时后端源码到浏览器。
 
-- [ ] 写失败测试：未验证显示“未验证”，有 checked_at 无 data_as_of 显示“数据日期未知”；失败显示原因；partial + degraded 可见回退；样本说明和最近检查时间可见。
-- [ ] 在 web 运行 `node --test test/data_status.test.ts`，确认缺组件导致失败；沿当前 package.json 的原生 TypeScript 测试方式。
-- [ ] 实现状态表和“重读报告”。重读只拉服务端状态，不等同重测；页面明确报告样本与时间，权限不足沿当前 401/403 行为处理；不增加输入 key 的表单。
-- [ ] 运行定向测试、`npm run build` 和 Settings 相关既有测试；预期通过。人工核查窄屏可读、空报告可解释。
-- [ ] 本地提交 `feat: show datasource status in settings`。
+- [x] 写失败测试：未验证显示“未验证”，有 checked_at 无 data_as_of 显示“数据日期未知”；失败显示原因；partial + degraded 可见回退；样本说明和最近检查时间可见。
+- [x] 在 web 运行 `node --test test/data_status.test.ts`，确认缺组件导致失败；沿当前 package.json 的原生 TypeScript 测试方式。
+- [x] 实现状态表和“重读报告”。重读只拉服务端状态，不等同重测；页面明确报告样本与时间，权限不足沿当前 401/403 行为处理；不增加输入 key 的表单。
+- [x] 运行定向测试、`npm run build` 和 Settings 相关既有测试；预期通过。
+- [ ] 人工核查窄屏可读、空报告可解释(待页面服务重启加载新代码后用浏览器过一遍)。
+- [x] 本地提交 `feat: show datasource status in settings`。
+
+**状态(2026-12-18)**:完成,提交 `1439c45`。`web/test/data_status.test.ts` 2/2(渲染断言走 render.ts,可见内容;backend 打 `/view/data_status` 的 GET 形状);Settings 相关既有测试(data_status + lazy_routes + sec_contact_card + shell_ux + branding_card + ai_settings_persistence + stock_dossier)18/18;web 全量 548/548;`npm run build`(tsc + vite)通过。顺带修复:`research_cancel.test.ts` 第 4 测在 54b2554 改轮询契约后一直未对齐(`pickSeq is not defined`),按新契约补齐 vm 上下文与 clearInterval 模拟,单独提交 `f6daae9`。窄屏/空报告的人工浏览器核查未跑(见上面留空的复选框)。
 
 ### Task 3：日线回测冻结输入及重放（5–8 人日，可独立于 Task 1/2）
 
