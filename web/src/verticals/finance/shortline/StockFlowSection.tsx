@@ -26,7 +26,7 @@ function Badge({ text, title }: { text: string; title: string }) {
   return <span className="ml-1 rounded bg-muted px-1 py-0.5 text-[10px] font-normal text-muted-foreground" title={title}>{text}</span>;
 }
 
-function StockFlowTable({ rows, label }: { rows: StockFlowRow[]; label: string }) {
+function StockFlowTable({ rows, label, onPick }: { rows: StockFlowRow[]; label: string; onPick?: (code: string) => void }) {
   if (!rows.length) return <p className="text-[13px] text-muted-foreground">这一头没读到。</p>;
   return (
     <div className="overflow-x-auto">
@@ -47,7 +47,15 @@ function StockFlowTable({ rows, label }: { rows: StockFlowRow[]; label: string }
             <tr key={`${r.rank}-${r.code}`} className="border-t border-border/40">
               <td className="px-2 py-1 font-mono text-muted-foreground">{r.rank}</td>
               <td className="whitespace-nowrap px-2 py-1 font-medium">
-                {r.name || r.code} <span className="font-mono text-[10px] font-normal text-muted-foreground">{r.code}</span>
+                {/* 给了速览入口(onPick)名称就是按钮 —— 打开跨榜单个股抽屉,只看公开行情与披露;没给就保持纯文本 */}
+                {onPick ? (
+                  <button type="button" onClick={() => onPick(r.code)} title="打开个股速览(公开行情与公司档案)"
+                    aria-label={`速览 ${r.name || r.code}(${r.code})`} className="hover:text-primary hover:underline">
+                    {r.name || r.code} <span className="font-mono text-[10px] font-normal text-muted-foreground">{r.code}</span>
+                  </button>
+                ) : (
+                  <>{r.name || r.code} <span className="font-mono text-[10px] font-normal text-muted-foreground">{r.code}</span></>
+                )}
                 {finite(r.change_pct) === null && <Badge text="无报价" title="停牌或这一轮没取到行情:涨跌幅记「缺」,不当 0" />}
               </td>
               <td className="whitespace-nowrap px-2 py-1 text-muted-foreground">
@@ -88,7 +96,7 @@ export function stockFlowLine(r: StockFlowResult | null): string | null {
   return out.join("\n");
 }
 
-export function StockFlowSection({ st, onRefresh }: { st: ViewState<StockFlowResult>; onRefresh: () => void }) {
+export function StockFlowSection({ st, onRefresh, onPick }: { st: ViewState<StockFlowResult>; onRefresh: () => void; /** 点名称开个股速览抽屉(跨榜单抽屉,只看公开行情与披露);不给就保持纯文本 */ onPick?: (code: string) => void }) {
   const title = "个股资金流(主力净额榜)";
   const hint = "东财个股主力净额榜:流入 / 流出各前十。全市场口径,和持仓、自选无关;ETF 不在榜里。";
   if (st.state === "loading") {
@@ -127,11 +135,11 @@ export function StockFlowSection({ st, onRefresh }: { st: ViewState<StockFlowRes
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <div>
               <div className="mb-1 text-[11px] font-semibold text-muted-foreground">流入前十(主力净额最大)</div>
-              <StockFlowTable rows={safeArray<StockFlowRow>(r.top_in)} label="个股资金流流入前十" />
+              <StockFlowTable rows={safeArray<StockFlowRow>(r.top_in)} label="个股资金流流入前十" onPick={onPick} />
             </div>
             <div>
               <div className="mb-1 text-[11px] font-semibold text-muted-foreground">流出前十(主力净额最小)</div>
-              <StockFlowTable rows={safeArray<StockFlowRow>(r.top_out)} label="个股资金流流出前十" />
+              <StockFlowTable rows={safeArray<StockFlowRow>(r.top_out)} label="个股资金流流出前十" onPick={onPick} />
             </div>
           </div>
         </>

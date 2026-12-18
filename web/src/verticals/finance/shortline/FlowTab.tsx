@@ -52,7 +52,10 @@ const SUGGESTIONS: Record<Sub, string[]> = {
   ],
 };
 
-export function FlowTab() {
+export function FlowTab({ onPickStock, contextPaused = false }: {
+  /** 点个股榜的名称时交给页面开跨榜单速览抽屉(StockPeekDrawer);不给就不长入口 */ onPickStock?: (code: string) => void;
+  /** 抽屉开着:这一段让出 AI 页面上下文(useAiPage 不登记也不清),交给抽屉登记的那份 */ contextPaused?: boolean;
+} = {}) {
   const [sub, setSub] = useState<Sub>("board");
   const [boardNonce, setBoardNonce] = useState(0);
   const [stockNonce, setStockNonce] = useState(0);
@@ -79,7 +82,7 @@ export function FlowTab() {
     title: `盯盘 · 资金流向 · ${SUB_LABEL[sub]}`,
     context,
     suggestions: SUGGESTIONS[sub],
-  } : null);
+  } : null, !contextPaused);
 
   return (
     <div className="space-y-3">
@@ -88,7 +91,7 @@ export function FlowTab() {
         <span className="text-[11px] text-muted-foreground">{SUB_HINT[sub]}</span>
       </div>
       {sub === "board" && <BoardFlowSection st={boardSt} onRefresh={() => setBoardNonce((n) => n + 1)} />}
-      {sub === "stock" && <StockFlowSection st={stockSt} onRefresh={() => setStockNonce((n) => n + 1)} />}
+      {sub === "stock" && <StockFlowSection st={stockSt} onRefresh={() => setStockNonce((n) => n + 1)} onPick={onPickStock} />}
       {sub === "contrib" && (
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">

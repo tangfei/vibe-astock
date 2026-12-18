@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowLeftRight, CalendarDays, Gavel, RefreshCw, RotateCcw, Zap } from "lucide-react";
+import { StockPeekDrawer } from "@/components/StockPeekDrawer";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PageTabs, type PageTab } from "@/components/ui/PageTabs";
 import { cn } from "@/lib/utils";
@@ -38,8 +39,9 @@ const SUBTITLE: Record<Tab, string> = {
  * - 实时动态:页面开着就盯,自动刷新;切走页面就停。
  * - 竞价与盘中路径:后台按时点自动存快照;`?date=` 回看以前存的(**只有这一页吃 date**)。
  * - 资金流向:板块 / 个股 / 指数贡献三个子视图,都是当下口径(不发 date);静默重读只在页面前台打。
+ *   个股榜的名称是跨榜单速览抽屉的入口(公开行情与披露);抽屉开着时这一段让出 AI 上下文,由抽屉登记。
  * - 市场云图(单独一页):行业 × 个股的矩形树图,15 秒静默重读;画布之外永远留一份行业聚合文字榜。
- * 四个分页互斥挂载:同一时刻只有一页登记 AI 上下文,天然不抢。
+ * 四个分页互斥挂载:同一时刻只有一页登记 AI 上下文,天然不抢(速览抽屉是盖在页上的抽屉,开着时接管这一份)。
  */
 export function Watch() {
   const { pathname } = useLocation();
@@ -50,6 +52,9 @@ export function Watch() {
   const date = picked && ISO_DAY.test(picked) ? picked : null;
   const [refreshNonce, setRefreshNonce] = useState(0);
   const [busy, setBusy] = useState(false);
+  // 跨榜单个股速览抽屉:榜单(资金流向 · 个股)里点名称打开,只看公开行情与披露;null = 关着
+  const [peek, setPeek] = useState<string | null>(null);
+  const closePeek = useCallback(() => setPeek(null), []);
 
   const setDate = (d: string | null) => setParams((prev) => {
     const next = new URLSearchParams(prev);
@@ -57,7 +62,8 @@ export function Watch() {
     return next;
   });
   // date 只喂竞价与盘中:切到资金流向时不带它(那页是当下口径)
-  const pickTab = (t: Tab) => navigate({ pathname: t === "live" ? "/watch" : `/watch/${t}`, search: t === "intraday" && params.toString() ? `?${params}` : "" });
+  // 切分页收起速览抽屉:抽屉属于当前页的榜单交互;切走后目标分页自己登记 AI 上下文,归属不打架
+  const pickTab = (t: Tab) => { setPeek(null); navigate({ pathname: t === "live" ? "/watch" : `/watch/${t}`, search: t === "intraday" && params.toString() ? `?${params}` : "" }); };
 
   return (
     <div>
@@ -84,7 +90,9 @@ export function Watch() {
       <PageTabs label="盯盘的分页" value={tab} onChange={pickTab} options={TABS} />
       {tab === "live" ? <LiveTab />
         : tab === "intraday" ? <IntradayTab key={date ?? "today"} date={date} refreshNonce={refreshNonce} onBusy={setBusy} />
-        : <FlowTab />}
+        : <FlowTab onPickStock={setPeek} contextPaused={peek !== null} />}
+      {/* 抽屉挂在页这一级:切分页不丢;开着时资金流向那一段让出 AI 上下文 */}
+      <StockPeekDrawer symbol={peek} onClose={closePeek} />
     </div>
   );
 }
