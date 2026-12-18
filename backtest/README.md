@@ -116,6 +116,36 @@ else:
 echo '{"action":"replay","run_id":"bt-20260101T120000-ab12cd34"}' | python -m backtest.cli
 ```
 
+## 时间一致性诊断（`temporal_check.py`）
+
+日线回测的经典病是**未来函数**（`shift(-1)`、整段分位数回头用）：回测非常好看，实盘一分钱赚不到。
+诊断对冻结快照的输入副本做受控实验，回答「截点之后的数据被扰动 / 截断时，截点及之前的信号变不变」。
+它是**诊断不是裁判**：结论进运行卡的可选诊断字段（`temporal_consistency`），先供报告解释。
+
+- **怎么用** — 回测请求加 `"temporal_check": true`（重放同理），返回里带 `temporal_consistency`
+  摘要；也可以对任何冻结过的运行目录直接调 `backtest.validation.run_temporal_diagnostic(run_dir)`。
+  没冻结输入、执行器没给重算回调、元数据解析不出内置策略 → `unsupported`，不猜。
+  首版目录（catalog）不向 Agent 宣传这个开关。
+- **怎么算** — ①基线确定性探针：原输入复算两次，对不上就报 `insufficient` + 原因（🔴 非确定性
+  基线的差异归因不了，不能武断称未来依赖）；②每个截点做确定性副本：`perturb` 把截点后的数值列
+  乘逐列固定因子（`1 + 1e-4 + 1e-5×(列序%5)`，不是随机数），`truncate` 直接删掉截点后的行；
+  ③变体重算后只在 ≤ 截点的日期上比（`rtol=1e-6, atol=1e-7`，空值与空值相等，一侧缺信号按差异计）；
+  ④有差异时再用原输入复算一次确认，才报 `changed`。截点固定取首、中、末有效候选（≤3 个）；
+  截点后没有数据的截点无效。状态枚举：`no_difference_sampled / changed / insufficient /
+  unsupported / error / cancelled` —— 取消、不支持、样本不足都**不算通过**。
+- **纪律** — 只碰副本：原快照、取数缓存、成交结果都不动（有测试断言跑完全部变体后原输入哈希不变）；
+  不执行用户上传的任意 Python —— `recompute` 是执行器给的回调（内置策略 `generate` 或调用方的纯函数），
+  模块只调用它；基准帧（`INDEX:` 前缀）不进诊断：策略本来就没看到它们。
+
+```bash
+# 对一次冻结过的运行做诊断（结果补进该运行的 run_card.json / run_card.md）
+python - <<'PY'
+from pathlib import Path
+from backtest.validation import run_temporal_diagnostic
+print(run_temporal_diagnostic(Path("<run_dir>")).to_dict())
+PY
+```
+
 ## 还没做
 
 - **做T** — 要分钟级取数，且 A股的"做T"是「有底仓、当日先卖后买」，与「当日买入再卖出」不是一回事，

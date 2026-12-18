@@ -15,13 +15,16 @@ import json
 import math
 from numbers import Integral, Real
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence
 
 import numpy as np
 import pandas as pd
 
 from backtest.metrics import net_pnl
 from backtest.models import TradeRecord
+
+if TYPE_CHECKING:  # 只给类型检查看:运行时不为一个标注拉整套快照 / 策略模块
+    from backtest.temporal_check import TemporalCheckResult
 
 # 收益标准差不超过这个值就算"没有波动"：浮点噪声除出来的夏普没有意义
 _FLAT_STD = 1e-12
@@ -388,6 +391,111 @@ def run_validation(
         )
 
     return results
+
+
+# ─── Temporal Consistency Diagnostic ───
+
+
+def run_temporal_diagnostic(
+    run_dir: Path | str,
+    *,
+    recompute: Optional[Callable[..., Any]] = None,
+    cancelled: Optional[Callable[[], bool]] = None,
+    cutoffs: Optional[Sequence[Any]] = None,
+    variant_mode: str = "perturb",
+) -> "TemporalCheckResult":
+    """对一次**冻结过**的运行做时间一致性诊断,结果补进运行卡的可选诊断字段。
+
+    输入取自该运行的已验证快照(:func:`~backtest.input_snapshot.read_manifest` /
+    :func:`~backtest.input_snapshot.read_inputs` 逐文件校验摘要);``recompute``
+    优先用执行器给的回调,否则从 manifest 元数据(``strategy_key`` /
+    ``strategy_params``)解析内置策略。执行器既没给回调、元数据又解析不出来 →
+    ``unsupported``,不猜。基准帧(``INDEX:`` 前缀)不进诊断:策略本来就没看到它们。
+
+    诊断只碰副本 —— 原快照、取数缓存、成交结果都不动;也不执行用户上传的任意
+    Python:``recompute`` 是执行器给的回调(内置策略 ``generate`` 或调用方的纯函数)。
+
+    Returns:
+        :class:`~backtest.temporal_check.TemporalCheckResult`(status 恒在
+        ``TEMPORAL_STATUSES`` 里;取消 / 不支持 / 样本不足都不返回"通过")。
+    """
+    from backtest.temporal_check import TemporalCheckResult, check_temporal_consistency
+
+    run_dir = Path(run_dir)
+    card_path = run_dir / "run_card.json"
+    if not card_path.is_file():
+        return TemporalCheckResult("unsupported", reason="没有 run_card.json —— 找不到这次运行的冻结输入")
+    try:
+        card = json.loads(card_path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return TemporalCheckResult("unsupported", reason="run_card.json 解析不了 —— 找不到冻结输入")
+    if not isinstance(card, dict):
+        return TemporalCheckResult("unsupported", reason="run_card.json 解析不了 —— 找不到冻结输入")
+    reproducibility = card.get("reproducibility")
+    snap = reproducibility.get("input_snapshot") if isinstance(reproducibility, dict) else None
+    if not isinstance(snap, dict) or not snap.get("snapshot_id"):
+        return TemporalCheckResult("unsupported", reason="这次运行没有冻结输入 —— 没有已验证快照可诊断")
+
+    try:
+        from backtest.input_snapshot import SnapshotError, SnapshotRef, read_inputs, read_manifest
+
+        ref = SnapshotRef.from_dict(snap)
+        manifest = read_manifest(run_dir, ref)
+        frames = read_inputs(run_dir, ref)
+    except SnapshotError as exc:
+        return TemporalCheckResult("error", reason=f"冻结快照校验不过:{exc}")
+
+    from backtest.loader import INDEX_PREFIX
+
+    stock_frames = {c: df for c, df in frames.items() if not str(c).startswith(INDEX_PREFIX)}
+    if not stock_frames:
+        return TemporalCheckResult("unsupported", reason="快照里没有股票帧(只有基准)—— 没有可诊断的信号")
+
+    if recompute is None:
+        recompute = _builtin_recompute(manifest.get("metadata") if isinstance(manifest, dict) else None)
+        if recompute is None:
+            return TemporalCheckResult(
+                "unsupported",
+                reason="执行器没有提供重算回调,manifest 元数据也解析不出内置策略 —— 无法从基础数据重算信号",
+            )
+
+    from backtest.run_card import patch_temporal_diagnostic
+
+    try:
+        result = check_temporal_consistency(
+            stock_frames, recompute, cutoffs, cancelled=cancelled, variant_mode=variant_mode
+        )
+    except Exception as exc:  # 核心自己会返回 error 状态;这里是编排层兜底
+        result = TemporalCheckResult("error", reason=f"诊断内部失败:{type(exc).__name__}: {exc}")
+    patch_temporal_diagnostic(run_dir, result)
+    return result
+
+
+def _builtin_recompute(metadata: Optional[Dict[str, Any]]) -> Optional[Callable[..., Any]]:
+    """从 manifest 元数据解析重算回调:内置策略键 + 参数 → 实例的 ``generate``。
+
+    解析不出来(键未知 / 参数不合法 / 实例没有 ``generate``)返回 ``None``,
+    由调用方标 ``unsupported`` —— 🔴 不拿别的策略冒充这次运行用的那个。
+    """
+    if not isinstance(metadata, dict):
+        return None
+    key = metadata.get("strategy_key")
+    if not isinstance(key, str):
+        return None
+    params = metadata.get("strategy_params") or {}
+    if not isinstance(params, dict):
+        return None
+    from backtest.strategies import BUILTIN
+
+    cls = BUILTIN.get(key)
+    if cls is None:
+        return None
+    try:
+        instance = cls(**params)
+    except (TypeError, ValueError):
+        return None
+    generate = getattr(instance, "generate", None)
+    return generate if callable(generate) else None
 
 
 # ─── Standalone CLI ───

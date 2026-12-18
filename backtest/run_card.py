@@ -130,6 +130,34 @@ def patch_reproducibility(
     return card
 
 
+def patch_temporal_diagnostic(run_dir: Path, result: Any) -> dict[str, Any] | None:
+    """给已写好的 run_card 补登时间一致性诊断结果 —— 可选诊断字段,先供报告解释。
+
+    ``result`` 收 :class:`~backtest.temporal_check.TemporalCheckResult` 或已序列化的
+    mapping。诊断是只读的:只往卡片上加字段,不碰快照、缓存与成交结果。
+    Returns:
+        更新后的卡片;目录里没有 ``run_card.json`` 时返回 ``None``(不造一份新卡)。
+    """
+    run_dir = Path(run_dir)
+    json_path = run_dir / "run_card.json"
+    if not json_path.is_file():
+        return None
+    try:
+        card = json.loads(json_path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return None
+    if not isinstance(card, dict):
+        return None
+    payload = result.to_dict() if hasattr(result, "to_dict") else dict(result)
+    card["temporal_consistency"] = _json_safe(payload)
+    json_path.write_text(
+        json.dumps(card, ensure_ascii=False, indent=2, sort_keys=True, default=str, allow_nan=False) + "\n",
+        encoding="utf-8",
+    )
+    (run_dir / "run_card.md").write_text(_render_markdown(card), encoding="utf-8")
+    return card
+
+
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
@@ -239,6 +267,18 @@ def _render_markdown(card: Mapping[str, Any]) -> str:
         lines.append(f"- input_snapshot: `{snapshot['snapshot_id']}`")
     if reproducibility.get("parent_run_id"):
         lines.append(f"- parent_run_id: `{reproducibility['parent_run_id']}`")
+
+    temporal = card.get("temporal_consistency")
+    if isinstance(temporal, Mapping) and temporal.get("status"):
+        lines.extend(["", "## Temporal Consistency"])
+        lines.append(f"- status: `{temporal['status']}`")
+        cutoffs = temporal.get("cutoffs") or []
+        if cutoffs:
+            lines.append(f"- cutoffs: {', '.join(str(c) for c in cutoffs)}")
+        lines.append(f"- difference_count: {temporal.get('difference_count', 0)}")
+        reason = temporal.get("reason")
+        if reason:
+            lines.append(f"- reason: {reason}")
 
     lines.extend(["", "## Data Sources"])
     data_sources = card.get("data_sources", [])

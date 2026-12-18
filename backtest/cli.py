@@ -274,15 +274,17 @@ def _persist_root() -> Optional[Path]:
 
 
 def handle_replay(req: dict[str, Any]) -> dict[str, Any]:
-    """重放入口 —— **只接受 run_id**,多一个键都拒:冻结参数不能被调用方或模型覆盖。
+    """重放入口 —— **只接受 run_id 与两个展示开关**(charts / temporal_check),多一个键都拒:
+    冻结参数不能被调用方或模型覆盖。``temporal_check`` 只是诊断开关,重放完成后对重放
+    输出跑时间一致性诊断(回调从 manifest 元数据解析内置策略),结果进运行卡与返回值。
 
     结论同样三分:``ok``(重放完成)、``refused``(闸口在重放时拒绝)、``error``(出错 /
     没有冻结输入 / 指纹漂移 / 找不到运行)。错误消息过 :func:`_public_error`,不带路径与凭据。
     """
-    allowed = {"action", "run_id", "charts"}
+    allowed = {"action", "run_id", "charts", "temporal_check"}
     extra = sorted(set(req) - allowed)
     if extra:
-        return {"ok": False, "error": f"重放只接受 action、run_id 与 charts；{('、'.join(extra))} 不能覆盖冻结参数"}
+        return {"ok": False, "error": f"重放只接受 action、run_id、charts 与 temporal_check；{('、'.join(extra))} 不能覆盖冻结参数"}
     run_id = req.get("run_id")
     if not isinstance(run_id, str) or not _RUN_ID_RE.fullmatch(run_id):
         return {"ok": False, "error": "run_id 缺失或非法（形如 bt-20260101T120000-ab12cd34）"}
@@ -306,8 +308,14 @@ def handle_replay(req: dict[str, Any]) -> dict[str, Any]:
         return {"ok": False, "error": _public_error(exc)}
     except Exception:  # noqa: BLE001
         return {"ok": False, "error": "重放内部执行失败，本次没有生成有效结果。"}
-    return {"ok": True, "result": _result_view(result, charts=req.get("charts") is True),
-            "parent_run_id": run_id}
+    view = _result_view(result, charts=req.get("charts") is True)
+    if req.get("temporal_check") is True:
+        # 诊断只读重放输出里的已验证快照；回调没给 → 从 manifest 元数据解析内置策略
+        from backtest.validation import run_temporal_diagnostic
+
+        diag = run_temporal_diagnostic(out, recompute=None)
+        view["temporal_consistency"] = diag.to_dict()
+    return {"ok": True, "result": view, "parent_run_id": run_id}
 
 
 def main() -> None:
@@ -376,6 +384,13 @@ def main() -> None:
                 # 同一份已缓存的数据上重跑邻近参数；只对两参数的内置策略做
                 grid = run_grid(plan, key, req.get("params") or {}, loader, Path(scratch) / "grid")
                 view = _result_view(result, charts=req.get("charts") is True, sensitivity=grid, costs=costs)
+                if req.get("temporal_check") is True:
+                    # 时间一致性诊断:扰动 / 截断截点后的数据,看截点及之前的信号变不变;
+                    # 回调就是这次运行的策略 generate,结果补进运行卡的可选诊断字段
+                    from backtest.validation import run_temporal_diagnostic
+
+                    diag = run_temporal_diagnostic(run_dir, recompute=strategy.generate)
+                    view["temporal_consistency"] = diag.to_dict()
         payload: dict[str, Any] = {"ok": True, "result": view}
         if run_id is not None:
             payload["run_id"] = run_id
