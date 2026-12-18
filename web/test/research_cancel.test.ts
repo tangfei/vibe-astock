@@ -67,23 +67,30 @@ test("研报材料页请求取消但不终止状态轮询，避免把请求当�
 
 test("同一运行重开轮询时丢弃旧响应，已取消不会回退成正在取消", async () => {
   const intervals: (() => void)[] = [];
+  const cleared = new Set<number>();
   const replies: ((status: unknown) => void)[] = [];
   const states: unknown[] = [];
   const context = {
     wantRun: { current: "a" }, watchGeneration: { current: 0 }, timer: { current: null },
-    window: { setInterval: (fn: () => void) => { intervals.push(fn); return intervals.length; }, clearInterval: () => {} },
+    // 终态靠 clearInterval 停轮询(浏览器里清了之后 tick 不再来):假 interval 照实模拟,不然「停止跟踪」测不到
+    window: {
+      setInterval: (fn: () => void) => { const id = intervals.length + 1; intervals.push(() => { if (!cleared.has(id)) fn(); }); return id; },
+      clearInterval: (id: number) => { cleared.add(id); },
+    },
     backend: { researchStatus: () => new Promise((resolve) => replies.push(resolve)) }, ApiError,
+    pickSeq: { current: 0 }, RUNNING: ["running", "cancelling", "finalizing"],
     setWatchErr: () => {}, setActive: (st: unknown) => states.push(st), loadRuns: () => {},
   };
   const watch = vm.runInNewContext(callback("Research", "watch"), context) as (id: string) => void;
   watch("a"); intervals[0]!(); intervals[0]!();
   assert.equal(replies.length, 1, "同一代不能叠加请求");
   watch("a"); intervals[1]!();
-  replies[1]!({ status: "cancelled", finished_at: "now" });
+  const cancelled = { exists: true, status: "cancelled", finished_at: "now" };
+  replies[1]!(cancelled);
   await new Promise((r) => setImmediate(r));
-  replies[0]!({ status: "cancelling", finished_at: null });
+  replies[0]!({ exists: true, status: "cancelling", finished_at: null });
   await new Promise((r) => setImmediate(r));
   intervals[1]!();
-  assert.deepEqual(states, [{ status: "cancelled", finished_at: "now" }]);
+  assert.deepEqual(states, [cancelled]);
   assert.equal(replies.length, 2, "终态之后停止跟踪");
 });
