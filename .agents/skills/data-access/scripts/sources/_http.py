@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from typing import Any, Optional
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from common import UA, em_get as _em_get, save_raw  # noqa: E402
+from common import UA, _system_proxies, em_get as _em_get, save_raw  # noqa: E402
 
 
 @dataclass
@@ -114,6 +114,13 @@ def _session(trust_env: bool = True):
             s = requests.Session()
             s.trust_env = trust_env
             s.headers.update({"User-Agent": UA})
+            if trust_env:
+                # 系统代理:环境变量优先;环境只有 NO_PROXY 时 urllib/requests 看不见
+                # Windows 注册表代理(common._system_proxies 的短路问题),这里显式补上。
+                # 源层只打公网行情/资讯域,不碰 no_proxy 旁路清单里的地址。
+                for k, v in _system_proxies().items():
+                    if k in ("http", "https", "all"):
+                        s.proxies[k] = v
             _sessions[key] = s
         return _sessions[key]
 

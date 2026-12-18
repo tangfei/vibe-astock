@@ -215,16 +215,48 @@ def _ipv4_first_resolution():
         setattr(socket, "getaddrinfo", orig)
 
 
+_PROXY_KEYS = ("http", "https", "all", "ftp")
+
+
+def _system_proxies() -> dict:
+    """系统代理(环境变量优先,Windows 注册表兜底)。
+
+    🔴 实测(2026-12-18,Windows TUN 模式):`urllib.request.getproxies()` =
+    `getproxies_environment() or getproxies_registry()` —— 环境里只有 NO_PROXY
+    (VPN / Tailscale 一类工具会写它)而没有 HTTP_PROXY / HTTPS_PROXY 时,
+    环境结果是非空的 `{'no': ...}`,把注册表分支短路掉:requests / urllib 都当
+    「系统没有代理」,直连又被 TUN 虚拟网卡吞掉(每域 10053),取数全灭。
+    这里在环境没有 http/https/all/ftp 时显式补上注册表里的系统代理。
+    getproxies_registry 只有 Windows 有,其他平台原样返回环境结果(行为不变);
+    no_proxy 旁路仍由 requests / urllib 自己按环境里的 NO_PROXY 处理,这里不碰。"""
+    import urllib.request
+
+    env = urllib.request.getproxies_environment()
+    if any(k in env for k in _PROXY_KEYS):
+        return env
+    getter = getattr(urllib.request, "getproxies_registry", None)
+    if not callable(getter):
+        return env
+    try:
+        reg = getter() or {}
+    except OSError:
+        reg = {}
+    return {**{k: v for k, v in env.items() if k in _PROXY_KEYS},
+            **{k: v for k, v in reg.items() if k in _PROXY_KEYS}}
+
+
 def em_get(url: str, params: Optional[dict] = None, headers: Optional[dict] = None, timeout: int = 15):
     """东财统一入口:跨进程串行(锁覆盖整个请求)+ 会话复用 + UA/Referer;403 不重试。
-    先按系统代理设置请求,遇连接类错误再直连重试一次(东财单域经代理常断连);
+    先按系统代理设置请求(环境变量优先;环境只有 NO_PROXY 时补上 Windows 注册表代理,
+    见 _system_proxies),遇连接类错误再直连重试一次(东财单域经代理常断连);
     直连仍是连接类错误,再按 IPv4 优先解析重试一次(部分网络 IPv6 出口到东财边缘空回复,
     见 _ipv4_first_resolution);每次重试同样排队。"""
     import requests
 
     conn_errors = (requests.exceptions.ProxyError, requests.exceptions.ConnectionError)
+    proxies = _system_proxies() or None
     try:
-        return _em_serial(lambda: _em_session(True).get(url, params=params, headers=headers, timeout=timeout))
+        return _em_serial(lambda: _em_session(True).get(url, params=params, headers=headers, timeout=timeout, proxies=proxies))
     except conn_errors:
         try:
             return _em_serial(lambda: _em_session(False).get(url, params=params, headers=headers, timeout=timeout))
