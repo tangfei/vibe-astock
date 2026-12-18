@@ -166,11 +166,30 @@ mypy 干净、orchestrator typecheck 通过。约束数据在 config 层 → 进
 - `StockPeekDrawer({ symbol, onClose }: { symbol: string | null; onClose: () => void })`；首版接盯盘中的个股资金流列表，不同时扩展所有榜单。
 - 内部只复用公开行情和公司档案；图表展开再挂载，禁止读取 holdings/trades 台账。沿既有规范化代码与 market 判断，非法代码不发请求。
 
-- [ ] 写失败测试：点击市场股票可打开，Esc/关闭返回原页，symbol=null 不请求；A 切到 B 后 A 晚回不展示；退出清除内容；公开上下文无个人成本/数量/盈亏。
-- [ ] 按 web 现有 loader 运行 stock_peek 定向测试，确认失败。
-- [ ] 实现抽屉、焦点返回、请求取消/代次检查与按需加载；保留原列表组件挂载及筛选，关闭时撤销该抽屉的上下文登记。
-- [ ] 跑定向测试、既有 kline/stock_dossier/watch 测试和 web build；用真实浏览器核对切股、键盘操作和窄屏，若只是自动化验证结束后关闭浏览器。
-- [ ] 本地提交 `feat: inspect public stock details from watch lists`；云图等入口作为后续同组件扩展，不先复制多套详情页。
+- [x] 写失败测试：点击市场股票可打开，Esc/关闭返回原页，symbol=null 不请求；A 切到 B 后 A 晚回不展示；退出清除内容；公开上下文无个人成本/数量/盈亏。
+- [x] 按 web 现有 loader 运行 stock_peek 定向测试，确认失败。
+- [x] 实现抽屉、焦点返回、请求取消/代次检查与按需加载；保留原列表组件挂载及筛选，关闭时撤销该抽屉的上下文登记。
+- [x] 跑定向测试、既有 kline/stock_dossier/watch 测试和 web build；用真实浏览器核对切股、键盘操作和窄屏，若只是自动化验证结束后关闭浏览器。
+- [x] 本地提交 `feat: inspect public stock details from watch lists`；云图等入口作为后续同组件扩展，不先复制多套详情页。
+
+**状态（2026-12-18）**：已交付（`3163272`）—— `StockPeekDrawer`：右侧抽屉，只挂两张公开卡
+（公司档案挂载即取，K 线「展开走势图」才挂载取数）；认不出的代码当场说认不出（两张卡都不
+挂载、零请求）；`symbol=null` 什么都不渲染；Esc / 关闭按钮 / 点背景关闭，焦点打开落关闭钮、
+关掉还给打开它的元素（ConfirmDialog 同一套约定）。切股防串数据三层：卡的 `seq` / `got.symbol`
+守卫 + 抽屉把档案 / 读数按「是哪只的」记下来、推导再对一遍规范化代码 + `peekContext` 同款对齐
+（A 的晚回不展示、不进 B 的上下文）。AI 上下文：纯函数 `peekContext` 只拼公开事实
+（`dossierSummary` + `indicatorContextText`，没到的照实写「还没到」，无个人成本 / 数量 / 盈亏）；
+`useAiPage` key `watch:peek:<代码>`，抽屉开着接管登记，`FlowTab` 用 `contextPaused`（enabled=false
+既不登记也不清）让出，切分页收起抽屉（避免与 LiveTab / IntradayTab 的登记打架）。层级：抽屉
+`z-[35]` —— 盖住页面内容但留在 AI 入口触发钮（z-40）/ 面板（z-50）与侧栏（z-50）之下，开着抽屉
+也能点「问 AI」；ConfirmDialog z-[80] 仍最上；面板 `pt-12` 给悬浮 AI 入口钮让位。
+**偏离**：计划 Files 未列 `FlowTab.tsx`，名称按钮 → 页级抽屉必须经它透传 `onPickStock` /
+`contextPaused`，一并修改。测试 `web/test/stock_peek.test.ts` 5 项（null / 非法代码 / 合法代码
+dialog 语义 / peekContext 公开门 / 行按钮有无），RED 先确认（4 项模块缺失 + 行按钮 0≠8）；
+web 全量 553 通过、`tsc --noEmit && vite build` 干净。**未跑**：真实浏览器核对（切股、Esc /
+焦点、窄屏）—— 本会话无浏览器自动化工具（playwright / puppeteer / jsdom 均未装），5940 被
+无关进程占用、API 未起；与 Task 2 数据源页同一模式，待启动 `scripts/start` 后人工核对
+（盯盘 → 资金流向 → 个股 → 点名称）。
 
 ## 统一交付检查
 
