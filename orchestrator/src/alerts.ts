@@ -22,7 +22,8 @@ export interface EvidenceLite { id: string; field: string; value: unknown; unit:
 export class InsufficientRunsError extends Error {
   readonly code = "need_two_runs";
 }
-class RunEvidenceUnavailable extends InsufficientRunsError {}
+/** 证据文件读不出来(缺失 / 坏 JSON / 结构不对):与「不足两次运行」分开,调用方要写缺口而不是静默跳过 */
+export class RunEvidenceUnavailable extends InsufficientRunsError {}
 const isTerminalComparison = (manifest: { status?: string; finished_at?: string }) =>
   ["complete", "incomplete", "stale"].includes(manifest.status ?? "") && Number.isFinite(Date.parse(manifest.finished_at ?? ""));
 /**

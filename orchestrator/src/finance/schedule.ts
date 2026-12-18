@@ -309,15 +309,23 @@ export const FINANCE_SCHEDULE: ScheduleDef = {
   gateNote: "按北京时间,只在 A 股交易日运行(周末、节假日不跑);交易日历取不到时当天不运行,并在收件箱说明。",
   gate: financeGate,
   // 短线的盘中快照:每一拍看一次是否到了快照时点(09:25 / 09:35 / 10:00 / 11:30 / 14:00 / 15:00);
-  // 同一拍再跑一次 7x24 快讯轮询(窗口 09:15–15:05,节流 10 分钟,新增才进收件箱)。
-  // 动态导入:intraday.ts / news_watch.ts 反过来要用本文件的 pool / failedNote / rowsOf,静态互相导入容易在加载顺序上出事
+  // 同一拍跑一次盘中异动雷达(只在连续竞价轮询,节流 2 分钟,新异动进收件箱:正文只列公开名单,
+  // 名单归属进弹窗明细)和一次 7x24 快讯轮询(窗口 09:15–15:05,节流 10 分钟,新增才进收件箱)。
+  // 动态导入:intraday.ts / news_watch.ts / radar.ts 反过来要用本文件的 pool / failedNote / rowsOf,静态互相导入容易在加载顺序上出事
   beat: async (b) => {
     const { intradayBeat } = await import("./shortline/intraday.ts");
     const { newsBeat } = await import("./shortline/news_watch.ts");
-    const notes = [await intradayBeat(b), await newsBeat(b)].filter(Boolean);
+    const { radarBeat } = await import("./shortline/radar.ts");
+    const notes = [await intradayBeat(b), await radarBeat(b), await newsBeat(b)].filter(Boolean);
     return notes.length ? notes.join(";") : undefined;
   },
   jobs: [
+    {
+      id: "research_alerts", label: "研究证据变化", at: "08:40", defaultEnabled: true,
+      description: "逐个研究主体比较最近两次运行的证据:所关注字段的新增 / 消失 / 数值变化并列两值列出(不算变化率、不解读);上次比到的运行记在任务状态里,有新运行才报。",
+      // 动态导入:research_alerts.ts 用的 alerts.ts 副作用 import register.ts,静态互相导入容易在加载顺序上出事
+      run: async (j) => (await import("./research_alerts.ts")).researchAlerts(j),
+    },
     {
       id: "shortline_premarket", label: "盘前提醒", at: "09:05", defaultEnabled: true,
       description: "集合竞价前:隔夜美股三大指数、A50 期指和美元兑人民币;前一交易日连板股(2 板及以上)的新公告标题、今天是否停牌、按交易所规则推算离严重异常波动较近的;今天申购和上市的新股。只列事实;设在上午、拖到 11:30 以后才补跑的不发。",

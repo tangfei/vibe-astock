@@ -57,7 +57,8 @@ export function phaseOf(now: Date): Phase {
   if (hm < "15:00") return "closing_auction";
   return "closed";
 }
-const continuous = (p: Phase) => p === "morning" || p === "afternoon";
+/** 是不是连续竞价时段(上午 / 下午)—— 异动只在连续竞价里判 */
+export const continuous = (p: Phase) => p === "morning" || p === "afternoon";
 /** 下一次请求隔多久:连续竞价 3 秒,竞价 / 午休 15 秒,其余 60 秒(页面切走时页面自己停) */
 export const pollMsOf = (p: Phase, tradingDay: boolean | null) =>
   tradingDay === false ? 60_000 : continuous(p) ? POLL_MS : p === "auction" || p === "lunch" || p === "closing_auction" ? 15_000 : 60_000;
