@@ -132,11 +132,25 @@ mypy 干净、orchestrator typecheck 通过。约束数据在 config 层 → 进
 - `TemporalCheckResult` 含 status、cutoffs、difference_count、最多 5 条差异样本、reason；status 枚举为 `no_difference_sampled/changed/insufficient/unsupported/error/cancelled`。
 - 最多 3 个有效交易截点，固定选择首、中、末有效候选；比较容差 `rtol=1e-6, atol=1e-7`，空值与空值相等；截点后需有可删/扰动数据，否则 insufficient。
 
-- [ ] 写失败测试：人工 `shift(-1)` 策略报告 changed，纯历史滚动策略为 no_difference_sampled，单日为 insufficient，异常为 error，取消为 cancelled；非确定性基线给 reason，不能武断称未来依赖。
-- [ ] 运行 `.venv/Scripts/python.exe -m pytest backtest/tests/test_temporal_check.py -q` 确认失败。
-- [ ] 实现截断与确定性扰动副本；有差异时重复原输入复算；不触碰原快照、缓存或成交结果，不执行用户上传任意 Python。
-- [ ] 将结果加入运行卡可选诊断字段，先供报告解释；执行器不支持回调时返回 unsupported。断言所有变体跑完后原输入哈希未变。
-- [ ] 定向 pytest 和 mypy 通过后本地提交 `feat: diagnose temporal dependence in daily backtests`。
+- [x] 写失败测试：人工 `shift(-1)` 策略报告 changed，纯历史滚动策略为 no_difference_sampled，单日为 insufficient，异常为 error，取消为 cancelled；非确定性基线给 reason，不能武断称未来依赖。
+- [x] 运行 `.venv/Scripts/python.exe -m pytest backtest/tests/test_temporal_check.py -q` 确认失败。
+- [x] 实现截断与确定性扰动副本；有差异时重复原输入复算；不触碰原快照、缓存或成交结果，不执行用户上传任意 Python。
+- [x] 将结果加入运行卡可选诊断字段，先供报告解释；执行器不支持回调时返回 unsupported。断言所有变体跑完后原输入哈希未变。
+- [x] 定向 pytest 和 mypy 通过后本地提交 `feat: diagnose temporal dependence in daily backtests`。
+
+**状态（2026-12-18）**：已交付（`6ebf782`）—— `backtest/temporal_check.py`
+（`check_temporal_consistency` + `TemporalCheckResult`；基线确定性探针 → 截点后确定性副本
+（perturb 逐列固定因子 / truncate 删行）→ ≤截点比较（rtol=1e-6, atol=1e-7, 空值==空值,
+缺信号按差异计）→ 差异时原输入复算确认才报 changed；截点取首、中、末有效候选 ≤3；
+六态枚举，取消 / 不支持 / 样本不足都不算通过）。`run_card.patch_temporal_diagnostic`
+（可选诊断字段 + md 段，无卡返回 None 不造卡）；`validation.run_temporal_diagnostic`
+（读已验证快照、排除 `INDEX:` 基准帧、执行器没给回调时从 manifest 元数据解析内置策略，
+解析不出 → unsupported）。CLI 的 run / replay 请求接受 `temporal_check: true` ——
+计划里的开关按 Task 3 同一决定落为 JSON 字段（cli 是 JSON 入口，没有旗标）；重放仍然
+只接受 run_id + 展示开关，冻结参数不可覆盖；首版 catalog 不宣传。测试
+`test_temporal_check.py` 37 项（35 单测 + 2 真实子进程 E2E，重放那条把取数层换成会炸的
+桩）；RED 先确认（ImportError）；backtest 全量 669 通过、mypy 干净（125 文件）。
+原输入哈希与快照文件哈希在全部变体跑完后不变（测试断言）。README 新增诊断一节。
 
 ### Task 5：跨榜单个股抽屉（2–4 人日，可独立）
 
