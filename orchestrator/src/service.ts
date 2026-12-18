@@ -2167,8 +2167,8 @@ export async function runTool(
   const r = await runFetchProcess(ctx.python, ["-m", spec.module], {
     cwd: ctx.repoRoot,
     // 普通工具不调用模型；沿用取数基础白名单，不继承 provider key 或 VRA_* 私密配置——只加它自己声明的 authEnv。
-    // 唯一例外是 VRA_DATA_ROOT(账户数据目录**路径**,不是凭据):回测 cli 靠它把产物与输入快照
-    // 落盘到 <dataRoot>/backtest-runs/<run_id>/,重放按 run_id 找回;没注入的工具照旧只写临时目录。
+    // 唯一例外是 VRA_DATA_ROOT(账户数据目录**路径**,不是凭据):有的工具靠它把产物与输入快照
+    // 落盘到 <dataRoot> 下按 run_id 命名的目录,重放按 run_id 找回;没注入的工具照旧只写临时目录。
     env: { ...fetchEnv(toolAuthEnv(ctx, spec.authEnv)), VRA_DATA_ROOT: path.resolve(ctx.dataRoot) },
     timeout: spec.timeoutMs ?? TOOL_DEFAULT_TIMEOUT_MS,
     input,
