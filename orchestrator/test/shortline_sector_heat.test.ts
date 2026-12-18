@@ -45,7 +45,11 @@ if ep=='cn_shortline_facts':
 if ep=='cn_shortline_theme_rotation':
   r=cfg.get('rotation')
   if r is None: done({'status':'failed','reason':'涨停原因源没配','evidence':[]},3)
-  fin([],{'settled':True,'result':r})
+  # 真实信封形状:mappers_shortline 把 build_theme_rotation 的返回值整个放进 extra.result,
+  # 即 result = {date, days, settled, rotation: {available, dates, themes, reason?}};
+  # rotation_bare 模拟旧夹具的平铺形状(result 直接是 {dates, themes}),用来钉住「结构缺失」的读法。
+  if cfg.get('rotation_bare'): fin([],{'settled':True,'result':r})
+  else: fin([],{'settled':True,'result':{'date':'2026-10-10','days':5,'settled':True,'rotation':r}})
 if ep=='em_industry_comparison':
   c=cfg.get('comp')
   if c is None: done({'status':'failed','reason':'东财行业榜为空','evidence':[]},3)
@@ -58,7 +62,7 @@ if ep=='em_industry_comparison':
   fin(evs,{'top':c[:10]})
 if ep=='em_board_fund_flow':
   f=cfg.get('fund')
-  if f is None: done({'status':'failed','reason':'资金流榜为空','evidence':[]},3)
+  if f is None: done({'status':'failed','reason':cfg.get('fund_err') or '资金流榜为空','evidence':[]},3)
   evs=[]
   for b in f:
     rk='industry|'+str(b['code']); note='%s 排名 %s'%(b['name'],b.get('rank','?'))
@@ -68,6 +72,16 @@ if ep=='em_board_fund_flow':
   if cfg.get('fund_partial'):
     st='partial'; miss=[{'field':'board_main_net_today','reason':cfg['fund_partial']}]
   done({'status':st,'extra':{'board_type':'industry','period':'today','total':len(f)},'evidence':evs,'missing':miss},2 if st=='partial' else 0)
+if ep=='em_board_fund_flow_bkzj':
+  b=cfg.get('fund_bkzj')
+  if b is None: done({'status':'failed','reason':cfg.get('bkzj_err') or 'getbkzj 备源不可用','evidence':[]},3)
+  evs=[]
+  for x in b:
+    rk='industry|'+str(x['code']); note='%s 排名 %s'%(x['name'],x.get('rank','?'))
+    # getbkzj 同 mapper:给 board_main_net_today;不给净占比 → main_pct 缺(留空,不填 0)
+    if x.get('main_net') is not None: evs.append({'field':'board_main_net_today','value':x['main_net'],'record_key':rk,'note':note})
+    if x.get('main_pct') is not None: evs.append({'field':'board_main_pct_today','value':x['main_pct'],'record_key':rk,'note':note})
+  fin(evs,{'source':'bkzj'})
 done({'status':'failed','reason':'没认识的端点 '+ep,'evidence':[]},3)
 `;
 
@@ -109,6 +123,12 @@ const FUND = [
   { code: "BK1036", name: "半导体", main_net: 1_200_000_000, main_pct: 2.1, rank: 1 },
   { code: "BK0475", name: "银行", main_net: 800_000_000, main_pct: 1.0, rank: 2 },
   { code: "BK0473", name: "证券", main_net: -200_000_000, main_pct: -0.4, rank: 30 },
+];
+// getbkzj 备源行:f62 同口径,但该接口不给板块涨跌% 与净占比 → 只有 main_net(其余留空,不填 0)
+const BKZJ_FUND = [
+  { code: "BK1036", name: "半导体", main_net: 1_200_000_000, rank: 1 },
+  { code: "BK0475", name: "银行", main_net: 800_000_000, rank: 2 },
+  { code: "BK0473", name: "证券", main_net: -200_000_000, rank: 30 },
 ];
 const ROT_DATES = ["2026-10-05", "2026-10-06", "2026-10-07", "2026-10-08", "2026-10-09"];
 const ROT = {
@@ -231,5 +251,51 @@ test("板块热度:源失败逐条写缺口不填 0;资金流没取全也写;都
     assert.ok(r3.gaps.some((g) => g.includes("没算出行业结构")));
     assert.ok(r3.available);
     assert.ok(r3.rows.some((x) => x.sector === "银行" && x.limit_up === null));
+  } finally { cleanup(ctx); }
+});
+
+test("题材轮动:真实信封是 result.rotation 嵌套;源给 available=false 时缺口带源的话;平铺旧形状按结构缺失报", async () => {
+  const ctx = fakeCtx();
+  try {
+    // 主用例的嵌套形状已由「当天四个源拼一张榜」覆盖;这里钉住两种坏形状。
+    ctx.setCfg({ facts: FACTS, comp: COMP, fund: FUND, rotation: ROT, rotation_bare: true });
+    const r = await sectorHeat(ctx, { date: "2026-10-10" }, sig(), NOW);
+    assert.ok(r.gaps.some((g) => g.includes("题材轮动没算出来") && g.includes("没返回结果结构")), "平铺形状没有 rotation 块 → 结构缺口");
+    assert.equal(r.rotation.available, false);
+    assert.ok(r.rows.length > 0, "轮动缺结构不影响热度榜");
+
+    ctx.setCfg({ facts: FACTS, comp: COMP, fund: FUND, rotation: { available: false, reason: "2026-10-10 还没收盘:题材轮动按收盘后的涨停池算,收盘后再看" } });
+    const r2 = await sectorHeat(ctx, { date: "2026-10-10", refresh: "1" }, sig(), NOW);
+    assert.ok(r2.gaps.some((g) => g.includes("题材轮动没算出来") && g.includes("还没收盘")), "缺口带上源给的原因");
+    assert.equal(r2.rotation.reason, "2026-10-10 还没收盘:题材轮动按收盘后的涨停池算,收盘后再看");
+    assert.deepEqual(r2.rotation.topics, []);
+  } finally { cleanup(ctx); }
+});
+
+test("板块热度:资金流主通道失败 → getbkzj 备源接住(净额照出、净占比留空、三处标注);两通道都失败 → 两条缺口", async () => {
+  const ctx = fakeCtx();
+  try {
+    ctx.setCfg({ facts: FACTS, comp: COMP, fund: null, fund_err: "东财 clist 通道挂了", fund_bkzj: BKZJ_FUND, rotation: ROT });
+    const r = await sectorHeat(ctx, { date: "2026-10-10" }, sig(), NOW);
+    assert.ok(r.available);
+    const by = Object.fromEntries(r.rows.map((x) => [x.sector, x]));
+    assert.equal(by["半导体"]!.main_net, 1.2e9, "备源主力净额同口径(f62)");
+    assert.equal(by["半导体"]!.main_pct, null, "getbkzj 不给净占比 → 留空不填 0");
+    assert.ok(r.gaps.some((g) => g.includes("板块资金流今日榜没取到") && g.includes("东财 clist 通道挂了")), "主通道失败照写缺口");
+    assert.ok(!r.gaps.some((g) => g.includes("备源也没取到")), "备源接住就不报备源失败");
+    assert.ok(r.source.includes("getbkzj 备源"));
+    assert.ok(r.note.includes("留空,不填 0"));
+    assert.ok(r.timeliness.includes("300 秒"));
+    // Promise.all 并行 → 只断言调了哪些端点(多重集);主在备前的顺序由 grabFund 的 await 保证
+    assert.deepEqual(ctx.calls().map((c) => c.ep).sort(), ["cn_shortline_facts", "cn_shortline_theme_rotation", "em_board_fund_flow", "em_board_fund_flow_bkzj", "em_industry_comparison"], "主失败才打备源");
+
+    ctx.clearCalls();
+    ctx.setCfg({ facts: FACTS, comp: COMP, fund: null, fund_err: "东财 clist 通道挂了", fund_bkzj: null, bkzj_err: "getbkzj 也连不上", rotation: ROT });
+    const r2 = await sectorHeat(ctx, { date: "2026-10-10", refresh: "1" }, sig(), NOW);
+    assert.ok(r2.gaps.some((g) => g.includes("板块资金流今日榜没取到") && g.includes("东财 clist 通道挂了")));
+    assert.ok(r2.gaps.some((g) => g.includes("getbkzj 备源也没取到") && g.includes("getbkzj 也连不上")), "两条缺口各写各的原因");
+    assert.ok(!r2.source.includes("getbkzj 备源"), "备源没接住,标注不冒充");
+    const by2 = Object.fromEntries(r2.rows.map((x) => [x.sector, x]));
+    assert.equal(by2["半导体"]!.main_net, null, "两通道都失败 → 主力净流入是缺,不填 0");
   } finally { cleanup(ctx); }
 });

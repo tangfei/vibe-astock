@@ -2,7 +2,7 @@
  * 板块热度:一天里钱和情绪集中在哪些行业 —— 四个已有读数的组合排名,不新增取数层。
  *   ① cn_shortline_facts 题材结构:涨停 / 炸板池按东财行业分组,每行业的涨停只数、最高板、炸板只数、炸板率、首封时间;
  *   ② em_industry_comparison:行业板块实时快照,每行业的涨跌 %、涨 / 跌家数;
- *   ③ em_board_fund_flow(行业 · 今日):行业板块资金流今日榜,主力净额(盘中带分钟级延迟,时效在结果里声明);
+ *   ③ em_board_fund_flow(行业 · 今日):行业板块资金流今日榜,主力净额(盘中带分钟级延迟,时效在结果里声明);主通道失败切 getbkzj 备源;
  *   ④ cn_shortline_theme_rotation:近 N 个交易日主线题材(涨停原因标签,和行业是两套分组,单列一块)。
  * 热度 = 四个维度(涨停只数 / 行业涨跌 / 主力净流入 / 封板质量 = 1 − 炸板率)的名次加权分,
  * 权重是具名常量 HEAT_WEIGHTS;某行业缺某个维度就按其余维度的权重归一,逐行标注 —— 缺的填「缺」,不填 0。
@@ -38,6 +38,18 @@ export const SECTOR_HEAT_NOTE =
 export const SECTOR_HEAT_TIMELINESS =
   "行业对比与资金流今日榜是实时快照:东财资金流页面本身有分钟级延迟;15 分钟内复用快照缓存,页面刷新强制重取。" +
   "涨停结构与题材轮动按日读取、收盘后缓存;历史日期没有实时榜,只按涨停结构维度算。";
+
+// ── 备源:东财 getbkzj(data.eastmoney.com/dataapi/bkzj,em_board_fund_flow 的备源)──
+//: 与 board_flow.ts 的备源是同一对端点与参数(那边是资金流页,这里是板块热度页;标注文案各写各的)。
+//: push2/clist 通道故障期间实测存活;主力净额同口径(f62 = 超大单 + 大单,元)。
+//: 注册表只声明 days 一个键(board_type / top_n 走端点默认),days=1 → 今日。该接口不给板块涨跌% 与净占比 → 留空,不填 0。
+const FUND_BACKUP_ENDPOINT = "em_board_fund_flow_bkzj";
+const FUND_BACKUP_ARGS: Record<string, unknown> = { days: "1" };
+const FUND_BACKUP_SOURCE_MARK = ";本次东财 clist 通道不可用,板块资金流经 getbkzj 备源(data.eastmoney.com/dataapi/bkzj · f62 同口径)";
+const FUND_BACKUP_NOTE =
+  "本次板块资金流经 getbkzj 备源:东财 clist 通道不可用;getbkzj 是东财自家板块资金流数据接口(独立于 push2/clist)," +
+  "主力净额与主通道同口径(f62 = 超大单 + 大单,元);该接口不给板块净占比 → 留空,不填 0。";
+const FUND_BACKUP_TIMELINESS = "本次板块资金流经 getbkzj 备源:端点缓存 5 分钟(300 秒),快照复用窗口随端点缓存收窄到 5 分钟(视图级 15 分钟上限不再起作用)。";
 
 export interface SectorHeatRow {
   sector: string;
@@ -171,13 +183,23 @@ function flowsOfFund(env: Envelope | null): { flows: Map<string, FundStat>; part
   return { flows, partial };
 }
 
-/** cn_shortline_theme_rotation 的结果结构在 extra.result(计算型端点的信封约定) */
+/** cn_shortline_theme_rotation 的结果结构在 extra.result(计算型端点的信封约定):
+ *  result = { date, days, settled, rotation },题材轮动本体在 result.rotation(可用时 {available, dates, themes},不可用时 {available: false, reason})。
+ *  🔴 别再按平铺形状读 result.themes —— 真实信封多一层 rotation,平铺读法会把成功的数据报成「没返回结果结构」。 */
 function topicsOfRotation(env: Envelope | null): { topics: RotationTopic[]; dates: string[]; available: boolean; reason: string | null } {
-  const res = extraOf<{ dates?: unknown; themes?: unknown }>(env, "result");
-  if (!res || !Array.isArray(res.themes)) return { topics: [], dates: [], available: false, reason: "题材轮动没返回结果结构" };
-  const dates = Array.isArray(res.dates) ? res.dates.filter((d): d is string => typeof d === "string") : [];
+  const res = extraOf<{ rotation?: unknown }>(env, "result");
+  const rot = res && typeof res === "object" ? res.rotation : null;
+  const fallback = `近 ${ROTATION_DAYS} 个交易日没有取到题材轮动(涨停原因源没配或没取到)`;
+  if (!rot || typeof rot !== "object") return { topics: [], dates: [], available: false, reason: "题材轮动没返回结果结构" };
+  const r = rot as { dates?: unknown; themes?: unknown; available?: unknown; reason?: unknown };
+  // 不可用形状 {available: false, reason} 没有 themes 键 —— 先看 available,再看结构,别把源的话吞成结构缺口
+  if (r.available === false) {
+    return { topics: [], dates: [], available: false, reason: typeof r.reason === "string" && r.reason ? r.reason : fallback };
+  }
+  if (!Array.isArray(r.themes)) return { topics: [], dates: [], available: false, reason: "题材轮动没返回结果结构" };
+  const dates = Array.isArray(r.dates) ? r.dates.filter((d): d is string => typeof d === "string") : [];
   const topics: RotationTopic[] = [];
-  for (const t of res.themes) {
+  for (const t of r.themes) {
     const raw = (t ?? {}) as { tag?: unknown; status?: unknown; active_days?: unknown; top3_days?: unknown; series?: unknown };
     if (typeof raw.tag !== "string" || !raw.tag) continue;
     const series = Array.isArray(raw.series) ? raw.series : [];
@@ -185,10 +207,7 @@ function topicsOfRotation(env: Envelope | null): { topics: RotationTopic[]; date
     topics.push({ tag: raw.tag, status: typeof raw.status === "string" ? raw.status : "", active_days: num(raw.active_days), top3_days: num(raw.top3_days), latest: last });
   }
   topics.sort((a, b) => (b.active_days ?? -1) - (a.active_days ?? -1) || (b.top3_days ?? -1) - (a.top3_days ?? -1) || (b.latest ?? -1) - (a.latest ?? -1) || a.tag.localeCompare(b.tag));
-  return {
-    topics: topics.slice(0, ROTATION_TOP), dates, available: topics.length > 0,
-    reason: topics.length ? null : `近 ${ROTATION_DAYS} 个交易日没有取到题材轮动(涨停原因源没配或没取到)`,
-  };
+  return { topics: topics.slice(0, ROTATION_TOP), dates, available: topics.length > 0, reason: topics.length ? null : fallback };
 }
 
 // ── 热度计算(纯函数) ──
@@ -275,7 +294,7 @@ export async function sectorHeat(ctx: ServiceContext, query: Record<string, stri
   const oldest = retentionFloor(now);
   const gaps: string[] = [];
 
-  interface Got { env: Envelope | null; note: string }
+  interface Got { env: Envelope | null; note: string; via?: "primary" | "backup" | null }
   const grab = async (endpoint: string, args: Record<string, unknown>, consistency: Consistency): Promise<Got> => {
     try {
       const r = await fetchEndpoint(ctx, { endpoint, args, consistency, signal });
@@ -287,16 +306,37 @@ export async function sectorHeat(ctx: ServiceContext, query: Record<string, stri
   };
   const dayCons: Consistency = refresh ? { mode: "fresh" } : consistencyFor(date, oldest, false);
   const liveCons: Consistency = refresh ? { mode: "fresh" } : { mode: "prefer_cache", max_age_ms: LIVE_MAX_AGE_MS };
-  const skipped: Got = { env: null, note: "" };
+  const skipped: Got = { env: null, note: "", via: null };
+
+  /** 失败原因(没抛异常但信封 failed / 没取到);成功或 partial 返回 null —— partial 不算失败,不换源 */
+  const failWhy = (g: Got): string | null => {
+    if (g.env === null) return g.note || "源没回话";
+    if (g.env.status === "failed") return failedNote(g.env) || "源没给原因";
+    return null;
+  };
+  /** 资金流今日榜:主通道 em_board_fund_flow → 失败才切 getbkzj 备源(与 board_flow.ts 同一纪律:
+   *  ok-but-empty / partial 不切源;两条通道各自的失败各写一条缺口,不合并原因) */
+  const grabFund = async (consistency: Consistency): Promise<Got> => {
+    const primary = await grab("em_board_fund_flow", { board_type: "industry", period: "today", top_n: 50 }, consistency);
+    const why = failWhy(primary);
+    if (why === null) return { ...primary, via: "primary" };
+    gaps.push(`板块资金流今日榜没取到(${why})`);
+    const backup = await grab(FUND_BACKUP_ENDPOINT, FUND_BACKUP_ARGS, consistency);
+    const whyB = failWhy(backup);
+    if (whyB === null) return { env: backup.env, note: "", via: "backup" };
+    gaps.push(`板块资金流今日榜 getbkzj 备源也没取到(${whyB})`);
+    return { env: null, note: "", via: null };
+  };
+
   const [factsR, rotR, compR, fundR] = await Promise.all([
     grab("cn_shortline_facts", { date }, dayCons),
     grab("cn_shortline_theme_rotation", { date, days: ROTATION_DAYS }, dayCons),
     live ? grab("em_industry_comparison", {}, liveCons) : Promise.resolve(skipped),
-    live ? grab("em_board_fund_flow", { board_type: "industry", period: "today", top_n: 50 }, liveCons) : Promise.resolve(skipped),
+    live ? grabFund(liveCons) : Promise.resolve(skipped),
   ]);
   if (!live) gaps.push("行业对比与板块资金流是实时榜,只有当天口径;这个日期不取,热度只按涨停结构维度算");
 
-  /** 失败 / 没取到 → 缺口一行(写明原因,不填 0) */
+  /** 失败 / 没取到 → 缺口一行(写明原因,不填 0);资金流今日榜的缺口由 grabFund 自己写(主 → 备两条) */
   const noteFor = (what: string, r: Got): void => {
     if (r.note) gaps.push(`${what}没取到(${r.note})`);
     else if (!r.env) gaps.push(`${what}没取到`);
@@ -307,7 +347,6 @@ export async function sectorHeat(ctx: ServiceContext, query: Record<string, stri
   if (!ok(factsR)) { noteFor("涨停结构(板块维度)", factsR); }
   if (!ok(rotR)) noteFor("题材轮动", rotR);
   if (live && !ok(compR)) noteFor("行业板块对比", compR);
-  if (live && !ok(fundR)) noteFor("板块资金流今日榜", fundR);
 
   const facts = themesOfFacts(factsR.env);
   if (ok(factsR) && facts.themes.size === 0) gaps.push(`${date} 的涨停池没算出行业结构(非交易日,或池子为空)`);
@@ -319,6 +358,8 @@ export async function sectorHeat(ctx: ServiceContext, query: Record<string, stri
   if (ok(rotR) && !rot.available) gaps.push(`题材轮动没算出来(${rot.reason})`);
 
   const rows = rowsOf(universeOf(facts, boards, fund.flows, live));
+  // 备源成功才追加标注;两边都没成功时三个声明维持主路径原文(不拿备源冒充,也不提前标注)
+  const viaBackup = fundR.via === "backup";
   return {
     date,
     available: rows.length > 0,
@@ -328,7 +369,9 @@ export async function sectorHeat(ctx: ServiceContext, query: Record<string, stri
     rotation: { available: rot.available, reason: rot.available ? null : rot.reason, dates: rot.dates, latest_date: rot.dates.length ? rot.dates[rot.dates.length - 1]! : null, topics: rot.topics },
     weights: HEAT_WEIGHTS,
     summary: summarize(date, rows, facts, rot, gaps),
-    note: SECTOR_HEAT_NOTE, timeliness: SECTOR_HEAT_TIMELINESS,
-    generated_at: now.toISOString(), gaps, source: SECTOR_HEAT_SOURCE,
+    note: viaBackup ? `${SECTOR_HEAT_NOTE} ${FUND_BACKUP_NOTE}` : SECTOR_HEAT_NOTE,
+    timeliness: viaBackup ? `${SECTOR_HEAT_TIMELINESS} ${FUND_BACKUP_TIMELINESS}` : SECTOR_HEAT_TIMELINESS,
+    generated_at: now.toISOString(), gaps,
+    source: viaBackup ? `${SECTOR_HEAT_SOURCE}${FUND_BACKUP_SOURCE_MARK}` : SECTOR_HEAT_SOURCE,
   };
 }
