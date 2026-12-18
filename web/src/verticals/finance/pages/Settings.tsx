@@ -16,11 +16,14 @@ import { BTN_GHOST, BTN_GHOST_DANGER } from "@/components/ui/btnStyles";
 import { BrandingCard } from "../components/BrandingCard";
 import { ThemePickerCard } from "../components/ThemePickerCard";
 import { AccountPanel } from "../components/AccountPanel";
+import { DataStatusPanel } from "../components/DataStatusPanel";
+import type { DataStatusView } from "@/lib/dataStatus";
 import { API_PORT } from "@/lib/brand";
 
 /**
- * 「系统配置」—— 两个分页:「品牌与外观」(侧栏字标、强调词、标语、logo)和「接入 AI」
- * (Agent 运行时是产品的一部分;用户只在这里选择模型、填自己的 key)。
+ * 「系统配置」—— 三个分页:「品牌与外观」(侧栏字标、强调词、标语、logo)、「接入 AI」
+ * (Agent 运行时是产品的一部分;用户只在这里选择模型、填自己的 key)和「数据源」
+ * (只读:注册表 + 本机健康报告拼出的每端点状态;没探到的显示未验证,不冒充健康)。
  *
  * 🔴 口径与开源版 Vibe-Research 对齐（那一份经过真实用户验证）：
  *    配置**只存本地 localStorage**，随请求发给**本机**后端，后端拼进临时 env 交给引擎。
@@ -137,7 +140,7 @@ export function Settings() {
   const runtime = useAiRuntime();
   // 默认页 = 品牌与外观(Simon 2026-12-12:换族、看双色签是这页最常来的事);
   // 没接 AI 的首次使用卡两张页都顶着,入门不会被默认页藏住
-  const [tab, setTab] = useState<"brand" | "ai">("brand");
+  const [tab, setTab] = useState<"brand" | "ai" | "data">("brand");
   const [info, setInfo] = useState<ProductInfo | null>(null);
   /** 当前身份(远程模式由门附头,直连按部署者本人算):读到 admin 才给「用户管理」页;读不到不给 */
   const [me, setMe] = useState<AccessMe | null>(null);
@@ -188,6 +191,22 @@ export function Settings() {
     backend.accessMe().then(setMe).catch(() => setMe(null));
     void refreshAgents();
   }, [refreshAgents]);
+
+  /** 「数据源」页:切到该分页才懒读一次视图;「重读报告」= 重拉同一视图,不重新探测数据源 */
+  const [dataView, setDataView] = useState<DataStatusView | null>(null);
+  const [dataErr, setDataErr] = useState("");
+  const [dataLoading, setDataLoading] = useState(false);
+  const reloadDataStatus = useCallback(() => {
+    setDataLoading(true);
+    backend.dataStatus()
+      .then((v) => { setDataView(v); setDataErr(""); })
+      .catch((e: unknown) => setDataErr(e instanceof Error ? e.message : String(e)))
+      .finally(() => setDataLoading(false));
+  }, []);
+  useEffect(() => {
+    // 只在「数据源」分页且还没读到东西时自动拉;失败后不自动重试,交给「重读报告」按钮
+    if (tab === "data" && dataView === null && !dataLoading && dataErr === "") void reloadDataStatus();
+  }, [tab, dataView, dataLoading, dataErr, reloadDataStatus]);
 
   const agentOf = (provider: ProviderId) => agents.find((x) => x.provider === provider);
 
@@ -321,9 +340,11 @@ export function Settings() {
       ];
 
   // member 也有「外观」页:只选风格族与模式(写进他自己的浏览器空间),不给管理员的品牌表单
-  const tabOptions: PageTab<"brand" | "ai">[] = [
+  // 「数据源」只读、不分身份:公共行情健康度对谁都一样,不含私有台账
+  const tabOptions: PageTab<"brand" | "ai" | "data">[] = [
     { key: "brand" as const, label: isMember ? "外观" : "品牌与外观", icon: Palette },
     { key: "ai", label: "接入 AI", icon: Cpu },
+    { key: "data", label: "数据源", icon: Database },
   ];
 
   return (
@@ -344,7 +365,29 @@ export function Settings() {
           ? "管理员配好共享模型后，打开页面就会自动用上；想用自己的 API，到「接入 AI」分页填表，连接一次，以后直接使用。"
           : "有 Codex、Claude Code 或 WorkBuddy / CodeBuddy 就选订阅接入；只有模型 API 就选 API 接入。连接一次，以后直接使用。"}</p>
       </GlassCard>}
-      {tab === "brand" ? (isMember ? <ThemePickerCard /> : <BrandingCard />) : (<>
+      {tab === "brand" ? (isMember ? <ThemePickerCard /> : <BrandingCard />) : tab === "data" ? (
+      <GlassCard className="mb-4">
+        <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-primary">Data Sources</p>
+            <h2 className="mt-1 text-lg font-bold">数据源状态</h2>
+            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+              注册表 + 本机最近一份健康报告拼出的每端点状态。重读只重拉本机已存的健康报告(datasources/health.py 的产物),不重新探测各数据源;没探到的端点显示「未验证」,不冒充健康。
+            </p>
+          </div>
+          <button type="button" onClick={() => reloadDataStatus()} disabled={dataLoading}
+            className={`${BTN_GHOST} inline-flex shrink-0 items-center gap-1.5 disabled:cursor-wait disabled:opacity-60`}>
+            {dataLoading ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+            重读报告
+          </button>
+        </div>
+        {dataErr && <p className="mb-2 text-xs text-destructive">读不到数据源状态:{dataErr}</p>}
+        {dataLoading && dataView === null && !dataErr && (
+          <p className="flex items-center gap-2 text-xs text-muted-foreground"><LoaderCircle className="h-3.5 w-3.5 animate-spin" />正在读取数据源状态…</p>
+        )}
+        {dataView && <div className="mt-3"><DataStatusPanel view={dataView} /></div>}
+      </GlassCard>
+      ) : (<>
 
       {err && (
         <GlassCard className="border-destructive/40">

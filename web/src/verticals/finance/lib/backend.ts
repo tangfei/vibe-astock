@@ -22,6 +22,7 @@ import type { AbnormalResult } from "./abnormal.ts";
 import type { ReviewTiersResult } from "./reviewTiers.ts";
 import type { EarningsBriefResult } from "./earningsBrief.ts";
 import type { StockDossierResult } from "./stockDossier.ts";
+import type { DataStatusView } from "./dataStatus.ts";
 import type { ShareCardResult } from "./shareCard.ts";
 import type { VerdictResult } from "./verdicts.ts";
 import type { AuditReport, HeadCheck } from "./auditView.ts";
@@ -535,6 +536,8 @@ export const backend = {
   /** 公司档案(概念板块 / 主营构成占比 / 十大股东与流通股东 / 股本结构):A 股 6 位代码;refresh=true 全部重取 */
   stockDossier: (opts: { symbol: string; refresh?: boolean }) =>
     call<StockDossierResult>(`/view/stock_dossier?symbol=${encodeURIComponent(opts.symbol)}${opts.refresh ? "&refresh=1" : ""}`),
+  /** 数据源状态:注册表 + 本机最近一份健康报告拼出的每端点状态;重读只重拉这份视图,不重新探测 */
+  dataStatus: (signal?: AbortSignal) => call<DataStatusView>("/view/data_status", { signal }),
   /** 研究分享卡:报告通过最终校验后才有;只含事实原值、数量、缺口 */
   shareCard: (runId: string) => call<ShareCardResult>(`/view/share_card?run_id=${encodeURIComponent(runId)}`),
   /** 持仓:交易流水按成本法重放的结果 + 还没迁移的旧持有记录(行情由 api.ts 另取) */
