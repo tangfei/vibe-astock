@@ -121,6 +121,15 @@ class TestBuild:
         with pytest.raises(DataNotAvailable, match="基准"):
             Q.build_style_snapshot()
 
+    def test_benchmark_too_short_raises_specific_reason(self, monkeypatch):
+        """基准日 K 取到了但不足 2 天(not_meaningful):rows 全空 —— 具体原因(基准是谁、
+        只有几天)要直达端点与页面,不退化成映射层的通用「一条证据都没出」。"""
+        frames = _base_frames()
+        frames["sh000300"] = _frame("sh000300", [120], dates=[DATES[0]])
+        _stub(monkeypatch, frames)
+        with pytest.raises(DataNotAvailable, match="只有 1 天"):
+            Q.build_style_snapshot()
+
     def test_unsettled_when_last_bar_is_today(self, monkeypatch):
         _stub(monkeypatch, _base_frames())
         _today(monkeypatch, "2026-12-04")   # 末根就是今天 → 盘中,数字还会变

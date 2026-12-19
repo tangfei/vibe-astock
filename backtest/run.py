@@ -375,8 +375,9 @@ def replay_run(source_run_dir: Path | str, out_dir: Optional[Path | str] = None,
 
     拒绝(:class:`SnapshotError`,都带原因):没有 run_card、没有冻结输入(旧运行只可追溯)、
     快照被篡改 / 缺文件 / 版本不符、引擎或策略代码漂移、策略未知、
-    原运行开了在线富化(冻结行情不足以复现)、闸口在重放时拒绝。
-    重放跑完会**重新冻结**同一份输入:指纹与原运行一致才算数(确定性校验)。
+    原运行开了在线富化(冻结行情不足以复现)、闸口在重放时拒绝、重冻结没产出快照
+    或指纹与原运行对不上。
+    重放跑完会**重新冻结**同一份输入:指纹与原运行一致才算数(确定性校验,运行时强制)。
     """
     source = Path(source_run_dir)
     card_path = source / "run_card.json"
@@ -430,7 +431,14 @@ def replay_run(source_run_dir: Path | str, out_dir: Optional[Path | str] = None,
                             for c, d in (meta.get("benchmark_provenance") or {}).items()}
     loader = SnapshotLoader(frames, provenance, benchmark_provenance)
     out = Path(out_dir) if out_dir is not None else source.parent / f"{source.name}--replay"
-    return run(plan, strategy_cls(**params), run_dir=out, loader=loader, freeze=True,
-               freeze_meta={"strategy_key": key, "strategy_params": params,
-                            "strategy_class": strategy_cls.__name__},
-               parent_run_id=parent_run_id)
+    result = run(plan, strategy_cls(**params), run_dir=out, loader=loader, freeze=True,
+                 freeze_meta={"strategy_key": key, "strategy_params": params,
+                              "strategy_class": strategy_cls.__name__},
+                 parent_run_id=parent_run_id)
+    # 确定性校验在运行时强制(本文档与 README 都承诺「指纹一致才算数」):
+    # 对不上 = 帧重建漂移;没产出快照 = 没法比对 —— 都不因「重放跑完了」就算数。
+    if result.input_snapshot is None:
+        raise SnapshotError("重放的重冻结没有产出冻结快照(写失败)—— 无法与原运行比对指纹,这次重放不算数")
+    if result.input_snapshot.snapshot_id != ref.snapshot_id:
+        raise SnapshotError(f"重放重新冻结的快照指纹与原运行不一致({result.input_snapshot.snapshot_id} != {ref.snapshot_id})—— 帧重建有漂移,这次重放不算数")
+    return result

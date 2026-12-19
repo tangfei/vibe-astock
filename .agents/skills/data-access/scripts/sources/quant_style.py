@@ -3,7 +3,7 @@
 腾讯指数日 K(默认前复权,最近 KLINE_COUNT 根)→ calc.style.style_returns 对齐算术:
 - 池与窗口预注册在模块常量(BENCHMARK_CODE / STYLE_POOL / WINDOWS):改参数 = 新版本号,旧快照不回写;
   基准 = 沪深300(sh000300),风格 = 中证500(sh000905)/ 中证1000(sh000852)/ 国证2000(sz399303);
-- 基准日 K 取不到 → DataNotAvailable(没有基准算不出超额);单个风格取不到不致命:
+- 基准日 K 取不到、或不足 2 天 → DataNotAvailable(没有基准算不出超额、窗口收益不成形,原因给到天数);单个风格取不到不致命:
   该行 available=False + 原因,其余行照出;
 - settled 口径:基准末根 K 线日期 < 今天(北京)= 定稿;末根就是今天 = 盘中,数字还会变;
 - 日期对齐后公共交易日不够窗口的 → 该窗口 null + 说明,不硬算、不拿 0 冒充(calc.style 口径);
@@ -65,6 +65,10 @@ def build_style_snapshot() -> dict:
     out = STYLE.style_returns(rows, BENCHMARK_CODE, WINDOWS)
     if out["status"] == "error":
         raise DataNotAvailable(f"calc.style.style_returns 拒绝输入:{out['reason']}")
+    if out["status"] == "not_meaningful":
+        # 基准日 K 取到了但不足 2 天:rows 全空 —— 具体原因(基准是谁、只有几天)直接给出去,
+        # 不退化成映射层的通用「一条证据都没出」。
+        raise DataNotAvailable(out["reason"])
     by_code = {r["code"]: r for r in out["details"]["rows"]}
     pool: list = []
     for code, name in STYLE_POOL:

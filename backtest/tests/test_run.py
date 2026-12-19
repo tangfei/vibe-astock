@@ -477,6 +477,44 @@ def test_replay_reproduces_run_offline(tmp_path, monkeypatch):
     assert r1.input_snapshot.snapshot_id in md and "bt-parent-1" in md
 
 
+def test_replay_refuses_when_refrozen_fingerprint_drifts(tmp_path, monkeypatch):
+    """重新冻结的指纹与原运行对不上 = 帧重建漂移:「指纹一致才算数」在运行时强制,
+    拒绝并给原因 —— 不因「重放跑完了」就返回 ok。"""
+    import dataclasses
+    import backtest.run as RUN
+    from backtest.input_snapshot import SnapshotError
+    from backtest.run import replay_run
+    run_dir, r1, _, _ = _frozen_pair(tmp_path / "orig")
+    real_run = RUN.run
+
+    def _drift(*args, **kwargs):
+        result = real_run(*args, **kwargs)
+        drifted = dataclasses.replace(result.input_snapshot, snapshot_id="snap-0000000000000000")
+        return dataclasses.replace(result, input_snapshot=drifted)
+
+    monkeypatch.setattr(RUN, "run", _drift)
+    with pytest.raises(SnapshotError, match="不一致"):
+        replay_run(run_dir, tmp_path / "replay")
+    assert r1.input_snapshot is not None
+
+
+def test_replay_refuses_when_refreeze_lost_the_snapshot(tmp_path, monkeypatch):
+    """重放的重冻结没产出快照(写失败)—— 无法与原运行比对指纹,这次重放同样不算数。"""
+    import dataclasses
+    import backtest.run as RUN
+    from backtest.input_snapshot import SnapshotError
+    from backtest.run import replay_run
+    run_dir, _, _, _ = _frozen_pair(tmp_path / "orig")
+    real_run = RUN.run
+
+    def _lost(*args, **kwargs):
+        return dataclasses.replace(real_run(*args, **kwargs), input_snapshot=None)
+
+    monkeypatch.setattr(RUN, "run", _lost)
+    with pytest.raises(SnapshotError, match="没有产出冻结快照"):
+        replay_run(run_dir, tmp_path / "replay")
+
+
 def test_replay_without_frozen_inputs_says_traceable_only(tmp_path):
     from backtest.input_snapshot import SnapshotError
     from backtest.run import replay_run
