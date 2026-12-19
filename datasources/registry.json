@@ -4833,6 +4833,32 @@
       ],
       "source": "tencent+calc",
       "compliance": "cn-public",
+      "symbol_kind": "none",
+      "symbol_param": "code",
+      "stages": {},
+      "enabled": true,
+      "computed": true,
+      "libs": [
+        "requests",
+        "pandas"
+      ],
+      "mapper_module": "mappers_quant",
+      "id": "quant_style_snapshot",
+      "title": "风格池窗口收益与超额(腾讯指数日 K,基准沪深300)",
+      "layer": "23 量化研究",
+      "module": "quant_style",
+      "function": "build_style_snapshot",
+      "mapper": "quant_style_snapshot_map",
+      "endpoint_label": "腾讯指数日 K → calc.style.style_returns 窗口收益与超额",
+      "args": {},
+      "notes": "计算型端点(风格检测)。参数预注册:基准=沪深300(sh000300)、风格池=中证500(sh000905)/中证1000(sh000852)/国证2000(sz399303)、窗口=20/60/120 交易日、日 K 根数=320(120 日窗口要 121+ 个对齐交易日);改参数=新版本号,旧快照不回写。腾讯指数日 K(默认前复权)→ calc.style.style_returns 公共交易日对齐:窗口收益 % 与超额(百分点)四舍五入 4 位;基准没取到 = 整页没算出来(没有基准算不出超额),单风格没取到只写那一行 + degraded;对齐公共日不够的窗口 null + 原因,不硬算、不拿 0 冒充;settled = 基准末根交易日在今天(北京)之前,盘中末根数字还会变;指数日 K 只有价格维度,成交额 / 换手率口径是缺口;窗口收益与超额是历史价格事实,不是信号、不荐股。"
+    },
+    {
+      "market": [
+        "CN"
+      ],
+      "source": "tencent+calc",
+      "compliance": "cn-public",
       "symbol_kind": "raw",
       "symbol_param": "code",
       "stages": {},

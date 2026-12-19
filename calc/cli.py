@@ -38,7 +38,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from calc import earnings, formulas, indicators, series, tpo  # noqa: E402
+from calc import earnings, formulas, indicators, series, style, tpo  # noqa: E402
 from calc.formulas import CALC_VERSION  # noqa: E402
 from calc.display import attach_display  # noqa: E402
 from calc.stdio_utf8 import force_utf8_stdio  # noqa: E402
@@ -70,6 +70,7 @@ FUNCTIONS: Dict[str, Callable[..., dict]] = {
     "earnings_surprise": earnings.earnings_surprise,
     "tpo_profile": tpo.tpo_profile,
     "conditional_up_rate": tpo.conditional_up_rate,
+    "style_returns": style.style_returns,
 }
 REF_PATTERNS = {"evidence": re.compile(r"^ev-[0-9a-f]{6,}$"), "calculation": re.compile(r"^calc-[0-9a-f]{6,}$")}
 

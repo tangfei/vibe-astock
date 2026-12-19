@@ -1,8 +1,10 @@
-"""映射层：量化研究计算型端点（quant_market_crowding）。约定同 mappers.py / mappers_shortline.py。
+"""映射层：量化研究计算型端点（quant_market_crowding / quant_style_snapshot）。约定同 mappers.py / mappers_shortline.py。
 
 - 比例按 **%** 入证据（与盯盘的成交额榜一致）；每条 note 写清分母 / 口径 / 来源。
 - 风格池成分没取到 → 标 partial、原因写进 degraded；集中度读数照出，池失败不致命。
+- 风格窗口收益 = 结果行 × 窗口一条证据；单风格取不到 → degraded + partial；一条证据都没有才 failed。
 - 🔴 盘后包没有换手率字段：证据里没有高换手占比 —— 这是缺口不是 0，computation note 里写明。
+- 🔴 指数日 K 只有价格维度：风格检测的证据里没有成交额 / 换手率口径 —— 同样是缺口不是 0。
 """
 from __future__ import annotations
 
@@ -13,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from sources.mappers import empty  # noqa: E402
 from sources.mappers_shortline import _Acc  # noqa: E402
 from sources.quant_crowding import LEADERSHIP_DECILE, P_SHARES, STYLE_POOL_CODE  # noqa: E402
+from sources.quant_style import KLINE_COUNT  # noqa: E402
 
 
 def _computation(fn: str, params: dict, note: str) -> dict:
@@ -56,3 +59,32 @@ def quant_market_crowding_map(result: dict, ctx: dict) -> dict:
                                          {"date": day, "p_shares": list(P_SHARES), "decile": LEADERSHIP_DECILE, "pool": STYLE_POOL_CODE},
                                          note=f"通达信盘后包 {result.get('source_url')}；单日单源，成交额口径不混比；包内无换手率字段，高换手占比是缺口")}
     return a.finish(True, extra, "全市场拥挤度一条证据都没出")
+
+
+def quant_style_snapshot_map(result: dict, ctx: dict) -> dict:
+    """风格池窗口收益与超额：结果行 × 窗口一条证据；单风格取不到进 degraded，一条证据都没有才 failed。"""
+    if not result:
+        return empty("风格池窗口收益计算为空")
+    day = result["date"]
+    a = _Acc(ctx, day)
+    bench: dict = result.get("benchmark") or {}
+    base = (f"{day} 腾讯指数日 K；基准 {bench.get('name') or ''}（{bench.get('code') or ''}）；"
+            f"两条序列按日期对齐落在同一批公共交易日（共 {result.get('common_days')} 天）上取数")
+    for row in result.get("pool") or []:
+        code, name = row.get("code"), row.get("name")
+        if not row.get("available"):
+            a.degraded.append(f"{name}（{code}）窗口收益没算出来：{row.get('reason') or '原因没给'}")
+            continue
+        for w in row.get("windows") or []:
+            win = w.get("window")
+            a.num(f"ret_{code}_w{win}", w.get("ret_pct"), "%",
+                  note=f"{name} {win} 交易日窗口收益 =（窗口末根收盘 ÷ {win} 个交易日前收盘 − 1）× 100；{base}")
+            a.num(f"spread_{code}_w{win}", w.get("spread_pp"), "个百分点",
+                  note=f"{name} {win} 交易日超额（百分点）= 本窗口收益 − 基准同窗口收益；{base}")
+    extra = {"date": day, "result": result,
+             "computation": _computation("quant_style.build_style_snapshot",
+                                         {"windows": result.get("windows"),
+                                          "pool": [r.get("code") for r in result.get("pool") or []],
+                                          "kline_count": KLINE_COUNT},
+                                         note=f"腾讯指数日 K {result.get('source_url')}；窗口收益与超额由 calc.style.style_returns 确定性计算（版本 {result.get('calc_version')}）；指数日 K 只有价格维度，成交额 / 换手率口径是缺口")}
+    return a.finish(result.get("settled", True), extra, "风格收益一条证据都没出")

@@ -126,6 +126,19 @@
 
 调用方:取数层在 `tpo_profile` 端点附带日 K 算本函数,页面与 AI 上下文只放「条件 + state + 历史次日上涨率 + 样本数」;这是历史频率读数,**不是预测模型、不是买卖建议**。
 
+## 2f. 风格窗口收益与超额(style_returns,style.py,2026-12-19 新增)
+
+输入一叠日线行 `rows = [{"code", "date", "close"}]`(乱序自动按 code 分组、组内按日期升序;重复 `(code, date)` / 非法日期 / 非正收盘价 → error);`benchmark` 是基准代码(必须在 rows 里);`windows` 是窗口(交易日)列表(1..1000 的整数,默认 `(20, 60, 120)`)。日期对齐取各代码与基准交易日的交集,窗口两端都按各自的公共日取数;收益与超额四舍五入到 4 位。
+
+- **ret_pct** = (最新公共日收盘 ÷ 往前 w 个公共日收盘 − 1) × 100(%)。
+- **spread_pp** = 风格窗口收益 − 基准同窗口收益(百分点;基准也在同一批公共日上取数)。
+- 基准日 K 不足 2 天 → not_meaningful;某代码与基准公共日不足 2 天 → 该行 `available=false` + reason,其余行照出。
+- 单个窗口公共日不够(需要 w+1 个公共日)→ 该窗口 `ret_pct / spread_pp = null` + note 写原因,不硬算、不拿 0 冒充。
+- 行按 code 排;基准自己不出行。
+- details:`benchmark / windows / date(基准末个交易日) / common_days(基准日 K 天数) / rows[{code, available, reason, as_of, windows[{window, ret_pct, spread_pp, note}]}]`。
+
+调用方:取数层 `quant_style_snapshot` 计算型端点(腾讯指数日 K,基准沪深300 × 风格池中证500 / 中证1000 / 国证2000 + 本函数)。程序算,AI 只解读;页面与 AI 上下文只放历史价格事实(窗口收益与超额、留空原因与缺口);**不写成买卖建议、目标价或择时**。
+
 ## 4. 测试
 
 `python -m pytest calc/tests -q --cov=calc`:fixture 均为人工手算常量(`tests/fixtures/formulas_cases.json`,含四锚消化年数固定期望),

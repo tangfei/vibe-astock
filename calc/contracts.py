@@ -32,6 +32,7 @@ ARG_KINDS = {
     "earnings_surprise": {"actual": "number", "estimate": "number", "low": "number", "high": "number", "unit": "string"},
     "tpo_profile": {"bars": "sequence", "unit": "string", "bucket": "number", "max_rows": "integer", "va_pct": "number", "ib_minutes": "integer", "hvn_factor": "number", "lvn_factor": "number", "period": "string"},
     "conditional_up_rate": {"bars": "sequence", "lookback": "integer", "min_samples": "integer"},
+    "style_returns": {"rows": "sequence", "benchmark": "string", "windows": "number_sequence"},
 }
 
 

@@ -79,7 +79,7 @@ test("坏报告记缺口并回退更早的完整报告;单样本报告不冒充�
       const v2 = await dataStatus(ctx2);
       assert.equal(v2.items.filter((it) => it.probe_status === "ok").length, 1);
       assert.ok(v2.items.filter((it) => it.probe_status === "unverified").length > 100, "没探到的不冒充健康");
-      assert.match(v2.sample_note, /1\s*\/\s*197/, "样本量与注册表规模都可见");
+      assert.match(v2.sample_note, /1\s*\/\s*198/, "样本量与注册表规模都可见");
       assert.ok(v2.sample_note.includes("部分覆盖"));
       assert.ok(v2.gaps.some((g) => g.includes("只探了") && g.includes("没探到 ≠ 健康")));
     } finally { cleanup(ctx2); }

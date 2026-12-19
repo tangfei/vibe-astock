@@ -1,5 +1,5 @@
 /**
- * 量化研究 MVP 的两个视图结果(后端视图 quant_crowding / quant_flows,GET /view/<id>)。
+ * 量化研究 MVP 的视图结果(后端视图 quant_crowding / quant_flows / quant_style,GET /view/<id>)。
  * 界面只读:取不到的一律是 null / available false + reason,不是 0。
  */
 // 三层钉死的视图结果接口(orchestrator 实现、web viewTypes.ts 照抄、整合层核对一致)
@@ -46,5 +46,22 @@ export interface FlowsEtf {
 export interface FlowsResult {
   date: string; available: boolean; reason: string | null;
   margin: FlowsMargin; lhb: FlowsLhb; etf: FlowsEtf;
+  gaps: string[]; summary: string; note: string; timeliness: string; source: string; generated_at: string;
+}
+/** 风格检测:一个窗口一条读数;ret_pct 窗口收益 %、spread_pp 超额(百分点),没算出来都是 null + note 说明 */
+export interface StyleWindowRead {
+  window: number; ret_pct: number | null; spread_pp: number | null; note: string | null;
+}
+export interface StyleRow {
+  code: string; name: string; available: boolean; reason: string | null;
+  /** 对齐后最后一个公共交易日;没对齐上 = null */
+  as_of: string | null;
+  windows: StyleWindowRead[];
+}
+export interface StyleResult {
+  date: string; available: boolean; reason: string | null;
+  benchmark: { code: string; name: string };
+  windows: number[]; common_days: number; settled: boolean;
+  rows: StyleRow[];
   gaps: string[]; summary: string; note: string; timeliness: string; source: string; generated_at: string;
 }

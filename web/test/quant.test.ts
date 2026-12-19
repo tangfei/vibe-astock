@@ -1,4 +1,4 @@
-// 量化研究 MVP 的 web 层:页面壳(两个分页 + 缺省回落)、拥挤与趋同、资金与杠杆动向、方向读数卡。
+// 量化研究 MVP 的 web 层:页面壳(分页 + 缺省回落)、拥挤与趋同、资金与杠杆动向、风格检测、方向读数卡。
 // 夹具按 quant/viewTypes.ts 的钉死契约造(与 orchestrator 兄弟实现同构);SSR 首屏跑不了 effect,
 // 所以取数中的样子断言「加载中…」文字,取到以后的样子把数据当 props 传给 CrowdingView / FlowView,
 // 请求构造单独钉在 backend.shortlineView / backend.tpoProfile 这一层(照 index_contrib.test.ts 的做法)。
@@ -10,7 +10,7 @@ import { createElement } from "react";
 import { backend } from "../src/verticals/finance/lib/backend.ts";
 import { DIRECTION_BENCHMARK } from "../src/verticals/finance/lib/direction.ts";
 import type { DirectionRead } from "../src/verticals/finance/components/DirectionReadCard.ts";
-import type { CrowdingResult, FlowsResult } from "../src/verticals/finance/quant/viewTypes.ts";
+import type { CrowdingResult, FlowsResult, StyleResult } from "../src/verticals/finance/quant/viewTypes.ts";
 import { textOf, withRenderer } from "./helpers/render.ts";
 
 const QDIR = "/src/verticals/finance/quant";
@@ -83,6 +83,40 @@ const FLOWS: FlowsResult = {
   generated_at: "2026-12-10T10:30:00.000Z",
 };
 
+/** 风格检测夹具:与 orchestrator quant/style.ts + sources/quant_style.py 同构 —— 池三指数、窗口 20/60/120、
+ *  公共交易日 96 天(120 日窗口不够,照实留空 + 原因);sz399303 单风格失败不连累;单位:ret_pct %、spread_pp 百分点 */
+const STYLE: StyleResult = {
+  date: "2026-12-10", available: true, reason: null,
+  benchmark: { code: "sh000300", name: "沪深300" },
+  windows: [20, 60, 120], common_days: 96, settled: true,
+  rows: [
+    { code: "sh000905", name: "中证500", available: true, reason: null, as_of: "2026-12-10",
+      windows: [
+        { window: 20, ret_pct: 6.42, spread_pp: 3.18, note: null },
+        { window: 60, ret_pct: -2.5, spread_pp: -1.4, note: null },
+        { window: 120, ret_pct: null, spread_pp: null, note: "日期对齐后公共交易日只有 96 个(窗口 120 需要 121 个)" },
+      ] },
+    { code: "sh000852", name: "中证1000", available: true, reason: null, as_of: "2026-12-10",
+      windows: [
+        { window: 20, ret_pct: 9.25, spread_pp: 6.01, note: null },
+        { window: 60, ret_pct: 4.0, spread_pp: 5.1, note: null },
+        { window: 120, ret_pct: null, spread_pp: null, note: "日期对齐后公共交易日只有 96 个(窗口 120 需要 121 个)" },
+      ] },
+    { code: "sz399303", name: "国证2000", available: false, reason: "腾讯日 K 没取到", as_of: null,
+      windows: [
+        { window: 20, ret_pct: null, spread_pp: null, note: "腾讯日 K 没取到" },
+        { window: 60, ret_pct: null, spread_pp: null, note: "腾讯日 K 没取到" },
+        { window: 120, ret_pct: null, spread_pp: null, note: "腾讯日 K 没取到" },
+      ] },
+  ],
+  gaps: ["指数日 K 只有价格维度:成交额 / 换手率的风格口径是缺口,不造数"],
+  summary: "小盘风格超额为正,中证1000 领先",
+  note: "风格窗口收益与超额是历史价格事实,不是信号:超额 = 风格窗口收益 − 基准同窗口收益(百分点);窗口收益是事后事实,对齐公共日不够的窗口如实留空;不写成买卖建议或择时",
+  timeliness: "腾讯指数日 K,一个交易日收盘后一套",
+  source: "腾讯指数日 K + calc.style",
+  generated_at: "2026-12-10T10:00:00.000Z",
+};
+
 /** 方向读数夹具:与 orchestrator test/tpo.test.ts 的 DIRECTION 同构(tpo_profile 端点 direction 键,details 已摊平)。
  *  四个条件两个满足、一个样本不足报空 —— 样本不足照写「(不足 N 报空)」,不拿小样本冒充概率 */
 const DIRECTION: DirectionRead = {
@@ -98,7 +132,7 @@ const DIRECTION: DirectionRead = {
 
 /* ────────────────────────── 页面壳 ────────────────────────── */
 
-test("页面壳:量化研究两个分页,缺省与不认识的 :tab 都回落拥挤与趋同", async () => {
+test("页面壳:量化研究分页,缺省与不认识的 :tab 都回落拥挤与趋同", async () => {
   await withRenderer(async (r) => {
     const { Quant } = await r.load(PAGE);
     const { MemoryRouter, Routes, Route } = await r.load("react-router-dom");
@@ -116,6 +150,8 @@ test("页面壳:量化研究两个分页,缺省与不认识的 :tab 都回落拥
     assert.match(def.t, /拥挤与趋同/);
     assert.match(def.t, /资金与杠杆动向/);
     assert.match(def.t, /条件命中率方向读数/, "页头副标题带着口径声明(结构读数 + 方向读数)");
+    assert.match(def.t, /因子检验/);
+    assert.match(def.t, /风格检测/, "分页条摆着四个分页");
     assert.match(def.t, /刷新/);
     assert.match(def.t, /拥挤与趋同加载中…/, "缺省回落拥挤与趋同");
     assert.doesNotMatch(def.t, /资金与杠杆动向加载中…/);
@@ -125,6 +161,12 @@ test("页面壳:量化研究两个分页,缺省与不认识的 :tab 都回落拥
     assert.match(flows.t, /资金与杠杆动向加载中…/);
     assert.doesNotMatch(flows.t, /拥挤与趋同加载中…/);
     assert.match(flows.t, /三榜数据日不同/);
+
+    const style = render("/quant/style");
+    assert.match(style.t, /风格检测加载中…/);
+    assert.doesNotMatch(style.t, /拥挤与趋同加载中…/);
+    assert.match(style.t, /历史价格事实,不是信号、不荐股/, "风格检测副标题带着口径声明");
+    assert.equal((style.html.match(/aria-pressed="true"/g) ?? []).length, 1, "风格检测分页标着选中");
 
     const unknown = render("/quant/nope");
     assert.match(unknown.t, /拥挤与趋同加载中…/, "不认识的 tab 回落拥挤与趋同");
@@ -136,8 +178,10 @@ test("分页首屏:取数中照实说「加载中…」,不摆假数", async () 
     const { AiPageProvider } = await r.load("/src/core/ai/pageContext.tsx");
     const { CrowdingTab } = await r.load(`${QDIR}/CrowdingTab.tsx`);
     const { FlowTab } = await r.load(`${QDIR}/FlowTab.tsx`);
+    const { StyleTab } = await r.load(`${QDIR}/StyleTab.tsx`);
     assert.match(textOf(r.html(() => createElement(AiPageProvider, null, createElement(CrowdingTab, { refreshNonce: 0 })), {})), /拥挤与趋同加载中…/);
     assert.match(textOf(r.html(() => createElement(AiPageProvider, null, createElement(FlowTab, { refreshNonce: 0 })), {})), /资金与杠杆动向加载中…/);
+    assert.match(textOf(r.html(() => createElement(AiPageProvider, null, createElement(StyleTab, { refreshNonce: 0 })), {})), /风格检测加载中…/);
   });
 });
 
@@ -337,9 +381,70 @@ test("资金与杠杆动向:每块没算出来写原因;整页失败时三块不
   });
 });
 
+/* ────────────────────────── 风格检测 ────────────────────────── */
+
+test("风格检测:面板头声明「历史价格事实,不是信号」;每风格逐窗口报收益与超额;窗口不够与单风格失败各写原因", async () => {
+  await withRenderer(async (r) => {
+    const { StyleView, styleSummary, STYLE_NOT_SIGNAL, STYLE_CALIBER } = await r.load(`${QDIR}/StyleTab.tsx`);
+    const t = textOf(r.html(StyleView, { r: STYLE }));
+
+    // 面板头那句钉死的话:点名不是信号、不荐股
+    assert.ok(t.includes(STYLE_NOT_SIGNAL), "面板头声明照常量钉死");
+    assert.ok(STYLE_NOT_SIGNAL.includes("不是信号"), "钉死的话点名不是信号");
+    assert.ok(STYLE_NOT_SIGNAL.includes("不写成买卖建议或择时"), "钉死的话点名不荐股");
+    assert.match(t, /小盘风格超额为正,中证1000 领先/);
+    assert.match(t, /数据日 2026-12-10 · 腾讯指数日 K,一个交易日收盘后一套/);
+    assert.doesNotMatch(t, /盘中口径/, "settled 的不写盘中口径");
+
+    // 窗口行:收益带 %、超额带「个百分点」;没算出来画「—」不画 0;窗口说明照写
+    assert.match(t, /风格窗口收益与超额\(基准 沪深300 sh000300\)/);
+    assert.match(t, /中证500 sh000905 20日 \+6\.42% · 超额 \+3\.18 个百分点 · 60日 -2\.50% · 超额 -1\.40 个百分点 · 120日 — · 超额 —/);
+    assert.match(t, /120 日窗口:日期对齐后公共交易日只有 96 个\(窗口 120 需要 121 个\)/, "窗口不够照实写原因");
+    assert.match(t, /中证1000 sh000852 20日 \+9\.25% · 超额 \+6\.01 个百分点/);
+    assert.match(t, /国证2000 sz399303 没算出来:腾讯日 K 没取到/, "单风格失败只写那一行,不拖垮整页");
+
+    // 公共交易日与口径
+    assert.match(t, /基准与风格日期对齐后公共交易日 96 天/);
+    for (const part of ["公共交易日", "百分点", "不硬算", "缺口", "指数代理"]) assert.ok(STYLE_CALIBER.includes(part), `口径缺:${part}`);
+    assert.match(t, /口径/, "风格段头有「口径」按钮");
+
+    // 缺口与来源
+    assert.match(t, /指数日 K 只有价格维度/);
+    assert.match(t, /来源:腾讯指数日 K \+ calc\.style/);
+
+    // AI 上下文:只放市场读数,不带任何买卖措辞
+    const s = styleSummary(STYLE);
+    assert.match(s, /风格检测:数据日 2026-12-10。小盘风格超额为正,中证1000 领先/);
+    assert.match(s, /风格窗口收益与超额\(基准 沪深300,窗口 20 \/ 60 \/ 120 交易日\):/);
+    assert.match(s, /- 中证500\(sh000905\):20日 \+6\.42% \/ 超额 \+3\.18 个百分点 \/ 60日 -2\.50% \/ 超额 -1\.40 个百分点 \/ 120日 — \/ 超额 —/);
+    assert.match(s, /- 国证2000\(sz399303\)没算出来:腾讯日 K 没取到/);
+    assert.match(s, /时效:腾讯指数日 K,一个交易日收盘后一套/);
+    assert.match(s, /缺口:指数日 K 只有价格维度/);
+    assert.doesNotMatch(s, /买入|卖出|目标价|推荐/, "上下文不带荐股措辞");
+  });
+});
+
+test("风格检测:整页没算出来写原因;空 rows 有空态;settled=false 写明盘中口径", async () => {
+  await withRenderer(async (r) => {
+    const { StyleView } = await r.load(`${QDIR}/StyleTab.tsx`);
+
+    const off: StyleResult = { ...STYLE, available: false, reason: "DataNotAvailable: 基准(沪深300)日 K 没取到" };
+    const t = textOf(r.html(StyleView, { r: off }));
+    assert.match(t, /这一项没算出来:基准\(沪深300\)日 K 没取到/, "异常类名被 cleanReason 去掉");
+    assert.doesNotMatch(t, /中证500/, "整页没算出来时不摆行");
+    assert.match(t, /指数日 K 只有价格维度/, "整页失败时缺口照列");
+
+    const empty: StyleResult = { ...STYLE, rows: [] };
+    assert.match(textOf(r.html(StyleView, { r: empty })), /没有可比对的风格/);
+
+    const intraday = textOf(r.html(StyleView, { r: { ...STYLE, settled: false } }));
+    assert.match(intraday, /盘中口径,末根数字还会变/);
+  });
+});
+
 /* ────────────────────────── 请求契约 ────────────────────────── */
 
-test("请求契约:quant_crowding / quant_flows 是当下口径 —— 不发 date;刷新带 refresh=1", async () => {
+test("请求契约:quant_crowding / quant_flows / quant_style 是当下口径 —— 不发 date;刷新带 refresh=1", async () => {
   const urls: string[] = [];
   const oldFetch = globalThis.fetch;
   globalThis.fetch = (async (input: string | URL | Request) => {
@@ -349,11 +454,14 @@ test("请求契约:quant_crowding / quant_flows 是当下口径 —— 不发 da
   try {
     await backend.shortlineView("quant_crowding", {});
     await backend.shortlineView("quant_flows", { refresh: true });
+    await backend.shortlineView("quant_style", {});
   } finally { globalThis.fetch = oldFetch; }
-  assert.equal(urls.length, 2);
+  assert.equal(urls.length, 3);
   assert.match(urls[0]!, /^\/api\/view\/quant_crowding\?/, "当下口径不发 date,后端自己定最近定稿交易日");
   assert.doesNotMatch(urls[0]!, /date=/);
   assert.match(urls[1]!, /^\/api\/view\/quant_flows\?refresh=1$/);
+  assert.match(urls[2]!, /^\/api\/view\/quant_style\?/, "风格检测同为当下口径,不发 date");
+  assert.doesNotMatch(urls[2]!, /date=/);
 });
 
 test("请求契约:方向读数走 tpo_profile,只带 symbol(基准指数日 K);段头刷新才带 refresh=1", async () => {
