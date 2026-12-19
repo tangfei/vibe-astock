@@ -26,7 +26,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, cast
 
 import pandas as pd
 
@@ -256,7 +256,9 @@ def _replay_one(scn: Dict[str, str], positions: List[Dict[str, Any]], series: Di
         })
     out["holdings"] = sorted(rows, key=lambda r: (r["contribution"] if r["contribution"] is not None else 0))
 
-    path = sum(weights[sym] * norm[sym] for sym in norm)
+    # sum() 从 0 起逐只累加 Series = 加权路径 Series;cast 只给 mypy 看
+    # (weights 值是 Any,sum 会被推成 Any | Literal[0],迭代它报 union-attr)
+    path = cast(pd.Series, sum(weights[sym] * norm[sym] for sym in norm))
     if coverage < MIN_COVERAGE:
         out["portfolio_note"] = (f"这段时期有价格的持仓只占这一组市值的 {coverage:.0%}（不到一半），"
                                  "组合数字没有代表性，不给，只列各只的涨跌")
