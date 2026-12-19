@@ -9,7 +9,7 @@
  * - 凭据 readiness 只看注册表 auth_env 与环境变量**是否设置**(布尔),永不序列化环境对象;
  *   不需要凭据 → true;注册表外的端点 → null(未知)。
  * - 报告里的 error / degraded 是外部文本:reason 只回**脱敏分类**(连不上 / 超时 / 凭据被拒 / 结构无效 …),
- *   不透传 stderr 原文、环境变量值或本机绝对路径;degraded 是端点自述,截断后保留。
+ *   不透传 stderr 原文、环境变量值或本机绝对路径;degraded 也只返回固定降级说明。
  * - capability 是展示用的首版映射(daily/quote/calendar/financial/shortline/other),不控制、不改写现有数据路由。
  * - 扫描有界:健康目录最多看 30 份、单份报告上限 8MB;文件路径全部来自本仓库常量与 readdir,不接受浏览器指定。
  */
@@ -54,6 +54,9 @@ const CAP_ORDER: Capability[] = [...DATA_STATUS_CAPABILITIES];
 /** 首版展示映射:cn_shortline_* 前缀优先,其余按注册表 layer 的首段 */
 export function capabilityOf(ep: { id: string; layer?: string }): Capability {
   const layer = String(ep.layer ?? "");
+  // 注册表中的「1 行情」同时含报价、日线和交易日历,端点语义优先于层号。
+  if (ep.id === "fetch_trade_calendar" || ep.id === "macro_calendar") return "calendar";
+  if (/kline|daily_batch/.test(ep.id)) return "daily";
   if (ep.id.startsWith("cn_shortline_")) return "shortline";
   if (/^(1|G1)\s/.test(layer)) return "quote";
   if (/^(G2|G3)\s/.test(layer)) return "daily";
@@ -137,7 +140,9 @@ function numOr(v: unknown): number | null {
 function itemOf(ep: EndpointDef | null, entry: ReportEntry | null, report: HealthReport | null): DataStatusItem {
   const status: ProbeStatus = entry ? probeStatusOf(entry) : "unverified";
   const rawErr = entry && typeof entry.error === "string" ? entry.error : "";
-  const degraded = entry && typeof entry.degraded === "string" && entry.degraded ? entry.degraded.slice(0, 200) : null;
+  // 降级说明也来自外部源,只能返回固定分类,截断并不能移除凭据或本机路径。
+  const degraded = entry && typeof entry.degraded === "string" && entry.degraded
+    ? "已使用降级数据(细节见本机健康报告)" : null;
   return {
     endpoint: ep?.id ?? String(entry?.id ?? ""),
     source: (typeof ep?.source === "string" && ep.source) || (entry && typeof entry.source === "string" && entry.source) || "未知",

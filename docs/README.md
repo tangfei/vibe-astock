@@ -2,6 +2,8 @@
 
 本目录只留在用的文档（历史验收、里程碑与 triage 记录已在本 fork 移除，见 git 历史）：
 
+- [tick-stock-panel-implementation-review-2026-12-19.md](tick-stock-panel-implementation-review-2026-12-19.md) — TSP 融合提交复核：实现对比、已复现问题、待优化与待验收项。
+
 - [tick-stock-panel-analysis.md](tick-stock-panel-analysis.md) — TSP 项目借鉴分析、功能差异、许可边界与分批实现任务（2026-12-18，待实施）。
 
 - [fork-maintenance.md](fork-maintenance.md) — **本 fork 的状态**：部署与提交去向、上游同步、已移除的内容、后续功能落位、Windows 验证基线。新会话先读这一篇。

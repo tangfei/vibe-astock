@@ -58,7 +58,7 @@ test("认不出的代码:当场说认不出 —— K 线卡 / 档案卡都不挂
     const html = await drawerHtml(r, "认不出!!");
     const t = textOf(html);
     assert.match(html, /role="dialog"/);
-    assert.match(html, /aria-modal="true"/);
+    assert.match(html, /aria-modal="false"/, "侧面板允许访问页面与 AI,不宣称模态");
     assert.match(t, /认不出这个代码/, "认不出就直说,不装成在取数");
     assert.match(html, /aria-label="关闭个股速览"/, "关回去的入口在");
     assert.doesNotMatch(t, /公司档案|重新取/, "档案卡没挂载(挂载了就会去打东财 F10)");
@@ -71,7 +71,7 @@ test("合法代码:dialog 语义 + 规范化代码 + 走势图展开才挂载 + 
     const html = await drawerHtml(r, "600519.SH");
     const t = textOf(html);
     assert.match(html, /role="dialog"/);
-    assert.match(html, /aria-modal="true"/);
+    assert.match(html, /aria-modal="false"/);
     assert.match(html, /aria-labelledby=/, "dialog 有可达名");
     assert.match(t, /个股速览 600519/, "头部显示规范化后的代码(600519.SH → 600519)");
     assert.match(t, /不读你的持仓、成交与成本台账/, "口径声明写在头部");

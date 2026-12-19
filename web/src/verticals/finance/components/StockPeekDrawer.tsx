@@ -84,7 +84,7 @@ export function StockPeekDrawer({ symbol, onClose }: { symbol: string | null; on
     // 面板 pt-12 给悬浮的 AI 入口钮让出右上角,不跟关闭按钮打架。
     <div className="fixed inset-0 z-[35]">
       <div className="absolute inset-0 bg-black/50" onClick={onClose} aria-hidden="true" />
-      <div role="dialog" aria-modal="true" aria-labelledby={titleId}
+      <div role="dialog" aria-modal="false" aria-labelledby={titleId}
         className="absolute right-0 top-0 flex h-full w-full max-w-xl flex-col gap-3 overflow-y-auto border-l border-border/60 bg-background p-5 pt-12 shadow-2xl">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>

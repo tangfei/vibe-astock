@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowLeftRight, CalendarDays, Gavel, RefreshCw, RotateCcw, Zap } from "lucide-react";
 import { StockPeekDrawer } from "@/components/StockPeekDrawer";
@@ -44,7 +44,7 @@ const SUBTITLE: Record<Tab, string> = {
  * 四个分页互斥挂载:同一时刻只有一页登记 AI 上下文,天然不抢(速览抽屉是盖在页上的抽屉,开着时接管这一份)。
  */
 export function Watch() {
-  const { pathname } = useLocation();
+  const { pathname, key: locationKey } = useLocation();
   const tab = tabOf(pathname);
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -53,8 +53,12 @@ export function Watch() {
   const [refreshNonce, setRefreshNonce] = useState(0);
   const [busy, setBusy] = useState(false);
   // 跨榜单个股速览抽屉:榜单(资金流向 · 个股)里点名称打开,只看公开行情与披露;null = 关着
-  const [peek, setPeek] = useState<string | null>(null);
-  const closePeek = useCallback(() => setPeek(null), []);
+  const [peekSelection, setPeekSelection] = useState<{ symbol: string; locationKey: string } | null>(null);
+  // 选择只属于打开它的那一次路由;浏览器前进/后退也不能把旧抽屉带到别的分页。
+  const peek = peekSelection?.locationKey === locationKey && tab === "flow" ? peekSelection.symbol : null;
+  const setPeek = useCallback((symbol: string | null) => setPeekSelection(symbol ? { symbol, locationKey } : null), [locationKey]);
+  const closePeek = useCallback(() => setPeekSelection(null), []);
+  useEffect(() => { setPeekSelection(null); }, [locationKey]);
 
   const setDate = (d: string | null) => setParams((prev) => {
     const next = new URLSearchParams(prev);

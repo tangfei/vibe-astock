@@ -138,7 +138,7 @@ test("secrets 不出现在响应里:环境变量值、stderr 原文、绝对路�
 
 test("capability 分类是展示用的首版映射;报告里注册表外的端点照实列出(declared=false)", async () => {
   assert.equal(capabilityOf({ id: "fetch_quote", layer: "1 行情" }), "quote");
-  assert.equal(capabilityOf({ id: "fetch_kline", layer: "G1 行情" }), "quote");
+  assert.equal(capabilityOf({ id: "fetch_kline", layer: "G1 行情" }), "daily");
   assert.equal(capabilityOf({ id: "kline_daily", layer: "G2 K线" }), "daily");
   assert.equal(capabilityOf({ id: "x", layer: "G3 指标" }), "daily");
   assert.equal(capabilityOf({ id: "macro_calendar", layer: "15 数据日历" }), "calendar");
@@ -180,5 +180,30 @@ test("同一份报告多次读取结果一致,且不触发取数、不改写报�
     const b = await dataStatus(ctx);
     assert.deepEqual(b, a, "纯读:两次结果一致");
     assert.equal(fs.statSync(p).mtimeMs, before, "报告没被改写");
+  } finally { cleanup(ctx); }
+});
+
+test("真实注册表的日线、交易日历与财务能力按端点语义分类", async () => {
+  const ctx = fakeCtx();
+  try {
+    const v = await dataStatus(ctx);
+    for (const id of ["fetch_kline", "bs_kline_qfq", "tx_kline"])
+      assert.equal(v.items.find((x) => x.endpoint === id)?.capability, "daily", id);
+    assert.equal(v.items.find((x) => x.endpoint === "fetch_trade_calendar")?.capability, "calendar");
+  } finally { cleanup(ctx); }
+});
+
+test("降级说明不透传 Bearer、URL 查询凭据或本机路径", async () => {
+  const ctx = fakeCtx();
+  try {
+    for (const raw of ["Bearer synthetic-secret-123", "https://example.invalid/?key=synthetic-secret-123", "C:\\private\\secret.txt", "/home/private/secret.txt"]) {
+      setReport(ctx, "20261218-130000", report({ results: [
+        { id: "fetch_quote", status: "partial", degraded: raw, error: raw }
+      ] }));
+      const v = await dataStatus(ctx);
+      const dump = JSON.stringify(v);
+      assert.ok(!dump.includes("synthetic-secret-123") && !dump.includes("secret.txt"));
+      assert.ok(v.items.find((x) => x.endpoint === "fetch_quote")?.degraded);
+    }
   } finally { cleanup(ctx); }
 });

@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- 本次只交付文档；下列均为待实施任务，未执行、未验收。
+- 当前为实现与验收记录；按各步骤与状态说明区分已实现、自动化验证和部署验证，不将勾选等同生产验收。
 - 快照放当前账户私有运行目录，不含凭据或真实交易台账；不改变 AI 隔离规则。
 - 研究线程不增加 Shell、网络或任意文件访问权限。
 - 回测页保持 Agent 对话入口，不增加旧参数表单，action 不由模型覆盖。
@@ -75,7 +75,7 @@
 - [x] 在 web 运行 `node --test test/data_status.test.ts`，确认缺组件导致失败；沿当前 package.json 的原生 TypeScript 测试方式。
 - [x] 实现状态表和“重读报告”。重读只拉服务端状态，不等同重测；页面明确报告样本与时间，权限不足沿当前 401/403 行为处理；不增加输入 key 的表单。
 - [x] 运行定向测试、`npm run build` 和 Settings 相关既有测试；预期通过。
-- [ ] 人工核查窄屏可读、空报告可解释(待页面服务重启加载新代码后用浏览器过一遍)。
+- [x] 真实 Chromium 合成夹具核查窄屏空报告可解释（2026-12-19，390px）；生产真实报告仍以部署后的接口验证为准。
 - [x] 本地提交 `feat: show datasource status in settings`。
 
 **状态(2026-12-18)**:完成,提交 `1439c45`。`web/test/data_status.test.ts` 2/2(渲染断言走 render.ts,可见内容;backend 打 `/view/data_status` 的 GET 形状);Settings 相关既有测试(data_status + lazy_routes + sec_contact_card + shell_ux + branding_card + ai_settings_persistence + stock_dossier)18/18;web 全量 548/548;`npm run build`(tsc + vite)通过。顺带修复:`research_cancel.test.ts` 第 4 测在 54b2554 改轮询契约后一直未对齐(`pickSeq is not defined`),按新契约补齐 vm 上下文与 clearInterval 模拟,单独提交 `f6daae9`。窄屏/空报告的人工浏览器核查未跑(见上面留空的复选框)。
@@ -192,6 +192,17 @@ web 全量 553 通过、`tsc --noEmit && vite build` 干净。**未跑**：真�
 （盯盘 → 资金流向 → 个股 → 点名称）。
 
 ## 统一交付检查
+
+### 2026-12-19 复核修复与浏览器验收补记
+
+R1–R3 已修复：缺日期行计差异、日线/日历语义优先归类、外部降级说明不透传。
+诊断默认同时执行扰动与截断并保留各自结果；抽屉改为允许访问外部 AI 的非模态侧面板。
+真实 Chromium 合成夹具回归已执行：点击榜单、Esc、焦点归还、A 晚回不覆盖 B、
+AI 上下文归属、外部导航及后退、测试登录态卸载/重挂、390px 空报告均通过。
+测试文件为 `web/test/browser/tsp_review.{html,tsx,py}`，不调用真实用户台账或模型。
+上文各任务状态中的“未跑浏览器”保留为当时记录，本补记更新其当前状态；真实生产业务不等同合成夹具。
+全量本地 web 555 项通过且构建通过；Python 1958 项通过，2 项为基线同一 Windows 符号链接权限失败；mypy 127 文件无问题。
+独立干净上下文只读复审未发现阻塞问题。样本外验证、Tivelo 适配与更完整的执行指纹仍留后续。
 
 - [ ] 后续样本外验证或分钟回测立项前，单独做引擎适配验证：在隔离环境接入 Tivelo 开源引擎，用同一组小型 A 股日线输入比较 T+1、停牌、涨跌停、费用、成交与权益；记录 Python/依赖兼容性、spark CPU/内存占用与适配代码量，形成继续现有引擎/适配复用的决策。Pro 不作为验证前置条件，此项本轮尚未执行。
 

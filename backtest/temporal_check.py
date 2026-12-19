@@ -62,15 +62,19 @@ class TemporalCheckResult:
     difference_count: int = 0
     samples: tuple[dict[str, Any], ...] = ()
     reason: str = ""
+    mode_results: tuple[dict[str, Any], ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload = {
             "status": self.status,
             "cutoffs": list(self.cutoffs),
             "difference_count": int(self.difference_count),
             "samples": [dict(s) for s in self.samples],
             "reason": self.reason,
         }
+        if self.mode_results:
+            payload["mode_results"] = [dict(r) for r in self.mode_results]
+        return payload
 
 
 RecomputeFn = Callable[[Mapping[str, pd.DataFrame]], Mapping[str, pd.Series]]
@@ -112,6 +116,18 @@ def check_temporal_consistency(
         return result("unsupported", reason="执行器没有提供重算回调 —— 无法验证信号是否依赖截点后的数据")
     if not inputs:
         return result("unsupported", reason="没有可诊断的输入帧")
+    if variant_mode == "both":
+        checks = [check_temporal_consistency(inputs, recompute, cutoffs,
+                  cancelled=cancelled, variant_mode=mode) for mode in VARIANT_MODES]
+        # 失败或取消不能被另一项的采样通过掩盖;每种模式的原始结论全部保留。
+        priority = ("cancelled", "error", "changed", "insufficient", "unsupported", "no_difference_sampled")
+        chosen = next(r for status in priority for r in checks if r.status == status)
+        records = tuple({"mode": mode, **r.to_dict()} for mode, r in zip(VARIANT_MODES, checks))
+        return TemporalCheckResult(chosen.status,
+            tuple(dict.fromkeys(c for r in checks for c in r.cutoffs)),
+            sum(r.difference_count for r in checks),
+            tuple(s for r in checks for s in r.samples)[:MAX_SAMPLES],
+            "双模式诊断: " + "; ".join(f"{m}: {r.status} ({r.reason})" for m, r in zip(VARIANT_MODES, checks)), records)
     if variant_mode not in VARIANT_MODES:
         return result("error", reason=f"未知的变体模式:{variant_mode!r}(只支持 {' / '.join(VARIANT_MODES)})")
 
@@ -177,7 +193,7 @@ def check_temporal_consistency(
                              f" —— 重算依赖了截点后的数据(原输入二次复算已确认)")
     return result("no_difference_sampled", checked, 0, (),
                   reason=f"检查了 {len(checked)} 个截点(首、中、末有效候选);"
-                         f"扰动 / 截断截点后的数据未改变截点及之前的信号 —— 采样范围内未见时间不一致")
+                         f"{'扰动' if variant_mode == 'perturb' else '截断'}截点后的数据未改变截点及之前的信号 —— 采样范围内未见时间不一致")
 
 
 def _cancelled_state(cancelled: Optional[Callable[[], bool]]) -> tuple[Optional[bool], str]:
@@ -262,20 +278,21 @@ def _compare_upto(base: Mapping[str, pd.Series], var: Mapping[str, pd.Series],
         b = base.get(code)
         v = var.get(code)
         if b is None:
-            if v is None:  # 理论上到不了:键取自两侧并集
-                continue
-            b = pd.Series(np.nan, index=v.index)
-        elif v is None:
-            v = pd.Series(np.nan, index=b.index)
-        idx = b.index.intersection(v.index)
+            b = pd.Series(dtype=float, index=pd.DatetimeIndex([]))
+        if v is None:
+            v = pd.Series(dtype=float, index=pd.DatetimeIndex([]))
+        idx = b.index.union(v.index)
         if cutoff is not None and len(idx):
             idx = idx[idx <= cutoff]
         if not len(idx):
             continue
         bvals = b.reindex(idx).to_numpy(dtype=float)
         vvals = v.reindex(idx).to_numpy(dtype=float)
-        bad = ~np.isclose(bvals, vvals, rtol=RTOL, atol=ATOL, equal_nan=True)
+        base_present = idx.isin(b.index)
+        variant_present = idx.isin(v.index)
+        bad = (base_present != variant_present) | ~np.isclose(bvals, vvals, rtol=RTOL, atol=ATOL, equal_nan=True)
         for i in np.nonzero(bad)[0]:
             diffs.append({"code": code, "date": idx[i].isoformat(),
-                          "baseline": _num(bvals[i]), "variant": _num(vvals[i])})
+                          "baseline": _num(bvals[i]), "variant": _num(vvals[i]),
+                          "baseline_present": bool(base_present[i]), "variant_present": bool(variant_present[i])})
     return diffs

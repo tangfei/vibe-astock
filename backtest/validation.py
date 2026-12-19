@@ -402,7 +402,7 @@ def run_temporal_diagnostic(
     recompute: Optional[Callable[..., Any]] = None,
     cancelled: Optional[Callable[[], bool]] = None,
     cutoffs: Optional[Sequence[Any]] = None,
-    variant_mode: str = "perturb",
+    variant_mode: str = "both",
 ) -> "TemporalCheckResult":
     """对一次**冻结过**的运行做时间一致性诊断,结果补进运行卡的可选诊断字段。
 

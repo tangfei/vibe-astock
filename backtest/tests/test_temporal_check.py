@@ -105,6 +105,47 @@ def _dates(frames: Mapping[str, pd.DataFrame], code="600519.SH") -> list[pd.Time
 
 # ── 核心:check_temporal_consistency ──
 
+@pytest.mark.parametrize("kind", ["empty", "missing_row", "extra_row", "missing_nan", "missing_code"])
+def test_historical_signal_presence_changes_are_detected(kind):
+    frames = _frames(n=6)
+    def rec(data):
+        s = data["600519.SH"]["close"].copy()
+        if kind == "missing_nan":
+            s.iloc[0] = np.nan
+        if len(s) < 6:
+            if kind == "missing_code":
+                return {}
+            if kind == "empty":
+                s = s.iloc[:0]
+            elif kind in ("missing_row", "missing_nan"):
+                s = s.iloc[1:]
+            elif kind == "extra_row":
+                s.loc[s.index[0] - pd.Timedelta(days=1)] = np.nan
+        return {"600519.SH": s}
+    result = check_temporal_consistency(frames, rec, variant_mode="truncate")
+    assert result.status == "changed"
+    assert result.difference_count > 0
+
+
+def test_both_modes_detect_length_only_dependence_and_record_each_result():
+    def rec(data):
+        return {c: pd.Series(float(len(df)), index=df.index) for c, df in data.items()}
+    result = check_temporal_consistency(_frames(n=6), rec, variant_mode="both")
+    assert result.status == "changed"
+    checks = result.to_dict()["mode_results"]
+    assert [(r["mode"], r["status"]) for r in checks] == [
+        ("perturb", "no_difference_sampled"), ("truncate", "changed")]
+
+
+def test_both_modes_do_not_hide_truncation_error():
+    def rec(data):
+        if len(next(iter(data.values()))) < 6:
+            raise ValueError("truncated input unsupported")
+        return _rolling(data)
+    result = check_temporal_consistency(_frames(n=6), rec, variant_mode="both")
+    assert result.status == "error"
+    assert result.to_dict()["mode_results"][1]["status"] == "error"
+
 def test_shift_neg1_reports_changed():
     result = check_temporal_consistency(_frames(), _peek)
     assert result.status == "changed"
